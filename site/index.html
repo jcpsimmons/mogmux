@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>mogmux: 6-up Zellij grid for AI coding agents</title>
+<meta name="description" content="Open-source CLI that launches a 6-up Zellij grid for agy, claude, and codex where every pane color-codes itself and updates its header with a 1-3 word task label.">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://mogmux.pdl.wtf/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="mogmux">
+<meta property="og:title" content="mogmux: 6-up Zellij grid for AI coding agents">
+<meta property="og:description" content="Launch a 3x2 Zellij workspace with 3 agy and 3 claude sessions that color-code themselves and summarize what each pane is doing in 1-3 words.">
+<meta property="og:url" content="https://mogmux.pdl.wtf/">
+<meta property="og:image" content="https://mogmux.pdl.wtf/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="mogmux 6-up Zellij grid showing three cyan agy panes and three terracotta claude panes with 1-3 word task labels">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='3' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='12.5' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='22' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='3' y='18' width='7' height='10' fill='%23ffa700'/%3E%3Crect x='12.5' y='18' width='7' height='10' fill='%23ffff00'/%3E%3Crect x='22' y='18' width='7' height='10' fill='%23ffa700'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site.css">
+<script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#buffer">Skip to content</a>
+
+<header class="tabline">
+  <a class="brand" href="./" aria-current="page">mogmux</a>
+  <span class="here" aria-hidden="true">index.html</span>
+  <nav aria-label="Sections">
+    <a href="#demo">demo</a>
+    <a href="#install">install</a>
+    <a href="#how-it-works">how-it-works</a>
+    <a href="#config">config</a>
+    <a href="#cli">cli</a>
+  </nav>
+  <span class="fill"></span>
+  <nav aria-label="Links">
+    <a href="https://pdl.wtf" rel="noopener">pdl.wtf</a>
+    <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">github</a>
+  </nav>
+</header>
+
+<main id="buffer">
+  <pre class="hero-art" aria-hidden="true"> _ __ ___   ___   __ _ <span class="accent">_ __ ___  _   ___  __</span>
+| '_ ` _ \ / _ \ / _` |<span class="accent"> '_ ` _ \| | | \ \/ /</span>
+| | | | | | (_) | (_| |<span class="accent"> | | | | | |_| |&gt;  &lt;</span>
+|_| |_| |_|\___/ \__, |<span class="accent">_| |_| |_|\__,_/_/\_\</span>
+                 |___/</pre>
+
+  <h1><b>mogmux</b>: a 6-up Zellij grid where your agents title and color-code themselves.</h1>
+
+  <p class="lede">Six terminal tabs all named "claude" and "agy" is no way to live. <code>mogmux</code> opens a 3x2 Zellij workspace (three <code>agy</code> panes on top, three <code>claude</code> panes on bottom) and installs lifecycle hooks for both CLIs. Each pane tints its background by agent and state, and updates its header with a 1-3 word task label in the background.</p>
+
+  <section id="demo" aria-label="Interactive grid preview">
+    <div class="sim">
+      <div class="sim-controls">
+        <div class="sim-group" role="group" aria-label="Grid preset">
+          <span class="sim-label">grid:</span>
+          <button type="button" class="sim-btn" data-sim-layout="3x2" aria-pressed="true">3x2 (default)</button>
+          <button type="button" class="sim-btn" data-sim-layout="2x2" aria-pressed="false">2x2</button>
+          <button type="button" class="sim-btn" data-sim-layout="mix" aria-pressed="false">mix + codex</button>
+        </div>
+        <div class="sim-group" role="group" aria-label="Badge style">
+          <span class="sim-label">badge:</span>
+          <button type="button" class="sim-btn" data-sim-badge="ascii" aria-pressed="true">ascii</button>
+          <button type="button" class="sim-btn" data-sim-badge="emoji" aria-pressed="false">emoji</button>
+          <button type="button" class="sim-btn" data-sim-badge="none" aria-pressed="false">none</button>
+        </div>
+        <button type="button" class="sim-btn" id="sim-tint-btn" aria-pressed="true">pane tint: on</button>
+        <button type="button" class="sim-btn run" id="sim-prompt-btn">simulate prompt</button>
+      </div>
+      <div class="sim-cmd">
+        <span id="sim-cli-cmd">$ mogmux</span>
+        <span class="hint">click any pane to cycle working / idle / waiting</span>
+      </div>
+      <div class="zgrid-frame cols-3" id="zgrid-frame" data-tint="on"></div>
+      <div class="zgrid-compact">
+        <span class="tabs">Zellij (mogmux) | Tab #1</span>
+        <span id="zgrid-compact-stats">3 working | 1 waiting | 2 idle</span>
+      </div>
+    </div>
+  </section>
+
+  <h2 id="install">Install</h2>
+  <p>Requires <a href="https://zellij.dev" rel="noopener">Zellij</a> (0.45+ for <code>set-pane-color</code> background tinting; pane titles work on older releases), Python 3.11+, and at least one agent CLI (<code>agy</code>, <code>claude</code>, or <code>codex</code>). Zero third-party Python dependencies.</p>
+
+  <figure class="code">
+    <div class="code-bar"><span>install from git (updates on git pull)</span></div>
+    <pre tabindex="0"><code><span class="k">git</span> clone https://github.com/jcpsimmons/mogmux.git ~/github/mogmux
+<span class="k">cd</span> ~/github/mogmux
+./install.sh</code></pre>
+  </figure>
+
+  <p><code>install.sh</code> creates <code>~/.local/bin/mogmux</code>, writes <code>~/.config/mogmux/config.toml</code> if missing, and adds hooks to <code>~/.gemini/config/hooks.json</code> and <code>~/.claude/settings.json</code> without touching your existing hooks. Or install via <code>uv</code>:</p>
+
+  <figure class="code">
+    <div class="code-bar"><span>install with uv</span></div>
+    <pre tabindex="0"><code><span class="k">uv</span> tool install git+https://github.com/jcpsimmons/mogmux.git
+mogmux init
+mogmux install</code></pre>
+  </figure>
+
+  <h2 id="how-it-works">How it works</h2>
+  <ul>
+    <li><strong>KDL layout launch.</strong> Running <code>mogmux</code> generates a Zellij layout from your grid config and launches each slot through <code>mogmux _pane</code>, setting initial titles and pane colors before execing your agent CLI directly. If an agent exits, the pane resets its color and drops you into your shell.</li>
+    <li><strong>Zellij-only hooks.</strong> The lifecycle hooks check <code>ZELLIJ_PANE_ID</code> and exit immediately outside Zellij, so normal terminal tabs and background sub-agents are untouched.</li>
+    <li><strong>Non-blocking 1-3 word titles.</strong> On each new or shifted prompt, the hook spawns a detached <code>mogmux _worker</code> process that asks a fast model for a 1-3 lowercase word label and renames the pane via <code>zellij action rename-pane</code>. Follow-ups keep the label; topic shifts update it.</li>
+    <li><strong>Provider fallback chain.</strong> The worker tries OpenRouter (<code>google/gemini-2.5-flash-lite</code>, ~480ms), Vercel AI Gateway, OpenAI, Anthropic, <code>claude -p --model haiku</code>, or a custom local OpenAI-compatible server, ending with an offline keyword fallback so it still works with no API keys.</li>
+    <li><strong>Status colors.</strong> Cyan-teal tints <code>agy</code>, terracotta tints <code>claude</code>, emerald tints <code>codex</code>, and waiting for permission shifts the pane background to amber (<code>!</code>).</li>
+  </ul>
+
+  <div class="note">
+    <p>Note: in <code>agy</code> hook mode, <code>mogmux hook agy</code> writes strictly <code>{}</code> to stdout because Antigravity CLI parses hook responses as protojson.</p>
+  </div>
+
+  <h2 id="config">Configuration</h2>
+  <p>Run <code>mogmux init</code> to write <code>~/.config/mogmux/config.toml</code>. Override any grid layout, agent command flags, pane colors, badge style, or summarizer provider order:</p>
+
+  <figure class="code">
+    <div class="code-bar"><span>~/.config/mogmux/config.toml</span></div>
+    <pre tabindex="0"><code>[grid]
+session = <span class="s">"mogmux"</span>
+rows = [
+  [<span class="s">"agy"</span>, <span class="s">"agy"</span>, <span class="s">"agy"</span>],
+  [<span class="s">"claude"</span>, <span class="s">"claude"</span>, <span class="s">"claude"</span>],
+]
+frame_style = <span class="s">"full"</span>      <span class="c"># "full", "titles", or "none"</span>
+badge_style = <span class="s">"emoji"</span>     <span class="c"># "emoji", "ascii", or "none"</span>
+pane_tint = true
+
+[summarizer]
+providers = [<span class="s">"openrouter"</span>, <span class="s">"ai_gateway"</span>, <span class="s">"openai"</span>, <span class="s">"anthropic"</span>, <span class="s">"claude_cli"</span>, <span class="s">"heuristic"</span>]
+max_words = 3
+max_chars = 24
+
+[agents.agy]
+command = [<span class="s">"agy"</span>]
+args = []                 <span class="c"># e.g. ["--dangerously-skip-permissions"]</span>
+idle_bg = <span class="s">"#06141B"</span>
+working_bg = <span class="s">"#0A2230"</span>
+
+[agents.claude]
+command = [<span class="s">"claude"</span>]
+args = []
+idle_bg = <span class="s">"#170C08"</span>
+working_bg = <span class="s">"#25130C"</span></code></pre>
+  </figure>
+
+  <h2 id="cli">CLI commands</h2>
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Command</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>mogmux</code></td>
+          <td>Launch the configured Zellij grid, or attach if the session is already running</td>
+        </tr>
+        <tr>
+          <td><code>mogmux --agents agy:2,claude:2 --cols 2</code></td>
+          <td>Override the grid composition and column count on the fly</td>
+        </tr>
+        <tr>
+          <td><code>mogmux -C ~/code/app --fresh</code></td>
+          <td>Replace any existing session and open all panes in <code>~/code/app</code></td>
+        </tr>
+        <tr>
+          <td><code>mogmux status</code></td>
+          <td>Print each pane's ID, agent, state, 1-3 word task title, and working directory</td>
+        </tr>
+        <tr>
+          <td><code>mogmux init</code></td>
+          <td>Write default <code>~/.config/mogmux/config.toml</code></td>
+        </tr>
+        <tr>
+          <td><code>mogmux install</code> / <code>uninstall</code></td>
+          <td>Idempotently add or remove <code>agy</code> and <code>claude</code> lifecycle hooks</td>
+        </tr>
+        <tr>
+          <td><code>mogmux --dry-run</code></td>
+          <td>Print the generated Zellij KDL layout without launching a session</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+
+<div class="eob" aria-hidden="true">
+  <span>~</span>
+  <span>~</span>
+  <span>~</span>
+</div>
+
+<footer>
+  <p>Built by <a href="https://drjoshcsimmons.com" rel="noopener">Josh Simmons</a> under <a href="https://pdl.wtf" rel="noopener">Plausible Deniability Labs</a>. MIT License. Source on <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">GitHub</a>.</p>
+  <p>Font: BigBlueTerm437 (BigBlue Terminal by VileR, Nerd Fonts build, CC BY-SA 4.0). Murphy Terminal colorscheme.</p>
+</footer>
+
+<div class="statusline" role="contentinfo">
+  <span class="file">mogmux.pdl.wtf | index.html [RO]</span>
+  <span class="enc">utf-8 | unix</span>
+  <span class="ruler" id="ruler">Top</span>
+  <details class="menu">
+    <summary>MENU</summary>
+    <div class="panel">
+      <a href="#demo">demo</a>
+      <a href="#install">install</a>
+      <a href="#how-it-works">how-it-works</a>
+      <a href="#config">config</a>
+      <a href="#cli">cli</a>
+      <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">github</a>
+    </div>
+  </details>
+</div>
+</body>
+</html>

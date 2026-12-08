@@ -1,6 +1,8 @@
 # mogmux
 
-A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `codex`, or custom CLIs) where every pane color-codes itself by agent and status and automatically updates its pane title with a 1–3 word task summary.
+Docs and live preview: [mogmux.pdl.wtf](https://mogmux.pdl.wtf)
+
+A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `codex`, or custom CLIs) where every pane color-codes itself by agent and status and automatically updates its pane title with a 1-3 word task summary.
 
 ```text
 +-----------------------+-----------------------+-----------------------+
@@ -12,8 +14,8 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 
 ## Features
 
-- **Instant 3×2 grid** (3 `agy` panes on top, 3 `claude` panes on bottom — or any custom N×M layout).
-- **Live 1–3 word pane titles** summarized in the background without adding turn latency.
+- **Instant 3×2 grid** (3 `agy` panes on top, 3 `claude` panes on bottom, or any custom N×M layout).
+- **Live 1-3 word pane titles** summarized in the background without adding turn latency.
 - **Color-coded by agent + state:**
   - **AGY**: cool cyan/teal tint (`🔵`)
   - **Claude**: warm terracotta tint (`🟠`)
@@ -78,8 +80,8 @@ Run `mogmux init` to generate `~/.config/mogmux/config.toml`. Highlights:
 
 1. `mogmux` generates a Zellij KDL layout and starts a named session where each pane runs `mogmux _pane`.
 2. `_pane` sets the initial title + tint, runs your agent CLI directly, and drops to an interactive shell (resetting pane color) if the agent exits.
-3. Lifecycle hooks (`SessionStart`, `PreInvocation`/`UserPromptSubmit`, `PermissionRequest`, `Notification`, `PostToolUse`, `Stop`, `SessionEnd`) only activate when `ZELLIJ_PANE_ID` is present — normal non-Zellij terminals are untouched.
-4. On new or shifted prompts, the hook spawns a detached `mogmux _worker` that picks a 1–3 word lowercase task label and updates the pane title and color via `zellij action`.
+3. Lifecycle hooks (`SessionStart`, `PreInvocation`/`UserPromptSubmit`, `PermissionRequest`, `Notification`, `PostToolUse`, `Stop`, `SessionEnd`) only activate when `ZELLIJ_PANE_ID` is present, leaving normal non-Zellij terminals untouched.
+4. On new or shifted prompts, the hook spawns a detached `mogmux _worker` that picks a 1-3 word lowercase task label and updates the pane title and color via `zellij action`.
 
 ## Uninstall
 
