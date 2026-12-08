@@ -1,0 +1,488 @@
+"""Agent lifecycle hooks (agy & Claude Code) and idempotent hook installer."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from zgrid.config import get_agent_config, load_config
+from zgrid.state import delete_pane_state, load_pane_state, log, save_pane_state
+from zgrid.summarizer import clean_words
+from zgrid.zellij import apply_pane_appearance, set_pane_color
+
+CLAUDE_HOOK_EVENTS = (
+    "SessionStart",
+    "UserPromptSubmit",
+    "PostToolUse",
+    "PermissionRequest",
+    "Notification",
+    "Stop",
+    "SessionEnd",
+)
+
+AGY_HOOK_EVENTS = ("SessionStart", "PreInvocation", "Stop")
+AGY_HOOK_KEY = "zgrid"
+
+
+def _default_title(cfg: dict[str, Any], agent: str, cwd: str) -> str:
+    agent_cfg = get_agent_config(cfg, agent)
+    label = str(agent_cfg.get("label") or agent)
+    if cwd:
+        p = Path(cwd)
+        if p != Path.home() and p.name:
+            return f"{label} · {p.name}"[:24]
+    return label
+
+
+def _agy_db_title(conv_id: str, max_words: int = 3, max_chars: int = 24) -> str:
+    """Read an optional existing conversation title from Antigravity CLI's SQLite DB."""
+    if not conv_id:
+        return ""
+    db_path = Path.home() / ".gemini" / "antigravity-cli" / "conversation_summaries.db"
+    if not db_path.is_file():
+        return ""
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.2)
+        try:
+            row = conn.execute(
+                "SELECT title FROM conversation_summaries WHERE conversation_id = ?",
+                (conv_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if row and row[0]:
+            return clean_words(str(row[0]), max_words=max_words, max_chars=max_chars)
+    except Exception:
+        pass
+    return ""
+
+
+def _should_spawn_worker(state: dict[str, Any], prompt: str) -> bool:
+    if not prompt or prompt.startswith("/"):
+        return False
+    busy = state.get("busy") or 0
+    if time.time() - float(busy) < 45:
+        return False
+    if state.get("title_source") != "llm":
+        return len(prompt) >= 4
+    return len(prompt) >= 15
+
+
+def _spawn_worker(zgrid_cmd: str, session: str, pane_id: str) -> None:
+    env = os.environ.copy()
+    env["ZGRID_CHILD"] = "1"
+    if zgrid_cmd and os.path.isfile(zgrid_cmd) and os.access(zgrid_cmd, os.X_OK):
+        cmd = [zgrid_cmd, "_worker", session, pane_id]
+    else:
+        cmd = [sys.executable, "-m", "zgrid", "_worker", session, pane_id]
+    subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=env,
+    )
+
+
+def _read_stdin_json() -> dict[str, Any]:
+    try:
+        raw = sys.stdin.read()
+        if not raw or not raw.strip():
+            return {}
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _emit_agy_ok() -> None:
+    # Antigravity CLI parses hook stdout strictly as protojson.
+    sys.stdout.write("{}\n")
+    sys.stdout.flush()
+
+
+def handle_agy_hook(
+    payload: dict[str, Any],
+    session: str,
+    pane_id: str,
+    cfg: dict[str, Any],
+    zgrid_cmd: str,
+) -> None:
+    event = str(payload.get("hookEventName") or "")
+    conv_id = str(payload.get("conversationId") or "")
+    ws_paths = payload.get("workspacePaths") or []
+    cwd = str(payload.get("cwd") or (ws_paths[0] if ws_paths else "") or "")
+
+    sum_cfg = cfg.get("summarizer", {})
+    max_words = int(sum_cfg.get("max_words", 3))
+    max_chars = int(sum_cfg.get("max_chars", 24))
+
+    state = load_pane_state(session, pane_id)
+    if state.get("agent") != "agy" or (conv_id and state.get("session_id") != conv_id):
+        state = {
+            "pane_id": pane_id,
+            "session": session,
+            "agent": "agy",
+            "session_id": conv_id,
+            "title": "",
+            "title_source": "default",
+            "status": "idle",
+            "cwd": cwd,
+            "history": [],
+        }
+
+    if cwd:
+        state["cwd"] = cwd
+
+    if event == "SessionStart":
+        db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
+        state["title"] = db_title or _default_title(cfg, "agy", cwd)
+        state["title_source"] = "db" if db_title else "default"
+        state["status"] = "idle"
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "agy", "idle", state["title"])
+        return
+
+    if event == "PreInvocation":
+        inv_num = int(payload.get("invocationNum") or 0)
+        if inv_num > 0 and state.get("status") == "working" and state.get("title"):
+            return
+
+        state["status"] = "working"
+        if not state.get("title") or state.get("title_source") == "default":
+            db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
+            if db_title:
+                state["title"] = db_title
+                state["title_source"] = "db"
+            elif not state.get("title"):
+                state["title"] = _default_title(cfg, "agy", cwd)
+                state["title_source"] = "default"
+
+        spawn = False
+        if inv_num == 0:
+            prompt = str(payload.get("lastUserInput") or "").strip()
+            history = list(state.get("history") or [])
+            if _should_spawn_worker(state, prompt):
+                state["job"] = {
+                    "prompt": prompt[:1000],
+                    "history": history[-4:],
+                    "title": state["title"] if state.get("title_source") == "llm" else "",
+                    "cwd": cwd,
+                    "session_id": conv_id,
+                }
+                state["busy"] = time.time()
+                spawn = True
+            if prompt and not prompt.startswith("/"):
+                state["history"] = (history + [prompt[:300]])[-4:]
+
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "agy", "working", state["title"])
+        if spawn:
+            _spawn_worker(zgrid_cmd, session, pane_id)
+        return
+
+    if event == "Stop":
+        state["status"] = "idle"
+        if state.get("title_source") not in ("llm", "db"):
+            db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
+            if db_title:
+                state["title"] = db_title
+                state["title_source"] = "db"
+        if not state.get("title"):
+            state["title"] = _default_title(cfg, "agy", cwd)
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "agy", "idle", state["title"])
+
+
+def handle_claude_hook(
+    payload: dict[str, Any],
+    event_arg: str | None,
+    session: str,
+    pane_id: str,
+    cfg: dict[str, Any],
+    zgrid_cmd: str,
+) -> None:
+    event = event_arg or str(payload.get("hook_event_name") or "")
+    sid = str(payload.get("session_id") or "")
+    cwd = str(payload.get("cwd") or "")
+
+    sum_cfg = cfg.get("summarizer", {})
+    max_words = int(sum_cfg.get("max_words", 3))
+    max_chars = int(sum_cfg.get("max_chars", 24))
+
+    if event == "SessionEnd":
+        set_pane_color(session, pane_id, reset=True)
+        delete_pane_state(session, pane_id)
+        return
+
+    state = load_pane_state(session, pane_id)
+    if state.get("agent") != "claude" or (sid and state.get("session_id") != sid):
+        state = {
+            "pane_id": pane_id,
+            "session": session,
+            "agent": "claude",
+            "session_id": sid,
+            "title": "",
+            "title_source": "default",
+            "status": "idle",
+            "cwd": cwd,
+            "history": [],
+        }
+
+    if cwd:
+        state["cwd"] = cwd
+
+    session_title = clean_words(
+        str(payload.get("session_title") or ""),
+        max_words=max_words,
+        max_chars=max_chars,
+    )
+
+    if event == "SessionStart":
+        state["title"] = session_title or _default_title(cfg, "claude", cwd)
+        state["title_source"] = "session" if session_title else "default"
+        state["status"] = "idle"
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "claude", "idle", state["title"])
+        return
+
+    if event == "UserPromptSubmit":
+        state["status"] = "working"
+        if not state.get("title") or state.get("title_source") == "default":
+            if session_title:
+                state["title"] = session_title
+                state["title_source"] = "session"
+            elif not state.get("title"):
+                state["title"] = _default_title(cfg, "claude", cwd)
+                state["title_source"] = "default"
+
+        prompt = str(payload.get("prompt") or "").strip()
+        history = list(state.get("history") or [])
+        spawn = False
+        if _should_spawn_worker(state, prompt):
+            state["job"] = {
+                "prompt": prompt[:1000],
+                "history": history[-4:],
+                "title": state["title"] if state.get("title_source") == "llm" else "",
+                "cwd": cwd,
+                "session_id": sid,
+            }
+            state["busy"] = time.time()
+            spawn = True
+        if prompt and not prompt.startswith("/"):
+            state["history"] = (history + [prompt[:300]])[-4:]
+
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "claude", "working", state["title"])
+        if spawn:
+            _spawn_worker(zgrid_cmd, session, pane_id)
+        return
+
+    if event == "PostToolUse":
+        if state.get("status") == "working" and state.get("title"):
+            return
+        state["status"] = "working"
+        if not state.get("title"):
+            state["title"] = session_title or _default_title(cfg, "claude", cwd)
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "claude", "working", state["title"])
+        return
+
+    if event == "PermissionRequest":
+        state["status"] = "waiting"
+        if not state.get("title"):
+            state["title"] = session_title or _default_title(cfg, "claude", cwd)
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "claude", "waiting", state["title"])
+        return
+
+    if event == "Notification":
+        ntype = str(payload.get("notification_type") or "")
+        if ntype not in ("permission_prompt", "elicitation_dialog"):
+            return
+        state["status"] = "waiting"
+        if not state.get("title"):
+            state["title"] = session_title or _default_title(cfg, "claude", cwd)
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "claude", "waiting", state["title"])
+        return
+
+    if event == "Stop":
+        state["status"] = "idle"
+        if not state.get("title"):
+            state["title"] = session_title or _default_title(cfg, "claude", cwd)
+        state["updated"] = time.time()
+        save_pane_state(session, pane_id, state)
+        apply_pane_appearance(cfg, session, pane_id, "claude", "idle", state["title"])
+
+
+def handle_hook(agent: str, event_arg: str | None = None, config_override: str | None = None) -> int:
+    """Entry point for `zgrid hook <agy|claude> [event]`."""
+    try:
+        if os.environ.get("ZGRID_CHILD"):
+            if agent == "agy":
+                _emit_agy_ok()
+            return 0
+
+        pane_id = os.environ.get("ZELLIJ_PANE_ID", "").strip()
+        if not pane_id:
+            if agent == "agy":
+                _emit_agy_ok()
+            return 0
+
+        session = os.environ.get("ZELLIJ_SESSION_NAME", "").strip() or "default"
+        payload = _read_stdin_json()
+        cfg = load_config(config_override)
+        zgrid_cmd = sys.argv[0] if sys.argv else "zgrid"
+
+        if agent == "agy":
+            handle_agy_hook(payload, session, pane_id, cfg, zgrid_cmd)
+            _emit_agy_ok()
+        elif agent == "claude":
+            handle_claude_hook(payload, event_arg, session, pane_id, cfg, zgrid_cmd)
+    except Exception as exc:
+        log(f"hook error ({agent}): {exc!r}")
+        if agent == "agy":
+            _emit_agy_ok()
+    return 0
+
+
+def _claude_settings_path(claude_dir: Path | None = None) -> Path:
+    if claude_dir is not None:
+        return claude_dir / "settings.json"
+    env_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    base = Path(env_dir).expanduser() if env_dir else (Path.home() / ".claude")
+    return base / "settings.json"
+
+
+def _agy_hooks_path(gemini_dir: Path | None = None) -> Path:
+    if gemini_dir is not None:
+        return gemini_dir / "config" / "hooks.json"
+    env_dir = os.environ.get("GEMINI_CONFIG_DIR")
+    base = Path(env_dir).expanduser() if env_dir else (Path.home() / ".gemini" / "config")
+    return base / "hooks.json"
+
+
+def _is_zgrid_claude_command(command: str) -> bool:
+    return bool(re.search(r"\bzgrid\b.*\bhook\s+claude\b", command))
+
+
+def _strip_zgrid_entries(entries: Any) -> list[dict[str, Any]]:
+    if not isinstance(entries, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        inner = entry.get("hooks")
+        if not isinstance(inner, list):
+            cleaned.append(entry)
+            continue
+        kept = [
+            h
+            for h in inner
+            if not (isinstance(h, dict) and _is_zgrid_claude_command(str(h.get("command") or "")))
+        ]
+        if kept:
+            updated = dict(entry)
+            updated["hooks"] = kept
+            cleaned.append(updated)
+    return cleaned
+
+
+def install_claude_hooks(zgrid_bin: str, claude_dir: Path | None = None) -> Path:
+    """Idempotently install zgrid hooks into Claude Code settings.json."""
+    settings_path = _claude_settings_path(claude_dir)
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings_path.is_file():
+        shutil.copy2(settings_path, settings_path.with_name("settings.json.bak-zgrid"))
+        data = json.loads(settings_path.read_text(encoding="utf-8"))
+    else:
+        data = {}
+
+    hooks = data.setdefault("hooks", {})
+    for event in CLAUDE_HOOK_EVENTS:
+        kept = _strip_zgrid_entries(hooks.get(event))
+        kept.append(
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": f'"{zgrid_bin}" hook claude {event}',
+                        "timeout": 5,
+                    }
+                ]
+            }
+        )
+        hooks[event] = kept
+
+    settings_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.chmod(settings_path, 0o600)
+    return settings_path
+
+
+def uninstall_claude_hooks(claude_dir: Path | None = None) -> Path | None:
+    """Remove zgrid hooks from Claude Code settings.json while keeping all others."""
+    settings_path = _claude_settings_path(claude_dir)
+    if not settings_path.is_file():
+        return None
+    data = json.loads(settings_path.read_text(encoding="utf-8"))
+    hooks = data.get("hooks")
+    if isinstance(hooks, dict):
+        for event in list(hooks.keys()):
+            kept = _strip_zgrid_entries(hooks.get(event))
+            if kept:
+                hooks[event] = kept
+            else:
+                hooks.pop(event, None)
+    settings_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.chmod(settings_path, 0o600)
+    return settings_path
+
+
+def install_agy_hooks(zgrid_bin: str, gemini_dir: Path | None = None) -> Path:
+    """Idempotently install zgrid hooks into Antigravity CLI hooks.json."""
+    hooks_path = _agy_hooks_path(gemini_dir)
+    hooks_path.parent.mkdir(parents=True, exist_ok=True)
+    if hooks_path.is_file():
+        shutil.copy2(hooks_path, hooks_path.with_name("hooks.json.bak-zgrid"))
+        data = json.loads(hooks_path.read_text(encoding="utf-8"))
+    else:
+        data = {}
+
+    cmd = f'"{zgrid_bin}" hook agy'
+    data[AGY_HOOK_KEY] = {
+        event: [{"type": "command", "command": cmd, "timeout": 5}]
+        for event in AGY_HOOK_EVENTS
+    }
+    hooks_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return hooks_path
+
+
+def uninstall_agy_hooks(gemini_dir: Path | None = None) -> Path | None:
+    """Remove zgrid hooks from Antigravity CLI hooks.json while keeping others."""
+    hooks_path = _agy_hooks_path(gemini_dir)
+    if not hooks_path.is_file():
+        return None
+    data = json.loads(hooks_path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and AGY_HOOK_KEY in data:
+        data.pop(AGY_HOOK_KEY, None)
+        hooks_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return hooks_path

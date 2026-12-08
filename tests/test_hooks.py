@@ -1,0 +1,158 @@
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from zgrid.hooks import (
+    handle_hook,
+    install_agy_hooks,
+    install_claude_hooks,
+    uninstall_agy_hooks,
+    uninstall_claude_hooks,
+)
+from zgrid.state import load_pane_state
+
+
+class HooksTests(unittest.TestCase):
+    def test_install_uninstall_preserves_existing_hooks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            claude_dir = root / ".claude"
+            claude_dir.mkdir()
+            settings = claude_dir / "settings.json"
+            settings.write_text(
+                json.dumps(
+                    {
+                        "hooks": {
+                            "UserPromptSubmit": [
+                                {"hooks": [{"type": "command", "command": "other-hook.py"}]}
+                            ]
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            install_claude_hooks("/usr/local/bin/zgrid", claude_dir=claude_dir)
+            install_claude_hooks("/usr/local/bin/zgrid", claude_dir=claude_dir)
+            data = json.loads(settings.read_text(encoding="utf-8"))
+            ups = data["hooks"]["UserPromptSubmit"]
+            self.assertEqual(len(ups), 2)
+            self.assertEqual(ups[0]["hooks"][0]["command"], "other-hook.py")
+
+            uninstall_claude_hooks(claude_dir=claude_dir)
+            data = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertEqual(len(data["hooks"]["UserPromptSubmit"]), 1)
+            self.assertNotIn("Stop", data["hooks"])
+
+            gemini_dir = root / ".gemini"
+            (gemini_dir / "config").mkdir(parents=True)
+            agy_hooks = gemini_dir / "config" / "hooks.json"
+            agy_hooks.write_text(json.dumps({"existing": {"Stop": []}}), encoding="utf-8")
+
+            install_agy_hooks("/usr/local/bin/zgrid", gemini_dir=gemini_dir)
+            adata = json.loads(agy_hooks.read_text(encoding="utf-8"))
+            self.assertIn("existing", adata)
+            self.assertIn("zgrid", adata)
+            self.assertEqual(set(adata["zgrid"].keys()), {"SessionStart", "PreInvocation", "Stop"})
+            self.assertEqual(adata["zgrid"]["PreInvocation"][0]["type"], "command")
+
+            uninstall_agy_hooks(gemini_dir=gemini_dir)
+            adata = json.loads(agy_hooks.read_text(encoding="utf-8"))
+            self.assertIn("existing", adata)
+            self.assertNotIn("zgrid", adata)
+
+    def test_agy_hook_strict_stdout_and_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "ZGRID_STATE_DIR": tmp,
+                "ZELLIJ_PANE_ID": "7",
+                "ZELLIJ_SESSION_NAME": "test-grid",
+            }
+            payload = {
+                "hookEventName": "PreInvocation",
+                "conversationId": "conv-123",
+                "invocationNum": 0,
+                "lastUserInput": "build zellij grid cli",
+                "cwd": "/tmp/zgrid",
+            }
+            buf = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))),
+                mock.patch("zgrid.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("zgrid.hooks._spawn_worker") as mock_spawn,
+                redirect_stdout(buf),
+            ):
+                rc = handle_hook("agy")
+                st = load_pane_state("test-grid", "7")
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(buf.getvalue().strip(), "{}")
+            mock_apply.assert_called_once()
+            mock_spawn.assert_called_once()
+            self.assertEqual(st["agent"], "agy")
+            self.assertEqual(st["status"], "working")
+
+    def test_claude_hook_lifecycle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "ZGRID_STATE_DIR": tmp,
+                "ZELLIJ_PANE_ID": "12",
+                "ZELLIJ_SESSION_NAME": "test-grid",
+            }
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch("zgrid.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("zgrid.hooks.set_pane_color") as mock_color,
+                mock.patch("zgrid.hooks._spawn_worker"),
+            ):
+                with mock.patch(
+                    "sys.stdin",
+                    io.StringIO(
+                        json.dumps(
+                            {
+                                "session_id": "s1",
+                                "cwd": "/tmp/app",
+                                "prompt": "fix webhook retries",
+                            }
+                        )
+                    ),
+                ):
+                    handle_hook("claude", "UserPromptSubmit")
+                self.assertEqual(load_pane_state("test-grid", "12")["status"], "working")
+
+                with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
+                    handle_hook("claude", "PermissionRequest")
+                self.assertEqual(load_pane_state("test-grid", "12")["status"], "waiting")
+
+                # idle_prompt notifications must not flip status to waiting
+                with mock.patch(
+                    "sys.stdin",
+                    io.StringIO(
+                        json.dumps({"session_id": "s1", "notification_type": "idle_prompt"})
+                    ),
+                ):
+                    handle_hook("claude", "Notification")
+                self.assertEqual(load_pane_state("test-grid", "12")["status"], "waiting")
+
+                with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
+                    handle_hook("claude", "PostToolUse")
+                self.assertEqual(load_pane_state("test-grid", "12")["status"], "working")
+
+                with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
+                    handle_hook("claude", "Stop")
+                self.assertEqual(load_pane_state("test-grid", "12")["status"], "idle")
+
+                with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
+                    handle_hook("claude", "SessionEnd")
+                self.assertEqual(load_pane_state("test-grid", "12"), {})
+                mock_color.assert_called_with("test-grid", "12", reset=True)
+                self.assertGreaterEqual(mock_apply.call_count, 4)
+
+
+if __name__ == "__main__":
+    unittest.main()
