@@ -7,14 +7,14 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from zgrid.hooks import (
+from mogmux.hooks import (
     handle_hook,
     install_agy_hooks,
     install_claude_hooks,
     uninstall_agy_hooks,
     uninstall_claude_hooks,
 )
-from zgrid.state import load_pane_state
+from mogmux.state import load_pane_state
 
 
 class HooksTests(unittest.TestCase):
@@ -36,8 +36,8 @@ class HooksTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            install_claude_hooks("/usr/local/bin/zgrid", claude_dir=claude_dir)
-            install_claude_hooks("/usr/local/bin/zgrid", claude_dir=claude_dir)
+            install_claude_hooks("/usr/local/bin/mogmux", claude_dir=claude_dir)
+            install_claude_hooks("/usr/local/bin/mogmux", claude_dir=claude_dir)
             data = json.loads(settings.read_text(encoding="utf-8"))
             ups = data["hooks"]["UserPromptSubmit"]
             self.assertEqual(len(ups), 2)
@@ -53,22 +53,22 @@ class HooksTests(unittest.TestCase):
             agy_hooks = gemini_dir / "config" / "hooks.json"
             agy_hooks.write_text(json.dumps({"existing": {"Stop": []}}), encoding="utf-8")
 
-            install_agy_hooks("/usr/local/bin/zgrid", gemini_dir=gemini_dir)
+            install_agy_hooks("/usr/local/bin/mogmux", gemini_dir=gemini_dir)
             adata = json.loads(agy_hooks.read_text(encoding="utf-8"))
             self.assertIn("existing", adata)
-            self.assertIn("zgrid", adata)
-            self.assertEqual(set(adata["zgrid"].keys()), {"SessionStart", "PreInvocation", "Stop"})
-            self.assertEqual(adata["zgrid"]["PreInvocation"][0]["type"], "command")
+            self.assertIn("mogmux", adata)
+            self.assertEqual(set(adata["mogmux"].keys()), {"SessionStart", "PreInvocation", "Stop"})
+            self.assertEqual(adata["mogmux"]["PreInvocation"][0]["type"], "command")
 
             uninstall_agy_hooks(gemini_dir=gemini_dir)
             adata = json.loads(agy_hooks.read_text(encoding="utf-8"))
             self.assertIn("existing", adata)
-            self.assertNotIn("zgrid", adata)
+            self.assertNotIn("mogmux", adata)
 
     def test_agy_hook_strict_stdout_and_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "ZGRID_STATE_DIR": tmp,
+                "MOGMUX_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "7",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
@@ -77,14 +77,14 @@ class HooksTests(unittest.TestCase):
                 "conversationId": "conv-123",
                 "invocationNum": 0,
                 "lastUserInput": "build zellij grid cli",
-                "cwd": "/tmp/zgrid",
+                "cwd": "/tmp/mogmux",
             }
             buf = io.StringIO()
             with (
                 mock.patch.dict(os.environ, env, clear=False),
                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))),
-                mock.patch("zgrid.hooks.apply_pane_appearance") as mock_apply,
-                mock.patch("zgrid.hooks._spawn_worker") as mock_spawn,
+                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("mogmux.hooks._spawn_worker") as mock_spawn,
                 redirect_stdout(buf),
             ):
                 rc = handle_hook("agy")
@@ -100,15 +100,15 @@ class HooksTests(unittest.TestCase):
     def test_claude_hook_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "ZGRID_STATE_DIR": tmp,
+                "MOGMUX_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "12",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("zgrid.hooks.apply_pane_appearance") as mock_apply,
-                mock.patch("zgrid.hooks.set_pane_color") as mock_color,
-                mock.patch("zgrid.hooks._spawn_worker"),
+                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("mogmux.hooks.set_pane_color") as mock_color,
+                mock.patch("mogmux.hooks._spawn_worker"),
             ):
                 with mock.patch(
                     "sys.stdin",

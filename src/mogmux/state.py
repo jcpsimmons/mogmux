@@ -11,11 +11,11 @@ from typing import Any
 
 
 def state_dir() -> Path:
-    """Return the root cache/state directory for zgrid."""
-    env_dir = os.environ.get("ZGRID_STATE_DIR")
+    """Return the root cache/state directory for mogmux."""
+    env_dir = os.environ.get("MOGMUX_STATE_DIR")
     if env_dir:
         return Path(env_dir).expanduser()
-    return Path.home() / ".cache" / "zgrid"
+    return Path.home() / ".cache" / "mogmux"
 
 
 def _safe_segment(value: str) -> str:
@@ -89,7 +89,7 @@ def list_pane_states(session: str | None = None) -> list[dict[str, Any]]:
 
 
 def log(msg: str) -> None:
-    """Append a timestamped diagnostic line to the zgrid log file."""
+    """Append a timestamped diagnostic line to the mogmux log file."""
     try:
         root = state_dir()
         root.mkdir(parents=True, exist_ok=True)

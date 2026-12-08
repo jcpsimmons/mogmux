@@ -1,4 +1,4 @@
-# zgrid
+# mogmux
 
 A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `codex`, or custom CLIs) where every pane color-codes itself by agent and status and automatically updates its pane title with a 1–3 word task summary.
 
@@ -31,44 +31,44 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 ## Install
 
 ```sh
-git clone https://github.com/jcpsimmons/zgrid.git ~/github/zgrid
-cd ~/github/zgrid
+git clone https://github.com/jcpsimmons/mogmux.git ~/github/mogmux
+cd ~/github/mogmux
 ./install.sh
 ```
 
-`install.sh` links `~/.local/bin/zgrid` directly to your clone (so `git pull` updates it in place), writes `~/.config/zgrid/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`) and Claude Code (`~/.claude/settings.json`, preserving all existing hooks).
+`install.sh` links `~/.local/bin/mogmux` directly to your clone (so `git pull` updates it in place), writes `~/.config/mogmux/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`) and Claude Code (`~/.claude/settings.json`, preserving all existing hooks).
 
 Alternatively, install via `uv` or `pipx`:
 
 ```sh
-uv tool install git+https://github.com/jcpsimmons/zgrid.git
-zgrid init
-zgrid install
+uv tool install git+https://github.com/jcpsimmons/mogmux.git
+mogmux init
+mogmux install
 ```
 
 ## Usage
 
 ```sh
 # Launch (or re-attach to) the default 3x2 grid (3 agy + 3 claude)
-zgrid
+mogmux
 
 # Custom grid composition & columns
-zgrid --agents agy:2,claude:2 --cols 2
-zgrid --agents claude:4,codex:2 --cols 3
+mogmux --agents agy:2,claude:2 --cols 2
+mogmux --agents claude:4,codex:2 --cols 3
 
 # Launch in a specific directory, or replace an existing session
-zgrid -C ~/code/my-app --fresh
+mogmux -C ~/code/my-app --fresh
 
 # Inspect live pane titles and states
-zgrid status
+mogmux status
 
 # Preview the generated Zellij KDL layout without launching
-zgrid --dry-run
+mogmux --dry-run
 ```
 
-## Configuration (`~/.config/zgrid/config.toml`)
+## Configuration (`~/.config/mogmux/config.toml`)
 
-Run `zgrid init` to generate `~/.config/zgrid/config.toml`. Highlights:
+Run `mogmux init` to generate `~/.config/mogmux/config.toml`. Highlights:
 
 - **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `pane_tint`, and `shell_on_exit`.
 - **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM / Ollama / LM Studio server.
@@ -76,13 +76,13 @@ Run `zgrid init` to generate `~/.config/zgrid/config.toml`. Highlights:
 
 ## How It Works
 
-1. `zgrid` generates a Zellij KDL layout and starts a named session where each pane runs `zgrid _pane`.
+1. `mogmux` generates a Zellij KDL layout and starts a named session where each pane runs `mogmux _pane`.
 2. `_pane` sets the initial title + tint, runs your agent CLI directly, and drops to an interactive shell (resetting pane color) if the agent exits.
 3. Lifecycle hooks (`SessionStart`, `PreInvocation`/`UserPromptSubmit`, `PermissionRequest`, `Notification`, `PostToolUse`, `Stop`, `SessionEnd`) only activate when `ZELLIJ_PANE_ID` is present — normal non-Zellij terminals are untouched.
-4. On new or shifted prompts, the hook spawns a detached `zgrid _worker` that picks a 1–3 word lowercase task label and updates the pane title and color via `zellij action`.
+4. On new or shifted prompts, the hook spawns a detached `mogmux _worker` that picks a 1–3 word lowercase task label and updates the pane title and color via `zellij action`.
 
 ## Uninstall
 
 ```sh
-~/github/zgrid/install.sh --uninstall
+~/github/mogmux/install.sh --uninstall
 ```

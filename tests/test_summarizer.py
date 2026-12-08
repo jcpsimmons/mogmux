@@ -1,6 +1,6 @@
 import unittest
 
-from zgrid.summarizer import clean_words, heuristic_title, parse_summary_reply
+from mogmux.summarizer import clean_words, heuristic_title, parse_summary_reply
 
 
 class SummarizerTests(unittest.TestCase):

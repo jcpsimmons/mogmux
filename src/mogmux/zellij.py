@@ -7,8 +7,8 @@ import shutil
 import subprocess
 from typing import Any
 
-from zgrid.config import format_pane_title, get_agent_config
-from zgrid.state import log
+from mogmux.config import format_pane_title, get_agent_config
+from mogmux.state import log
 
 
 def find_zellij() -> str | None:

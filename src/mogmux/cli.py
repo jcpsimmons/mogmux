@@ -1,4 +1,4 @@
-"""CLI entry point for zgrid."""
+"""CLI entry point for mogmux."""
 
 from __future__ import annotations
 
@@ -12,25 +12,25 @@ import time
 from pathlib import Path
 from typing import Any
 
-from zgrid import __version__
-from zgrid.config import (
+from mogmux import __version__
+from mogmux.config import (
     DEFAULT_CONFIG_TOML,
     config_path,
     get_agent_config,
     load_config,
     parse_agents_spec,
 )
-from zgrid.hooks import (
+from mogmux.hooks import (
     handle_hook,
     install_agy_hooks,
     install_claude_hooks,
     uninstall_agy_hooks,
     uninstall_claude_hooks,
 )
-from zgrid.layout import generate_layout_kdl
-from zgrid.state import delete_pane_state, list_pane_states, save_pane_state, state_dir
-from zgrid.summarizer import run_worker
-from zgrid.zellij import (
+from mogmux.layout import generate_layout_kdl
+from mogmux.state import delete_pane_state, list_pane_states, save_pane_state, state_dir
+from mogmux.summarizer import run_worker
+from mogmux.zellij import (
     apply_pane_appearance,
     check_zellij,
     delete_session,
@@ -42,19 +42,19 @@ from zgrid.zellij import (
 )
 
 
-def _resolve_zgrid_bin() -> str:
+def _resolve_mogmux_bin() -> str:
     argv0 = sys.argv[0] if sys.argv else ""
-    if argv0 and os.path.basename(argv0) == "zgrid":
+    if argv0 and os.path.basename(argv0) == "mogmux":
         found = shutil.which(argv0) or (argv0 if os.path.isfile(argv0) else None)
         if found and os.access(found, os.X_OK):
             return str(Path(found).resolve())
-    on_path = shutil.which("zgrid")
+    on_path = shutil.which("mogmux")
     if on_path:
         return str(Path(on_path).resolve())
-    local_bin = Path.home() / ".local" / "bin" / "zgrid"
+    local_bin = Path.home() / ".local" / "bin" / "mogmux"
     if local_bin.is_file() and os.access(local_bin, os.X_OK):
         return str(local_bin)
-    return argv0 or "zgrid"
+    return argv0 or "mogmux"
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
@@ -69,13 +69,13 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 
 def _cmd_install(args: argparse.Namespace) -> int:
-    zgrid_bin = _resolve_zgrid_bin()
+    mogmux_bin = _resolve_mogmux_bin()
     targets = [args.only] if args.only else ["agy", "claude"]
     if "claude" in targets:
-        p = install_claude_hooks(zgrid_bin)
+        p = install_claude_hooks(mogmux_bin)
         print(f"Installed Claude Code hooks -> {p}")
     if "agy" in targets:
-        p = install_agy_hooks(zgrid_bin)
+        p = install_agy_hooks(mogmux_bin)
         print(f"Installed Antigravity CLI hooks -> {p}")
     return 0
 
@@ -85,11 +85,11 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
     if "claude" in targets:
         p = uninstall_claude_hooks()
         if p:
-            print(f"Removed zgrid hooks from {p}")
+            print(f"Removed mogmux hooks from {p}")
     if "agy" in targets:
         p = uninstall_agy_hooks()
         if p:
-            print(f"Removed zgrid hooks from {p}")
+            print(f"Removed mogmux hooks from {p}")
     return 0
 
 
@@ -183,7 +183,7 @@ def _cmd_pane(args: argparse.Namespace) -> int:
     exe = shutil.which(cmd_list[0])
     rc = 0
     if not exe:
-        print(f"[zgrid] {cmd_list[0]!r} not found on PATH.", file=sys.stderr)
+        print(f"[mogmux] {cmd_list[0]!r} not found on PATH.", file=sys.stderr)
         rc = 127
     else:
         cmd_list[0] = exe
@@ -218,9 +218,9 @@ def _cmd_launch(args: argparse.Namespace) -> int:
         cfg["grid"]["pane_tint"] = False
 
     session = args.session or cfg["grid"]["session"]
-    zgrid_bin = _resolve_zgrid_bin()
+    mogmux_bin = _resolve_mogmux_bin()
     slot_cwds = args.slot_cwd or None
-    kdl = generate_layout_kdl(cfg, zgrid_bin=zgrid_bin, cwd=args.cwd, slot_cwds=slot_cwds)
+    kdl = generate_layout_kdl(cfg, mogmux_bin=mogmux_bin, cwd=args.cwd, slot_cwds=slot_cwds)
 
     if args.dry_run:
         sys.stdout.write(kdl)
@@ -246,7 +246,7 @@ def _cmd_launch(args: argparse.Namespace) -> int:
 
     layout_dir = state_dir() / "layouts"
     layout_dir.mkdir(parents=True, exist_ok=True)
-    safe_name = "".join(c for c in session if c.isalnum() or c in "-_.") or "zgrid"
+    safe_name = "".join(c for c in session if c.isalnum() or c in "-_.") or "mogmux"
     layout_path = layout_dir / f"{safe_name}.kdl"
     layout_path.write_text(kdl, encoding="utf-8")
 
@@ -265,12 +265,12 @@ def _cmd_launch(args: argparse.Namespace) -> int:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="zgrid",
+        prog="mogmux",
         description="Configurable 6-up Zellij grid for AI coding agents with live color-coding and 1-3 word task titles.",
     )
-    parser.add_argument("-V", "--version", action="version", version=f"zgrid {__version__}")
+    parser.add_argument("-V", "--version", action="version", version=f"mogmux {__version__}")
 
-    # Top-level launch flags so bare `zgrid` and `zgrid --agents ...` work directly.
+    # Top-level launch flags so bare `mogmux` and `mogmux --agents ...` work directly.
     parser.add_argument("-s", "--session", help="Zellij session name (default from config)")
     parser.add_argument("--agents", help="Agent grid spec, e.g. agy:3,claude:3")
     parser.add_argument("--cols", type=int, help="Number of columns per row")
@@ -298,14 +298,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_launch.add_argument("--no-tint", action="store_true")
     p_launch.add_argument("--config")
 
-    p_init = sub.add_parser("init", help="Write default ~/.config/zgrid/config.toml")
+    p_init = sub.add_parser("init", help="Write default ~/.config/mogmux/config.toml")
     p_init.add_argument("--force", action="store_true", help="Overwrite existing config.toml")
     p_init.add_argument("--config", help="Target config path")
 
     p_install = sub.add_parser("install", help="Install agent hooks for agy and claude")
     p_install.add_argument("--only", choices=["agy", "claude"])
 
-    p_uninstall = sub.add_parser("uninstall", help="Remove zgrid hooks")
+    p_uninstall = sub.add_parser("uninstall", help="Remove mogmux hooks")
     p_uninstall.add_argument("--only", choices=["agy", "claude"])
 
     p_status = sub.add_parser("status", help="Show active grid panes and task titles")

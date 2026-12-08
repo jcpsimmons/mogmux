@@ -13,9 +13,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from zgrid.config import load_config
-from zgrid.state import load_pane_state, log, save_pane_state
-from zgrid.zellij import apply_pane_appearance
+from mogmux.config import load_config
+from mogmux.state import load_pane_state, log, save_pane_state
+from mogmux.zellij import apply_pane_appearance
 
 STOPWORDS = {
     "a",
@@ -225,7 +225,7 @@ def _call_claude_cli(prompt: str, timeout: float = 25.0) -> str | None:
     if not claude:
         return None
     env = os.environ.copy()
-    env["ZGRID_CHILD"] = "1"
+    env["MOGMUX_CHILD"] = "1"
     env["CC_AUTO_RETITLE_CHILD"] = "1"
     env.pop("ZELLIJ_PANE_ID", None)
     env.pop("ZELLIJ_SESSION_NAME", None)

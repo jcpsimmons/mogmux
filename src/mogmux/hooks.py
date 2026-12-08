@@ -13,10 +13,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from zgrid.config import get_agent_config, load_config
-from zgrid.state import delete_pane_state, load_pane_state, log, save_pane_state
-from zgrid.summarizer import clean_words
-from zgrid.zellij import apply_pane_appearance, set_pane_color
+from mogmux.config import get_agent_config, load_config
+from mogmux.state import delete_pane_state, load_pane_state, log, save_pane_state
+from mogmux.summarizer import clean_words
+from mogmux.zellij import apply_pane_appearance, set_pane_color
 
 CLAUDE_HOOK_EVENTS = (
     "SessionStart",
@@ -29,7 +29,7 @@ CLAUDE_HOOK_EVENTS = (
 )
 
 AGY_HOOK_EVENTS = ("SessionStart", "PreInvocation", "Stop")
-AGY_HOOK_KEY = "zgrid"
+AGY_HOOK_KEY = "mogmux"
 
 
 def _default_title(cfg: dict[str, Any], agent: str, cwd: str) -> str:
@@ -76,13 +76,13 @@ def _should_spawn_worker(state: dict[str, Any], prompt: str) -> bool:
     return len(prompt) >= 15
 
 
-def _spawn_worker(zgrid_cmd: str, session: str, pane_id: str) -> None:
+def _spawn_worker(mogmux_cmd: str, session: str, pane_id: str) -> None:
     env = os.environ.copy()
-    env["ZGRID_CHILD"] = "1"
-    if zgrid_cmd and os.path.isfile(zgrid_cmd) and os.access(zgrid_cmd, os.X_OK):
-        cmd = [zgrid_cmd, "_worker", session, pane_id]
+    env["MOGMUX_CHILD"] = "1"
+    if mogmux_cmd and os.path.isfile(mogmux_cmd) and os.access(mogmux_cmd, os.X_OK):
+        cmd = [mogmux_cmd, "_worker", session, pane_id]
     else:
-        cmd = [sys.executable, "-m", "zgrid", "_worker", session, pane_id]
+        cmd = [sys.executable, "-m", "mogmux", "_worker", session, pane_id]
     subprocess.Popen(
         cmd,
         stdin=subprocess.DEVNULL,
@@ -115,7 +115,7 @@ def handle_agy_hook(
     session: str,
     pane_id: str,
     cfg: dict[str, Any],
-    zgrid_cmd: str,
+    mogmux_cmd: str,
 ) -> None:
     event = str(payload.get("hookEventName") or "")
     conv_id = str(payload.get("conversationId") or "")
@@ -189,7 +189,7 @@ def handle_agy_hook(
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(cfg, session, pane_id, "agy", "working", state["title"])
         if spawn:
-            _spawn_worker(zgrid_cmd, session, pane_id)
+            _spawn_worker(mogmux_cmd, session, pane_id)
         return
 
     if event == "Stop":
@@ -212,7 +212,7 @@ def handle_claude_hook(
     session: str,
     pane_id: str,
     cfg: dict[str, Any],
-    zgrid_cmd: str,
+    mogmux_cmd: str,
 ) -> None:
     event = event_arg or str(payload.get("hook_event_name") or "")
     sid = str(payload.get("session_id") or "")
@@ -289,7 +289,7 @@ def handle_claude_hook(
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(cfg, session, pane_id, "claude", "working", state["title"])
         if spawn:
-            _spawn_worker(zgrid_cmd, session, pane_id)
+            _spawn_worker(mogmux_cmd, session, pane_id)
         return
 
     if event == "PostToolUse":
@@ -334,9 +334,9 @@ def handle_claude_hook(
 
 
 def handle_hook(agent: str, event_arg: str | None = None, config_override: str | None = None) -> int:
-    """Entry point for `zgrid hook <agy|claude> [event]`."""
+    """Entry point for `mogmux hook <agy|claude> [event]`."""
     try:
-        if os.environ.get("ZGRID_CHILD"):
+        if os.environ.get("MOGMUX_CHILD"):
             if agent == "agy":
                 _emit_agy_ok()
             return 0
@@ -350,13 +350,13 @@ def handle_hook(agent: str, event_arg: str | None = None, config_override: str |
         session = os.environ.get("ZELLIJ_SESSION_NAME", "").strip() or "default"
         payload = _read_stdin_json()
         cfg = load_config(config_override)
-        zgrid_cmd = sys.argv[0] if sys.argv else "zgrid"
+        mogmux_cmd = sys.argv[0] if sys.argv else "mogmux"
 
         if agent == "agy":
-            handle_agy_hook(payload, session, pane_id, cfg, zgrid_cmd)
+            handle_agy_hook(payload, session, pane_id, cfg, mogmux_cmd)
             _emit_agy_ok()
         elif agent == "claude":
-            handle_claude_hook(payload, event_arg, session, pane_id, cfg, zgrid_cmd)
+            handle_claude_hook(payload, event_arg, session, pane_id, cfg, mogmux_cmd)
     except Exception as exc:
         log(f"hook error ({agent}): {exc!r}")
         if agent == "agy":
@@ -380,11 +380,11 @@ def _agy_hooks_path(gemini_dir: Path | None = None) -> Path:
     return base / "hooks.json"
 
 
-def _is_zgrid_claude_command(command: str) -> bool:
-    return bool(re.search(r"\bzgrid\b.*\bhook\s+claude\b", command))
+def _is_mogmux_claude_command(command: str) -> bool:
+    return bool(re.search(r"\bmogmux\b.*\bhook\s+claude\b", command))
 
 
-def _strip_zgrid_entries(entries: Any) -> list[dict[str, Any]]:
+def _strip_mogmux_entries(entries: Any) -> list[dict[str, Any]]:
     if not isinstance(entries, list):
         return []
     cleaned: list[dict[str, Any]] = []
@@ -398,7 +398,7 @@ def _strip_zgrid_entries(entries: Any) -> list[dict[str, Any]]:
         kept = [
             h
             for h in inner
-            if not (isinstance(h, dict) and _is_zgrid_claude_command(str(h.get("command") or "")))
+            if not (isinstance(h, dict) and _is_mogmux_claude_command(str(h.get("command") or "")))
         ]
         if kept:
             updated = dict(entry)
@@ -407,25 +407,25 @@ def _strip_zgrid_entries(entries: Any) -> list[dict[str, Any]]:
     return cleaned
 
 
-def install_claude_hooks(zgrid_bin: str, claude_dir: Path | None = None) -> Path:
-    """Idempotently install zgrid hooks into Claude Code settings.json."""
+def install_claude_hooks(mogmux_bin: str, claude_dir: Path | None = None) -> Path:
+    """Idempotently install mogmux hooks into Claude Code settings.json."""
     settings_path = _claude_settings_path(claude_dir)
     settings_path.parent.mkdir(parents=True, exist_ok=True)
     if settings_path.is_file():
-        shutil.copy2(settings_path, settings_path.with_name("settings.json.bak-zgrid"))
+        shutil.copy2(settings_path, settings_path.with_name("settings.json.bak-mogmux"))
         data = json.loads(settings_path.read_text(encoding="utf-8"))
     else:
         data = {}
 
     hooks = data.setdefault("hooks", {})
     for event in CLAUDE_HOOK_EVENTS:
-        kept = _strip_zgrid_entries(hooks.get(event))
+        kept = _strip_mogmux_entries(hooks.get(event))
         kept.append(
             {
                 "hooks": [
                     {
                         "type": "command",
-                        "command": f'"{zgrid_bin}" hook claude {event}',
+                        "command": f'"{mogmux_bin}" hook claude {event}',
                         "timeout": 5,
                     }
                 ]
@@ -439,7 +439,7 @@ def install_claude_hooks(zgrid_bin: str, claude_dir: Path | None = None) -> Path
 
 
 def uninstall_claude_hooks(claude_dir: Path | None = None) -> Path | None:
-    """Remove zgrid hooks from Claude Code settings.json while keeping all others."""
+    """Remove mogmux hooks from Claude Code settings.json while keeping all others."""
     settings_path = _claude_settings_path(claude_dir)
     if not settings_path.is_file():
         return None
@@ -447,7 +447,7 @@ def uninstall_claude_hooks(claude_dir: Path | None = None) -> Path | None:
     hooks = data.get("hooks")
     if isinstance(hooks, dict):
         for event in list(hooks.keys()):
-            kept = _strip_zgrid_entries(hooks.get(event))
+            kept = _strip_mogmux_entries(hooks.get(event))
             if kept:
                 hooks[event] = kept
             else:
@@ -457,17 +457,17 @@ def uninstall_claude_hooks(claude_dir: Path | None = None) -> Path | None:
     return settings_path
 
 
-def install_agy_hooks(zgrid_bin: str, gemini_dir: Path | None = None) -> Path:
-    """Idempotently install zgrid hooks into Antigravity CLI hooks.json."""
+def install_agy_hooks(mogmux_bin: str, gemini_dir: Path | None = None) -> Path:
+    """Idempotently install mogmux hooks into Antigravity CLI hooks.json."""
     hooks_path = _agy_hooks_path(gemini_dir)
     hooks_path.parent.mkdir(parents=True, exist_ok=True)
     if hooks_path.is_file():
-        shutil.copy2(hooks_path, hooks_path.with_name("hooks.json.bak-zgrid"))
+        shutil.copy2(hooks_path, hooks_path.with_name("hooks.json.bak-mogmux"))
         data = json.loads(hooks_path.read_text(encoding="utf-8"))
     else:
         data = {}
 
-    cmd = f'"{zgrid_bin}" hook agy'
+    cmd = f'"{mogmux_bin}" hook agy'
     data[AGY_HOOK_KEY] = {
         event: [{"type": "command", "command": cmd, "timeout": 5}]
         for event in AGY_HOOK_EVENTS
@@ -477,7 +477,7 @@ def install_agy_hooks(zgrid_bin: str, gemini_dir: Path | None = None) -> Path:
 
 
 def uninstall_agy_hooks(gemini_dir: Path | None = None) -> Path | None:
-    """Remove zgrid hooks from Antigravity CLI hooks.json while keeping others."""
+    """Remove mogmux hooks from Antigravity CLI hooks.json while keeping others."""
     hooks_path = _agy_hooks_path(gemini_dir)
     if not hooks_path.is_file():
         return None

@@ -2,12 +2,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from zgrid.config import format_pane_title, load_config, parse_agents_spec
+from mogmux.config import format_pane_title, load_config, parse_agents_spec
 
 
 class ConfigTests(unittest.TestCase):
     def test_defaults_have_six_panes(self) -> None:
-        cfg = load_config(Path("/nonexistent/zgrid-config.toml"))
+        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
         self.assertEqual(
             cfg["grid"]["rows"],
             [["agy", "agy", "agy"], ["claude", "claude", "claude"]],
@@ -46,7 +46,7 @@ class ConfigTests(unittest.TestCase):
         )
 
     def test_format_pane_title_styles(self) -> None:
-        cfg = load_config(Path("/nonexistent/zgrid-config.toml"))
+        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
         self.assertEqual(
             format_pane_title(cfg, "agy", "working", "stripe webhook"),
             "🔵 ● stripe webhook",

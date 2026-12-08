@@ -10,7 +10,7 @@ from typing import Any
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "grid": {
-        "session": "zgrid",
+        "session": "mogmux",
         "rows": [["agy", "agy", "agy"], ["claude", "claude", "claude"]],
         "frame_style": "full",
         "compact_bar": True,
@@ -78,11 +78,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
 }
 
-DEFAULT_CONFIG_TOML = """# zgrid configuration
-# Location: ~/.config/zgrid/config.toml (override with ZGRID_CONFIG or --config)
+DEFAULT_CONFIG_TOML = """# mogmux configuration
+# Location: ~/.config/mogmux/config.toml (override with MOGMUX_CONFIG or --config)
 
 [grid]
-session = "zgrid"
+session = "mogmux"
 # Each inner list is a horizontal row of agent panes.
 # Default is a 3x2 6-up grid: 3 agy panes on top, 3 claude panes on bottom.
 rows = [
@@ -152,10 +152,10 @@ def config_path(override: str | Path | None = None) -> Path:
     """Resolve the active config.toml path."""
     if override:
         return Path(override).expanduser()
-    env_path = os.environ.get("ZGRID_CONFIG")
+    env_path = os.environ.get("MOGMUX_CONFIG")
     if env_path:
         return Path(env_path).expanduser()
-    return Path.home() / ".config" / "zgrid" / "config.toml"
+    return Path.home() / ".config" / "mogmux" / "config.toml"
 
 
 def _deep_merge(base: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:

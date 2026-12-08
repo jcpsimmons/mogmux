@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from zgrid.config import format_pane_title, get_agent_config
+from mogmux.config import format_pane_title, get_agent_config
 
 
 def kdl_escape(value: str) -> str:
@@ -15,7 +15,7 @@ def kdl_escape(value: str) -> str:
 
 def generate_layout_kdl(
     cfg: dict[str, Any],
-    zgrid_bin: str,
+    mogmux_bin: str,
     cwd: str | Path | None = None,
     slot_cwds: list[str] | None = None,
 ) -> str:
@@ -66,7 +66,7 @@ def generate_layout_kdl(
 
             lines.append(
                 f'{indent}pane name="{kdl_escape(pane_title)}" '
-                f'command="{kdl_escape(zgrid_bin)}" {{'
+                f'command="{kdl_escape(mogmux_bin)}" {{'
             )
             lines.append(f"{indent}    args {' '.join(arg_parts)}")
             lines.append(f"{indent}}}")
