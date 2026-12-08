@@ -74,7 +74,7 @@
         <button type="button" class="sim-btn run" id="sim-prompt-btn">simulate prompt</button>
       </div>
       <div class="sim-cmd">
-        <span id="sim-cli-cmd">$ mogmux</span>
+        <span id="sim-cli-cmd">$ mog</span>
         <span class="hint">click any pane to cycle working / idle / waiting</span>
       </div>
       <div class="zgrid-frame cols-3" id="zgrid-frame" data-tint="on"></div>
@@ -95,30 +95,30 @@
 ./install.sh</code></pre>
   </figure>
 
-  <p><code>install.sh</code> creates <code>~/.local/bin/mogmux</code>, writes <code>~/.config/mogmux/config.toml</code> if missing, and adds hooks to <code>~/.gemini/config/hooks.json</code> and <code>~/.claude/settings.json</code> without touching your existing hooks. Or install via <code>uv</code>:</p>
+  <p><code>install.sh</code> creates <code>~/.local/bin/mog</code> (with a <code>mogmux</code> alias), writes <code>~/.config/mogmux/config.toml</code> if missing, and adds hooks to <code>~/.gemini/config/hooks.json</code> and <code>~/.claude/settings.json</code> without touching your existing hooks. Or install via <code>uv</code>:</p>
 
   <figure class="code">
     <div class="code-bar"><span>install with uv</span></div>
     <pre tabindex="0"><code><span class="k">uv</span> tool install git+https://github.com/jcpsimmons/mogmux.git
-mogmux init
-mogmux install</code></pre>
+mog init
+mog install</code></pre>
   </figure>
 
   <h2 id="how-it-works">How it works</h2>
   <ul>
-    <li><strong>KDL layout launch.</strong> Running <code>mogmux</code> generates a Zellij layout from your grid config and launches each slot through <code>mogmux _pane</code>, setting initial titles and pane colors before execing your agent CLI directly. If an agent exits, the pane resets its color and drops you into your shell.</li>
+    <li><strong>KDL layout launch.</strong> Running <code>mog</code> generates a Zellij layout from your grid config and launches each slot through <code>mog _pane</code>, setting initial titles and pane colors before execing your agent CLI directly. If an agent exits, the pane resets its color and drops you into your shell.</li>
     <li><strong>Zellij-only hooks.</strong> The lifecycle hooks check <code>ZELLIJ_PANE_ID</code> and exit immediately outside Zellij, so normal terminal tabs and background sub-agents are untouched.</li>
-    <li><strong>Non-blocking 1-3 word titles.</strong> On each new or shifted prompt, the hook spawns a detached <code>mogmux _worker</code> process that asks a fast model for a 1-3 lowercase word label and renames the pane via <code>zellij action rename-pane</code>. Follow-ups keep the label; topic shifts update it.</li>
+    <li><strong>Non-blocking 1-3 word titles.</strong> On each new or shifted prompt, the hook spawns a detached <code>mog _worker</code> process that asks a fast model for a 1-3 lowercase word label and renames the pane via <code>zellij action rename-pane</code>. Follow-ups keep the label; topic shifts update it.</li>
     <li><strong>Provider fallback chain.</strong> The worker tries OpenRouter (<code>google/gemini-2.5-flash-lite</code>, ~480ms), Vercel AI Gateway, OpenAI, Anthropic, <code>claude -p --model haiku</code>, or a custom local OpenAI-compatible server, ending with an offline keyword fallback so it still works with no API keys.</li>
     <li><strong>Status colors.</strong> Cyan-teal tints <code>agy</code>, terracotta tints <code>claude</code>, emerald tints <code>codex</code>, and waiting for permission shifts the pane background to amber (<code>!</code>).</li>
   </ul>
 
   <div class="note">
-    <p>Note: in <code>agy</code> hook mode, <code>mogmux hook agy</code> writes strictly <code>{}</code> to stdout because Antigravity CLI parses hook responses as protojson.</p>
+    <p>Note: in <code>agy</code> hook mode, <code>mog hook agy</code> writes strictly <code>{}</code> to stdout because Antigravity CLI parses hook responses as protojson.</p>
   </div>
 
   <h2 id="config">Configuration</h2>
-  <p>Run <code>mogmux init</code> to write <code>~/.config/mogmux/config.toml</code>. Override any grid layout, agent command flags, pane colors, badge style, or summarizer provider order:</p>
+  <p>Run <code>mog init</code> to write <code>~/.config/mogmux/config.toml</code>. Override any grid layout, agent command flags, pane colors, badge style, or summarizer provider order:</p>
 
   <figure class="code">
     <div class="code-bar"><span>~/.config/mogmux/config.toml</span></div>
@@ -161,31 +161,31 @@ working_bg = <span class="s">"#25130C"</span></code></pre>
       </thead>
       <tbody>
         <tr>
-          <td><code>mogmux</code></td>
-          <td>Launch the configured Zellij grid, or attach if the session is already running</td>
+          <td><code>mog</code></td>
+          <td>Launch the configured Zellij grid, or attach if the session is already running (<code>mogmux</code> alias also works)</td>
         </tr>
         <tr>
-          <td><code>mogmux --agents agy:2,claude:2 --cols 2</code></td>
+          <td><code>mog --agents agy:2,claude:2 --cols 2</code></td>
           <td>Override the grid composition and column count on the fly</td>
         </tr>
         <tr>
-          <td><code>mogmux -C ~/code/app --fresh</code></td>
+          <td><code>mog -C ~/code/app --fresh</code></td>
           <td>Replace any existing session and open all panes in <code>~/code/app</code></td>
         </tr>
         <tr>
-          <td><code>mogmux status</code></td>
+          <td><code>mog status</code></td>
           <td>Print each pane's ID, agent, state, 1-3 word task title, and working directory</td>
         </tr>
         <tr>
-          <td><code>mogmux init</code></td>
+          <td><code>mog init</code></td>
           <td>Write default <code>~/.config/mogmux/config.toml</code></td>
         </tr>
         <tr>
-          <td><code>mogmux install</code> / <code>uninstall</code></td>
+          <td><code>mog install</code> / <code>uninstall</code></td>
           <td>Idempotently add or remove <code>agy</code> and <code>claude</code> lifecycle hooks</td>
         </tr>
         <tr>
-          <td><code>mogmux --dry-run</code></td>
+          <td><code>mog --dry-run</code></td>
           <td>Print the generated Zellij KDL layout without launching a session</td>
         </tr>
       </tbody>

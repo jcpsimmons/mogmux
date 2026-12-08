@@ -37,11 +37,13 @@ class HooksTests(unittest.TestCase):
                 encoding="utf-8",
             )
             install_claude_hooks("/usr/local/bin/mogmux", claude_dir=claude_dir)
-            install_claude_hooks("/usr/local/bin/mogmux", claude_dir=claude_dir)
+            install_claude_hooks("/usr/local/bin/mog", claude_dir=claude_dir)
+            install_claude_hooks("/usr/local/bin/mog", claude_dir=claude_dir)
             data = json.loads(settings.read_text(encoding="utf-8"))
             ups = data["hooks"]["UserPromptSubmit"]
             self.assertEqual(len(ups), 2)
             self.assertEqual(ups[0]["hooks"][0]["command"], "other-hook.py")
+            self.assertIn("/usr/local/bin/mog", ups[1]["hooks"][0]["command"])
 
             uninstall_claude_hooks(claude_dir=claude_dir)
             data = json.loads(settings.read_text(encoding="utf-8"))

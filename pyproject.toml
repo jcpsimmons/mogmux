@@ -15,6 +15,7 @@ authors = [
 dependencies = []
 
 [project.scripts]
+mog = "mogmux.cli:main"
 mogmux = "mogmux.cli:main"
 
 [tool.setuptools.packages.find]

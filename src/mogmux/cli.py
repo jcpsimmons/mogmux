@@ -44,17 +44,19 @@ from mogmux.zellij import (
 
 def _resolve_mogmux_bin() -> str:
     argv0 = sys.argv[0] if sys.argv else ""
-    if argv0 and os.path.basename(argv0) == "mogmux":
+    if argv0 and os.path.basename(argv0) in ("mog", "mogmux"):
         found = shutil.which(argv0) or (argv0 if os.path.isfile(argv0) else None)
         if found and os.access(found, os.X_OK):
             return str(Path(found).resolve())
-    on_path = shutil.which("mogmux")
-    if on_path:
-        return str(Path(on_path).resolve())
-    local_bin = Path.home() / ".local" / "bin" / "mogmux"
-    if local_bin.is_file() and os.access(local_bin, os.X_OK):
-        return str(local_bin)
-    return argv0 or "mogmux"
+    for candidate in (
+        shutil.which("mog"),
+        str(Path.home() / ".local" / "bin" / "mog"),
+        shutil.which("mogmux"),
+        str(Path.home() / ".local" / "bin" / "mogmux"),
+    ):
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return str(Path(candidate).resolve())
+    return argv0 or "mog"
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
@@ -265,12 +267,12 @@ def _cmd_launch(args: argparse.Namespace) -> int:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="mogmux",
+        prog="mog",
         description="Configurable 6-up Zellij grid for AI coding agents with live color-coding and 1-3 word task titles.",
     )
     parser.add_argument("-V", "--version", action="version", version=f"mogmux {__version__}")
 
-    # Top-level launch flags so bare `mogmux` and `mogmux --agents ...` work directly.
+    # Top-level launch flags so bare `mog` and `mog --agents ...` work directly.
     parser.add_argument("-s", "--session", help="Zellij session name (default from config)")
     parser.add_argument("--agents", help="Agent grid spec, e.g. agy:3,claude:3")
     parser.add_argument("--cols", type=int, help="Number of columns per row")

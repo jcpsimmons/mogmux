@@ -60,7 +60,7 @@
     var PRESETS = {
       '3x2': {
         cols: 3,
-        cmd: 'mogmux',
+        cmd: 'mog',
         panes: [
           { agent: 'agy', status: 'working', title: 'stripe webhook fix', prompt: '> retry idempotency key', detail: 'editing webhooks.py' },
           { agent: 'agy', status: 'idle', title: 'oauth token cache', prompt: '> tests passed (14/14)', detail: 'awaiting prompt' },
@@ -72,7 +72,7 @@
       },
       '2x2': {
         cols: 2,
-        cmd: 'mogmux --agents agy:2,claude:2 --cols 2',
+        cmd: 'mog --agents agy:2,claude:2 --cols 2',
         panes: [
           { agent: 'agy', status: 'working', title: 'stripe webhook fix', prompt: '> retry idempotency key', detail: 'editing webhooks.py' },
           { agent: 'agy', status: 'idle', title: 'oauth token cache', prompt: '> tests passed (14/14)', detail: 'awaiting prompt' },
@@ -82,7 +82,7 @@
       },
       'mix': {
         cols: 3,
-        cmd: 'mogmux --agents agy:2,claude:2,codex:2 --cols 3',
+        cmd: 'mog --agents agy:2,claude:2,codex:2 --cols 3',
         panes: [
           { agent: 'agy', status: 'working', title: 'stripe webhook fix', prompt: '> retry idempotency key', detail: 'editing webhooks.py' },
           { agent: 'agy', status: 'idle', title: 'oauth token cache', prompt: '> tests passed (14/14)', detail: 'awaiting prompt' },

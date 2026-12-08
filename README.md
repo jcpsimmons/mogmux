@@ -38,39 +38,41 @@ cd ~/github/mogmux
 ./install.sh
 ```
 
-`install.sh` links `~/.local/bin/mogmux` directly to your clone (so `git pull` updates it in place), writes `~/.config/mogmux/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`) and Claude Code (`~/.claude/settings.json`, preserving all existing hooks).
+`install.sh` installs `~/.local/bin/mog` (plus a `mogmux` alias) linked directly to your clone (so `git pull` updates it in place), writes `~/.config/mogmux/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`) and Claude Code (`~/.claude/settings.json`, preserving all existing hooks).
 
 Alternatively, install via `uv` or `pipx`:
 
 ```sh
 uv tool install git+https://github.com/jcpsimmons/mogmux.git
-mogmux init
-mogmux install
+mog init
+mog install
 ```
 
 ## Usage
 
 ```sh
 # Launch (or re-attach to) the default 3x2 grid (3 agy + 3 claude)
-mogmux
+mog
 
 # Custom grid composition & columns
-mogmux --agents agy:2,claude:2 --cols 2
-mogmux --agents claude:4,codex:2 --cols 3
+mog --agents agy:2,claude:2 --cols 2
+mog --agents claude:4,codex:2 --cols 3
 
 # Launch in a specific directory, or replace an existing session
-mogmux -C ~/code/my-app --fresh
+mog -C ~/code/my-app --fresh
 
 # Inspect live pane titles and states
-mogmux status
+mog status
 
 # Preview the generated Zellij KDL layout without launching
-mogmux --dry-run
+mog --dry-run
 ```
+
+`mogmux` also works as an alias for `mog`.
 
 ## Configuration (`~/.config/mogmux/config.toml`)
 
-Run `mogmux init` to generate `~/.config/mogmux/config.toml`. Highlights:
+Run `mog init` to generate `~/.config/mogmux/config.toml`. Highlights:
 
 - **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `pane_tint`, and `shell_on_exit`.
 - **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM / Ollama / LM Studio server.
@@ -78,10 +80,10 @@ Run `mogmux init` to generate `~/.config/mogmux/config.toml`. Highlights:
 
 ## How It Works
 
-1. `mogmux` generates a Zellij KDL layout and starts a named session where each pane runs `mogmux _pane`.
+1. `mog` generates a Zellij KDL layout and starts a named session where each pane runs `mog _pane`.
 2. `_pane` sets the initial title + tint, runs your agent CLI directly, and drops to an interactive shell (resetting pane color) if the agent exits.
 3. Lifecycle hooks (`SessionStart`, `PreInvocation`/`UserPromptSubmit`, `PermissionRequest`, `Notification`, `PostToolUse`, `Stop`, `SessionEnd`) only activate when `ZELLIJ_PANE_ID` is present, leaving normal non-Zellij terminals untouched.
-4. On new or shifted prompts, the hook spawns a detached `mogmux _worker` that picks a 1-3 word lowercase task label and updates the pane title and color via `zellij action`.
+4. On new or shifted prompts, the hook spawns a detached `mog _worker` that picks a 1-3 word lowercase task label and updates the pane title and color via `zellij action`.
 
 ## Uninstall
 

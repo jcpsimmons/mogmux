@@ -381,7 +381,7 @@ def _agy_hooks_path(gemini_dir: Path | None = None) -> Path:
 
 
 def _is_mogmux_claude_command(command: str) -> bool:
-    return bool(re.search(r"\bmogmux\b.*\bhook\s+claude\b", command))
+    return bool(re.search(r"\b(mog|mogmux)\b.*\bhook\s+claude\b", command))
 
 
 def _strip_mogmux_entries(entries: Any) -> list[dict[str, Any]]:
