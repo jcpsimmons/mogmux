@@ -612,6 +612,7 @@ def deliver_wispr_enter(
     *,
     delay_ms: int = 200,
     max_wait_ms: int = 900,
+    cfg: dict[str, Any] | None = None,
 ) -> tuple[bool, str]:
     """Wait briefly for Wispr pasted text in the focused agent pane and send Enter."""
     start = time.monotonic()
@@ -660,7 +661,7 @@ def deliver_wispr_enter(
         try:
             from mogmux.atari_sfx import play_cue
 
-            play_cue("wispr")
+            play_cue("wispr", cfg)
         except Exception:
             pass
     return ok, term_id
@@ -1220,6 +1221,7 @@ def run_mouse_daemon(
                             session,
                             item["pastedText"],
                             delay_ms=enter_delay_ms,
+                            cfg=cfg,
                         )
                 except Exception as exc:
                     log(f"[{session}] wispr auto-enter error: {exc!r}")

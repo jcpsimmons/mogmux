@@ -222,6 +222,24 @@ class PlayCueTests(unittest.TestCase):
                     self.assertFalse(play_cue("boot"))
                     mock_popen.assert_not_called()
 
+                # respect_dnd=False in cfg allows playback while DND is active
+                with mock.patch("mogmux.alerts.is_dnd_active", return_value=True):
+                    self.assertTrue(
+                        play_cue(
+                            "boot",
+                            cfg={"sound": {"respect_dnd": False}},
+                            volume=0.65,
+                        )
+                    )
+                    mock_popen.assert_called_once_with(
+                        ["/usr/bin/afplay", "-v", "0.65", str(SFX_DIR / "boot_fanfare.wav")],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                mock_popen.reset_mock()
+
                 # force=True bypasses disabled + DND
                 set_sound_enabled(False)
                 with mock.patch("mogmux.alerts.is_dnd_active", return_value=True):

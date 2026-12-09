@@ -476,7 +476,13 @@ def play_cue(
         if not force:
             if not is_sound_enabled(cfg):
                 return False
-            if _check_dnd():
+            sound_cfg = (cfg or {}).get("sound", {})
+            respect_dnd = (
+                bool(sound_cfg.get("respect_dnd", True))
+                if isinstance(sound_cfg, dict)
+                else True
+            )
+            if respect_dnd and _check_dnd():
                 return False
 
         wav_path = resolve_cue_path(cue, slot=slot, agent=agent, combo=combo)
