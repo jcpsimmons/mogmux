@@ -1,0 +1,315 @@
+"""Idempotent Zellij UX & keybind installer for ``~/.config/zellij/config.kdl``."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import stat
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from mogmux.layout import kdl_escape
+
+BLOCK_START = "// >>> mogmux >>>"
+BLOCK_END = "// <<< mogmux <<<"
+
+_KEYBIND_SPECS: tuple[tuple[str, str], ...] = (
+    ("Alt Shift n", "next"),
+    ("Alt Shift b", "balance"),
+    ("Alt Shift a", "add"),
+    ("Alt Shift t", "top"),
+)
+
+
+def default_zellij_config_path(override: str | Path | None = None) -> Path:
+    """Resolve Zellij's ``config.kdl`` path.
+
+    Precedence: explicit ``override`` -> ``$ZELLIJ_CONFIG_FILE`` ->
+    ``$ZELLIJ_CONFIG_DIR/config.kdl`` -> ``~/.config/zellij/config.kdl``.
+    """
+    if override is not None and str(override).strip():
+        return Path(override).expanduser()
+    env_file = os.environ.get("ZELLIJ_CONFIG_FILE", "").strip()
+    if env_file:
+        return Path(env_file).expanduser()
+    env_dir = os.environ.get("ZELLIJ_CONFIG_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser() / "config.kdl"
+    return Path.home() / ".config" / "zellij" / "config.kdl"
+
+
+def render_zellij_block(
+    mogmux_bin: str,
+    *,
+    disable_hover: bool = True,
+    keys: bool = True,
+) -> str:
+    """Render the delimited mogmux KDL configuration block."""
+    if not disable_hover and not keys:
+        return ""
+
+    lines: list[str] = [BLOCK_START]
+    if disable_hover:
+        lines.append("mouse_hover_effects false")
+    if keys:
+        escaped_bin = kdl_escape(mogmux_bin or "mog")
+        lines.append("keybinds {")
+        lines.append('    shared_except "locked" {')
+        for key, subcmd in _KEYBIND_SPECS:
+            lines.append(
+                f'        bind "{key}" {{ Run "{escaped_bin}" "{subcmd}" '
+                "{ floating true; close_on_exit true; }; }"
+            )
+        lines.append("    }")
+        lines.append("}")
+    lines.append(BLOCK_END)
+    return "\n".join(lines) + "\n"
+
+
+def _strip_managed_block(content: str) -> tuple[str, bool]:
+    """Remove any ``BLOCK_START ... BLOCK_END`` sections, returning ``(cleaned, removed)``."""
+    lines = content.splitlines(keepends=True)
+    spans: list[tuple[int, int]] = []
+    start_idx: int | None = None
+
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if start_idx is None:
+            if stripped == BLOCK_START:
+                start_idx = idx
+        elif stripped == BLOCK_END:
+            spans.append((start_idx, idx))
+            start_idx = None
+
+    if not spans:
+        return content, False
+
+    result = list(lines)
+    for start, end in reversed(spans):
+        before = result[:start]
+        after = result[end + 1 :]
+        if not before:
+            while after and not after[0].strip():
+                after.pop(0)
+        elif not after:
+            while before and not before[-1].strip():
+                before.pop()
+        elif before[-1].strip() == "" and after[0].strip() == "":
+            after.pop(0)
+        result = before + after
+
+    cleaned = "".join(result)
+    if cleaned and not cleaned.endswith("\n"):
+        cleaned += "\n"
+    return cleaned, True
+
+
+def _strip_kdl_comments_and_strings(text: str) -> str:
+    """Strip KDL ``//`` and nested ``/* ... */`` comments and blank string literals."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    comment_depth = 0
+    in_string = False
+
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+
+        if comment_depth > 0:
+            if ch == "/" and nxt == "*":
+                comment_depth += 1
+                i += 2
+            elif ch == "*" and nxt == "/":
+                comment_depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+
+        if in_string:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+            elif ch == '"':
+                in_string = False
+                out.append('"')
+                i += 1
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+
+        if ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            comment_depth = 1
+            i += 2
+            continue
+        if ch == '"':
+            in_string = True
+            out.append('"')
+            i += 1
+            continue
+
+        out.append(ch)
+        i += 1
+
+    return "".join(out)
+
+
+def _has_uncommented_mouse_hover_false(text: str) -> bool:
+    """Return True if KDL ``text`` already sets ``mouse_hover_effects false``."""
+    cleaned = _strip_kdl_comments_and_strings(text)
+    skip_next = False
+    for raw_line in cleaned.splitlines():
+        for part in raw_line.split(";"):
+            stmt = part.strip()
+            if not stmt:
+                continue
+            if stmt == "/-":
+                skip_next = True
+                continue
+            if stmt.startswith("/-"):
+                skip_next = False
+                continue
+            if skip_next:
+                skip_next = False
+                continue
+            if re.match(r"^mouse_hover_effects\s+false(?:\s|$)", stmt):
+                return True
+    return False
+
+
+def _atomic_write_text(path: Path, content: str, *, mode: int | None = None) -> None:
+    """Atomically write UTF-8 text to ``path`` via a same-directory temporary file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.tmp-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.chmod(tmp_path, mode if mode is not None else 0o644)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def install_zellij_config(
+    mogmux_bin: str,
+    *,
+    config_file: str | Path | None = None,
+    disable_hover: bool = True,
+    keys: bool = True,
+    dry_run: bool = False,
+) -> tuple[Path, str]:
+    """Idempotently install the mogmux block into Zellij's ``config.kdl``.
+
+    Returns ``(target_path, rendered_block)``.
+    """
+    target = default_zellij_config_path(config_file)
+    existed = target.is_file()
+    existing = target.read_text(encoding="utf-8") if existed else ""
+    existing_mode = stat.S_IMODE(target.stat().st_mode) if existed else None
+
+    base_text, _ = _strip_managed_block(existing)
+    emit_hover = disable_hover and not _has_uncommented_mouse_hover_false(base_text)
+    rendered_block = render_zellij_block(
+        mogmux_bin,
+        disable_hover=emit_hover,
+        keys=keys,
+    )
+
+    if rendered_block:
+        if base_text.strip():
+            updated = base_text.rstrip("\n") + "\n\n" + rendered_block
+        else:
+            updated = rendered_block
+    else:
+        updated = base_text
+
+    if not dry_run and (existed or updated):
+        if existed:
+            backup = target.with_name(f"{target.name}.bak-mogmux")
+            if updated != existing or not backup.exists():
+                shutil.copy2(target, backup)
+        if not existed or updated != existing:
+            _atomic_write_text(target, updated, mode=existing_mode)
+
+    return target, rendered_block
+
+
+def uninstall_zellij_config(
+    *,
+    config_file: str | Path | None = None,
+    dry_run: bool = False,
+) -> tuple[Path | None, bool]:
+    """Remove the managed mogmux block from Zellij's ``config.kdl``.
+
+    Returns ``(target_path_or_none, removed)``.
+    """
+    target = default_zellij_config_path(config_file)
+    if not target.is_file():
+        return None, False
+
+    existing = target.read_text(encoding="utf-8")
+    cleaned, removed = _strip_managed_block(existing)
+    if removed and not dry_run:
+        existing_mode = stat.S_IMODE(target.stat().st_mode)
+        _atomic_write_text(target, cleaned, mode=existing_mode)
+    return target, removed
+
+
+def cmd_setup_zellij(args: Any, *, mogmux_bin: str) -> int:
+    """CLI handler for ``mog setup-zellij``."""
+    config_file = getattr(args, "config_file", None)
+    no_keys = bool(getattr(args, "no_keys", False))
+    keep_hover = bool(getattr(args, "keep_hover", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    uninstall = bool(getattr(args, "uninstall", False))
+
+    if uninstall:
+        target, removed = uninstall_zellij_config(
+            config_file=config_file,
+            dry_run=dry_run,
+        )
+        if target is None:
+            resolved = default_zellij_config_path(config_file)
+            print(f"No Zellij config found at {resolved}")
+            return 0
+        if not removed:
+            print(f"No mogmux block found in {target}")
+            return 0
+        prefix = "[dry-run] Would remove" if dry_run else "Removed"
+        print(f"{prefix} mogmux block from {target}")
+        return 0
+
+    target, block = install_zellij_config(
+        mogmux_bin,
+        config_file=config_file,
+        disable_hover=not keep_hover,
+        keys=not no_keys,
+        dry_run=dry_run,
+    )
+    if dry_run:
+        if block:
+            sys.stdout.write(block)
+        else:
+            print(f"[dry-run] Nothing to add to {target}")
+        return 0
+
+    if block:
+        print(f"Configured Zellij -> {target}")
+    else:
+        print(f"Zellij config already covers requested settings -> {target}")
+    return 0
