@@ -64,6 +64,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "waiting_bg": "#241C08",
         "waiting_fg": "",
     },
+    "alerts": {
+        "sound_enabled": False,
+        "waiting_sound": "Glass",
+        "done_sound": "Pop",
+        "speak_enabled": False,
+        "speak_voice": "",
+        "speak_rate": 200,
+        "cooldown_seconds": 15,
+        "only_when_unfocused": True,
+        "respect_dnd": True,
+    },
     "agents": {
         "agy": {
             "command": ["agy"],
@@ -156,6 +167,17 @@ attention_on_focused = false  # keep focused pane native unless explicitly enabl
 attention_clear_on_focus = true  # snap back to dark/native on focus
 waiting_bg = "#241C08"
 waiting_fg = ""
+
+[alerts]
+sound_enabled = false         # play a macOS system sound when an agent waits/finishes
+waiting_sound = "Glass"       # sound name in /System/Library/Sounds or path to .aiff/.caf/.wav
+done_sound = "Pop"            # sound name in /System/Library/Sounds or path to .aiff/.caf/.wav
+speak_enabled = false         # speak a short status phrase via macOS `say`
+speak_voice = ""              # optional `say -v` voice (empty = system default)
+speak_rate = 200              # speech rate in words per minute (`say -r`)
+cooldown_seconds = 15         # minimum seconds between alerts per session+mode
+only_when_unfocused = true    # suppress alerts when the pane is already focused
+respect_dnd = true            # suppress alerts while macOS Focus / Do Not Disturb is active
 
 [agents.agy]
 command = ["agy"]

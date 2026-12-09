@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
+from mogmux.alerts import trigger_alert
 from mogmux.attention import apply_attention_visual, attention_style, should_highlight_pane
 from mogmux.config import format_flash_title, format_pane_title, load_config
 from mogmux.gitinfo import pane_title_with_git
@@ -46,6 +47,7 @@ def run_flasher(
     started = monotonic_fn()
     tick = 0
     notified = False
+    alert_triggered = False
     visual_active = False
     cleared_visual_on_focus = False
     ever_highlighted = False
@@ -144,6 +146,18 @@ def run_flasher(
             title = str(st.get("title") or "")
             last_agent = agent
             last_status = status
+
+            if not alert_triggered:
+                trigger_alert(
+                    cfg,
+                    session,
+                    pane_id,
+                    mode,
+                    agent=agent,
+                    title=title,
+                    is_focused=(focus == "focused"),
+                )
+                alert_triggered = True
 
             if mode == "waiting" and focus == "focused" and clear_on_focus:
                 if visual_active:

@@ -16,6 +16,7 @@ from typing import Any
 
 from mogmux import __version__
 from mogmux.adder import cmd_add
+from mogmux.alerts import cmd_alert
 from mogmux.clone_swap import cmd_clone, cmd_swap
 from mogmux.closer import cmd_close
 from mogmux.codex_hooks import install_codex_hooks, uninstall_codex_hooks
@@ -1507,6 +1508,34 @@ def _build_parser() -> argparse.ArgumentParser:
     p_preset_run.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
     p_preset_run.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_alert = sub.add_parser(
+        "alert",
+        help="Inspect or test focus-aware sound and spoken alerts",
+    )
+    p_alert.set_defaults(_alert_parser=p_alert)
+    alert_sub = p_alert.add_subparsers(dest="alert_action")
+
+    p_alert_status = alert_sub.add_parser(
+        "status",
+        help="Show [alerts] configuration, DND state, and resolved sound paths",
+    )
+    p_alert_status.add_argument("--json", action="store_true", help="Output JSON")
+    p_alert_status.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_alert_test = alert_sub.add_parser(
+        "test",
+        help="Test sound and/or spoken alerts immediately",
+    )
+    p_alert_test.add_argument(
+        "--mode",
+        choices=["waiting", "done"],
+        default="waiting",
+        help="Alert mode to test (default: waiting)",
+    )
+    p_alert_test.add_argument("--sound", action="store_true", help="Test sound alert")
+    p_alert_test.add_argument("--speak", action="store_true", help="Test spoken alert")
+    p_alert_test.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
     p_hook.add_argument("agent", choices=["agy", "claude", "codex"])
     p_hook.add_argument("event", nargs="?")
@@ -1606,6 +1635,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_setup_zellij(args, mogmux_bin=_resolve_mogmux_bin())
     if cmd == "preset":
         return cmd_preset(args, launch_fn=_cmd_launch)
+    if cmd == "alert":
+        return cmd_alert(args)
     if cmd == "hook":
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":
