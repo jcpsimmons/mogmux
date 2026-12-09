@@ -16,11 +16,20 @@ import unicodedata
 from contextlib import redirect_stderr, redirect_stdout
 from typing import Any, Callable
 
+from mogmux.closer import execute_close
 from mogmux.config import format_pane_title, load_config
 from mogmux.gitinfo import format_git_badge, get_git_info, pane_title_with_git
 from mogmux.layout import parse_terminal_command
+from mogmux.peek import tail_pane_output
 from mogmux.state import list_pane_states
-from mogmux.zellij import focus_pane_id, list_panes
+from mogmux.zellij import (
+    dump_screen,
+    focus_pane_id,
+    list_panes,
+    toggle_fullscreen,
+    write_bytes,
+    write_chars,
+)
 
 _AGENT_EMOJIS: dict[str, str] = {
     "agy": "🔵",
@@ -28,7 +37,9 @@ _AGENT_EMOJIS: dict[str, str] = {
     "codex": "🟢",
 }
 _VALID_STATUSES = frozenset({"waiting", "working", "idle", "fresh"})
-_FOOTER_HINTS = "[1-9/Enter] focus  [j/k] move  [b] balance  [r] refresh  [q] quit"
+_FOOTER_HINTS = (
+    "[Enter] focus [z] zoom [p] peek [c] clear [x] close [i] inbox [b] bal [q] quit"
+)
 
 
 def _format_age(seconds: float | int | None) -> str:
@@ -618,6 +629,92 @@ def _curses_loop(
                 missing_msg="Refresh unavailable",
             )
             continue
+        if ch == ord("z"):
+            if rows and 0 <= selected < len(rows):
+                target = rows[selected]
+                pane_ref = str(target.get("term_id") or target.get("pane_id") or "")
+                _focus_row(session, target, actions)
+                zoom_cb = actions.get("zoom")
+                ok = (
+                    bool(_invoke_action(zoom_cb, session, pane_ref))
+                    if zoom_cb is not None
+                    else toggle_fullscreen(session, pane_ref)
+                )
+                if not keep_open:
+                    return 0
+                status_msg = (
+                    f"Zoomed pane {selected + 1} ({target['pane_id']})"
+                    if ok
+                    else f"Zoom failed for pane {selected + 1}"
+                )
+            continue
+        if ch == ord("p"):
+            if rows and 0 <= selected < len(rows):
+                target = rows[selected]
+                pane_ref = str(target.get("term_id") or target.get("pane_id") or "")
+                peek_cb = actions.get("peek")
+                if peek_cb is not None:
+                    res = _invoke_action(peek_cb, session, pane_ref)
+                    snippet = str(res or "").strip()
+                else:
+                    raw = dump_screen(session, pane_ref)
+                    tail = tail_pane_output(raw, lines=2)
+                    snippet = " | ".join(line.strip() for line in tail if line.strip())
+                status_msg = (
+                    f"Peek #{selected + 1}: {snippet}"
+                    if snippet
+                    else f"Peek #{selected + 1}: (empty screen)"
+                )
+            continue
+        if ch == ord("c"):
+            if rows and 0 <= selected < len(rows):
+                target = rows[selected]
+                pane_ref = str(target.get("term_id") or target.get("pane_id") or "")
+                clear_cb = actions.get("clear")
+                if clear_cb is not None:
+                    ok = bool(_invoke_action(clear_cb, session, pane_ref))
+                else:
+                    ok = write_chars(session, "/clear", pane_id=pane_ref)
+                    if ok:
+                        ok = write_bytes(session, [13], pane_id=pane_ref)
+                status_msg = (
+                    f"Sent /clear to pane {selected + 1} ({target['pane_id']})"
+                    if ok
+                    else f"Failed to send /clear to pane {selected + 1}"
+                )
+            continue
+        if ch == ord("x"):
+            if rows and 0 <= selected < len(rows):
+                target = rows[selected]
+                row_status = str(target.get("status") or "-").strip().lower()
+                if row_status in ("working", "waiting"):
+                    status_msg = (
+                        f"Pane #{selected + 1} is {row_status} — "
+                        "use 'mog close --force' to close"
+                    )
+                else:
+                    close_cb = actions.get("close")
+                    if close_cb is not None:
+                        ok = bool(_invoke_action(close_cb, session, target))
+                    else:
+                        closed = execute_close(session, [target], balance=True)
+                        ok = bool(closed and closed[0].get("closed"))
+                    status_msg = (
+                        f"Closed pane {selected + 1} ({target['pane_id']})"
+                        if ok
+                        else f"Failed to close pane {selected + 1}"
+                    )
+            continue
+        if ch == ord("i"):
+            status_msg = _run_named_action(
+                actions,
+                "inbox",
+                session,
+                cfg,
+                default_ok="Returned from inbox",
+                missing_msg="Inbox unavailable",
+            )
+            continue
 
 
 def _run_captured_cli_action(fn: Callable[[argparse.Namespace], int], ns: argparse.Namespace) -> str:
@@ -664,7 +761,24 @@ def default_actions(
         )
         return _run_captured_cli_action(_cmd_refresh, ns)
 
-    return {"balance": _balance, "refresh": _refresh}
+    def _inbox() -> str:
+        from mogmux.inbox import run_inbox
+
+        try:
+            curses.def_prog_mode()
+            curses.endwin()
+        except curses.error:
+            pass
+        try:
+            rc = run_inbox(session, cfg)
+            return "Returned from inbox" if rc == 0 else f"Inbox failed (exit {rc})"
+        finally:
+            try:
+                curses.reset_prog_mode()
+            except curses.error:
+                pass
+
+    return {"balance": _balance, "refresh": _refresh, "inbox": _inbox}
 
 
 def run_dashboard(

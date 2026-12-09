@@ -12,6 +12,7 @@ from unittest import mock
 from mogmux.cli import main
 from mogmux.config import load_config
 from mogmux.dashboard import (
+    _FOOTER_HINTS,
     _display_width,
     _format_age,
     cmd_top,
@@ -298,10 +299,7 @@ class DashboardUnitTests(unittest.TestCase):
         self.assertIn("○", lines[5])
 
         self.assertIn("Balanced 4 panes -> 2 + 2", lines[-2])
-        self.assertEqual(
-            lines[-1],
-            "[1-9/Enter] focus  [j/k] move  [b] balance  [r] refresh  [q] quit",
-        )
+        self.assertEqual(lines[-1], _FOOTER_HINTS)
         for line in lines:
             self.assertLessEqual(_display_width(line), 100)
 
@@ -318,10 +316,7 @@ class DashboardUnitTests(unittest.TestCase):
             "mogmux · idle-sess · 0 panes (0 waiting, 0 working, 0 idle, 0 fresh)",
         )
         self.assertIn("No panes found.", "\n".join(lines))
-        self.assertEqual(
-            lines[-1],
-            "[1-9/Enter] focus  [j/k] move  [b] balance  [r] refresh  [q] quit",
-        )
+        self.assertEqual(lines[-1], _FOOTER_HINTS)
 
     def test_run_dashboard_once_and_non_tty(self) -> None:
         panes = [
@@ -597,6 +592,79 @@ class DashboardUnitTests(unittest.TestCase):
             self.assertEqual(acts["balance"](), "Balanced 4 panes -> 2 + 2")
         with mock.patch("mogmux.cli._cmd_refresh", side_effect=RuntimeError("no zellij")):
             self.assertEqual(acts["refresh"](), "Error: no zellij")
+
+    def test_curses_mission_control_keys_zoom_peek_clear_close_inbox(self) -> None:
+        rows_data = [
+            {
+                "pane_id": "10",
+                "term_id": "terminal_10",
+                "agent": "agy",
+                "status": "working",
+                "title": "active job",
+                "cwd": "/tmp/a",
+                "last_prompt": "",
+                "is_focused": False,
+                "updated": 100.0,
+                "age_str": "5s",
+                "formatted_title": "🔵 ● active job",
+            },
+            {
+                "pane_id": "20",
+                "term_id": "terminal_20",
+                "agent": "claude",
+                "status": "fresh",
+                "title": "new session",
+                "cwd": "/tmp/b",
+                "last_prompt": "",
+                "is_focused": False,
+                "updated": 100.0,
+                "age_str": "2s",
+                "formatted_title": "○ new session",
+            },
+        ]
+
+        # Test: peek ('p'), clear ('c'), active close blocked ('x'),
+        # move down ('j'), fresh close ('x'), inbox ('i'), move up ('k'), zoom ('z')
+        stdscr = _FakeStdscr(
+            [ord("p"), ord("c"), ord("x"), ord("j"), ord("x"), ord("i"), ord("k"), ord("z")]
+        )
+        inbox_cb = mock.Mock(return_value="Inbox done")
+
+        with (
+            mock.patch("sys.stdin.isatty", return_value=True),
+            mock.patch("sys.stdout.isatty", return_value=True),
+            mock.patch("mogmux.dashboard.collect_dashboard_rows", return_value=rows_data),
+            mock.patch("mogmux.dashboard.dump_screen", return_value="hello\nlast output line\n"),
+            mock.patch("mogmux.dashboard.write_chars", return_value=True) as mock_write,
+            mock.patch("mogmux.dashboard.write_bytes", return_value=True) as mock_bytes,
+            mock.patch(
+                "mogmux.dashboard.execute_close",
+                return_value=[{"pane_id": "20", "closed": True}],
+            ) as mock_close,
+            mock.patch("mogmux.dashboard.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("mogmux.dashboard.toggle_fullscreen", return_value=True) as mock_zoom,
+            mock.patch("mogmux.dashboard.curses.curs_set"),
+            mock.patch("mogmux.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+        ):
+            rc = run_dashboard(
+                "mogmux",
+                self.cfg,
+                actions={"inbox": inbox_cb},
+            )
+
+        self.assertEqual(rc, 0)
+        mock_write.assert_called_once_with("mogmux", "/clear", pane_id="terminal_10")
+        mock_bytes.assert_called_once_with("mogmux", [13], pane_id="terminal_10")
+        mock_close.assert_called_once_with("mogmux", [rows_data[1]], balance=True)
+        inbox_cb.assert_called_once_with()
+        mock_focus.assert_called_once_with("mogmux", "terminal_10")
+        mock_zoom.assert_called_once_with("mogmux", "terminal_10")
+        rendered = "\n".join(line for frame in stdscr.frames for line in frame)
+        self.assertIn("Peek #1: hello | last output line", rendered)
+        self.assertIn("Sent /clear to pane 1 (10)", rendered)
+        self.assertIn("Pane #1 is working", rendered)
+        self.assertIn("Closed pane 2 (20)", rendered)
+        self.assertIn("Inbox done", rendered)
 
 
 if __name__ == "__main__":
