@@ -859,7 +859,7 @@ class SwapTests(CloneSwapTestBase):
             rc = main(["swap", "--config", str(cfg_file)])
 
         self.assertEqual(rc, 0)
-        self.assertIn("4: gemini", buf.getvalue())
+        self.assertIn("7: gemini", buf.getvalue())
         self.assertIn("--agent", mock_new.call_args.args[1])
         self.assertEqual(
             mock_new.call_args.args[1][mock_new.call_args.args[1].index("--agent") + 1],

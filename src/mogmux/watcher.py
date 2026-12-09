@@ -401,6 +401,12 @@ def run_agy_watcher(
             ticks += 1
             if ticks % 4 == 0:
                 try:
+                    from mogmux.harnesses import poll_generic_watcher_panes
+
+                    poll_generic_watcher_panes(session, cfg)
+                except Exception as exc:
+                    log(f"[{session}] generic harness watcher error: {exc!r}")
+                try:
                     from mogmux.queue import process_queues_once
 
                     process_queues_once(session, cfg)

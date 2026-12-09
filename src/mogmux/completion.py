@@ -67,6 +67,13 @@ _mog() {
     'redact:Toggle livestream privacy mode'
     'save:Capture a grid checkpoint snapshot'
     'restore:Rehydrate grid from a saved checkpoint snapshot'
+    'harnesses:List supported AI coding harnesses and detection modes'
+    'race:Parallel multi-agent worktree race, judge benchmarks, and winner merge'
+    'setup-terminal:Configure WezTerm, Ghostty, Kitty, or iTerm2 for mogmux'
+    'onboard:Interactive setup wizard and agent-assisted self-healing'
+    'serve:Start localhost/Tailscale companion web cockpit'
+    'context-inject:Inspect or toggle automatic zero-bloat agent context injection'
+    'help:Show CLI help or compact AI cheat sheet (--agent)'
     'clear-at:Send /clear + Enter to the Zellij pane at a cell or cursor'
     'zoom-at:Toggle fullscreen zoom on the Zellij pane at a cell or cursor'
     'clone-at:Clone the Zellij pane at a cell or cursor into a new pane'
@@ -98,6 +105,7 @@ _mog() {
     '--tint[Enable subtle pane background tinting]' \
     '--no-tint[Keep native terminal color scheme]' \
     '--no-splash[Skip the fullscreen intro splash]' \
+    '--no-agent-context[Disable automatic mogmux context pointer for agents]' \
     '--config[Path to config.toml]:config file:_files' \
     '1:command:->cmd' \
     '*::arg:->args'
@@ -124,6 +132,7 @@ _mog() {
             '--tint[Enable subtle pane background tinting]' \
             '--no-tint[Keep native terminal color scheme]' \
             '--no-splash[Skip the fullscreen intro splash]' \
+            '--no-agent-context[Disable automatic mogmux context pointer for agents]' \
             '--config[Path to config.toml]:config file:_files'
           ;;
         next)
@@ -283,6 +292,7 @@ _mog() {
             '--tint[Enable subtle pane background tinting]' \
             '--no-tint[Keep native terminal color scheme]' \
             '--no-splash[Skip the fullscreen intro splash]' \
+            '--no-agent-context[Disable automatic mogmux context pointer for agents]' \
             '--config[Path to config.toml]:config file:_files'
           ;;
         top)
@@ -490,6 +500,71 @@ _mog() {
             '--static[Print final frame once and exit]' \
             '--no-color[Disable ANSI color escapes]' \
             '--config[Path to config.toml]:config file:_files'
+          ;;
+        harnesses)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        race)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--agents[Comma-separated contestants]:agents:' \
+            '--test[Validation test command]:command:' \
+            '(-C --cwd)'{-C,--cwd}'[Repository working directory]:directory:_files -/' \
+            '--base[Base git ref]:ref:' \
+            '--dry-run[Preview without creating worktrees]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '1:action or prompt:(status judge pick clean)'
+          ;;
+        setup-terminal)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--terminal[Terminal emulator]:terminal:(auto wezterm ghostty kitty iterm2)' \
+            '--config[Path to terminal config]:file:_files' \
+            '--path[Explicit config file path]:file:_files' \
+            '--dry-run[Preview without writing]' \
+            '--check[Check terminal configuration]' \
+            '--json[Output JSON]'
+          ;;
+        onboard)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-y --yes)'{-y,--yes}'[Accept recommended defaults]' \
+            '--heal[Pipe doctor failures into installed agent to self-heal]' \
+            '--agent[Preferred agent for self-heal]:agent:(claude agy codex grok opencode cursor)' \
+            '--dry-run[Preview without making changes]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions'
+          ;;
+        serve)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--host[Bind host (default 127.0.0.1)]:host:' \
+            '--port[Bind port (default 8765)]:port:' \
+            '--tailscale[Bind Tailscale IPv4 interface]' \
+            '--token[Explicit bearer token]:token:' \
+            '--no-auth[Disable bearer token requirement]' \
+            '--interval[SSE refresh interval]:seconds:' \
+            '--dry-run[Print cockpit URL without listening]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions'
+          ;;
+        context-inject)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--skill[Install managed SKILL.md]' \
+            '--uninstall-skill[Remove managed SKILL.md]' \
+            '--force[Overwrite unmanaged skill file]' \
+            '--json[Output JSON]' \
+            '1:action:(status on off)'
+          ;;
+        help)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--agent[Print compact cheat sheet for AI agents]' \
+            '--json[Output JSON]'
           ;;
         completion)
           _arguments \

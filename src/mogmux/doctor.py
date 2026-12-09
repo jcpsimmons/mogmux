@@ -609,11 +609,22 @@ def run_doctor(
         stale_res,
         zsh_res,
     ]
-    return {
+    report: dict[str, Any] = {
         "session": session,
         "ok": not any(c["status"] == "fail" for c in checks),
         "checks": checks,
     }
+    try:
+        from mogmux.agent_context import is_context_injection_enabled
+        from mogmux.harnesses import list_harnesses
+
+        report["agent_context"] = is_context_injection_enabled(cfg)
+        report["installed_harnesses"] = [
+            h["name"] for h in list_harnesses(cfg) if h.get("installed")
+        ]
+    except Exception:
+        pass
+    return report
 
 
 def cmd_doctor(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
