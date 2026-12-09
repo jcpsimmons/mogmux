@@ -70,6 +70,7 @@ class FlasherAndColorTests(unittest.TestCase):
                         "mogmux.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
+                    mock.patch("mogmux.attention.set_pane_color", return_value=True),
                 ):
                     run_flasher(
                         "mogmux",
@@ -121,6 +122,7 @@ class FlasherAndColorTests(unittest.TestCase):
                         "mogmux.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
+                    mock.patch("mogmux.attention.set_pane_color", return_value=True),
                 ):
                     run_flasher(
                         "mogmux",
@@ -145,6 +147,7 @@ class FlasherAndColorTests(unittest.TestCase):
                 mock.patch.dict(os.environ, env, clear=False),
                 mock.patch("mogmux.hooks.apply_pane_appearance"),
                 mock.patch("mogmux.hooks._spawn_flasher") as mock_flash,
+                mock.patch("mogmux.hooks._ensure_watcher"),
                 redirect_stdout(io.StringIO()),
             ):
                 pre = {
@@ -196,6 +199,7 @@ class FlasherAndColorTests(unittest.TestCase):
                 with (
                     mock.patch("mogmux.hooks.apply_pane_appearance"),
                     mock.patch("mogmux.hooks._spawn_flasher") as mock_flash,
+                    mock.patch("mogmux.hooks._ensure_watcher"),
                     mock.patch("mogmux.hooks.pane_focus_state", return_value="focused"),
                     redirect_stdout(io.StringIO()),
                     mock.patch(
@@ -216,18 +220,24 @@ class FlasherAndColorTests(unittest.TestCase):
         states = [
             {"pane_id": "0", "agent": "agy", "status": "working", "title": "mog balance"}
         ]
-        with (
-            mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-            mock.patch("mogmux.cli.list_panes", return_value=panes),
-            mock.patch("mogmux.cli.list_pane_states", return_value=states),
-            mock.patch("mogmux.cli.apply_pane_appearance") as mock_apply,
-            mock.patch("mogmux.cli.set_pane_color") as mock_color,
-            redirect_stdout(buf),
-        ):
-            rc = main(["refresh", "-s", "mogmux", "--config", "/nonexistent/mogmux.toml"])
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
+                mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                mock.patch("mogmux.cli.list_panes", return_value=panes),
+                mock.patch("mogmux.cli.list_pane_states", return_value=states),
+                mock.patch("mogmux.cli.sync_agy_clears") as mock_sync,
+                mock.patch("mogmux.cli.ensure_agy_watcher") as mock_watch,
+                mock.patch("mogmux.cli.apply_pane_appearance") as mock_apply,
+                mock.patch("mogmux.cli.set_pane_color") as mock_color,
+                redirect_stdout(buf),
+            ):
+                rc = main(["refresh", "-s", "mogmux", "--config", "/nonexistent/mogmux.toml"])
 
         self.assertEqual(rc, 0)
         self.assertIn("Refreshed 2 panes (native terminal colors)", buf.getvalue())
+        mock_sync.assert_called_once()
+        mock_watch.assert_called_once()
         mock_apply.assert_called_once()
         self.assertTrue(mock_apply.call_args.kwargs["reset_if_untinted"])
         mock_color.assert_called_once_with("mogmux", "terminal_1", reset=True)

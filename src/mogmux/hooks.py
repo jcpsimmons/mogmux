@@ -13,9 +13,12 @@ import time
 from pathlib import Path
 from typing import Any
 
+from mogmux.attention import should_highlight_pane
 from mogmux.config import get_agent_config, load_config
 from mogmux.state import delete_pane_state, load_pane_state, log, save_pane_state
 from mogmux.summarizer import clean_words
+from mogmux.timing import transition_status
+from mogmux.watcher import CLEAR_COMMANDS, apply_fresh_state, ensure_agy_watcher
 from mogmux.zellij import apply_pane_appearance, pane_focus_state, set_pane_color
 
 CLAUDE_HOOK_EVENTS = (
@@ -32,6 +35,69 @@ CLAUDE_HOOK_EVENTS = (
 AGY_HOOK_EVENTS = ("SessionStart", "PreInvocation", "Stop")
 AGY_WAITING_TOOL_MATCHER = "ask_question"
 AGY_HOOK_KEY = "mogmux"
+
+# Pure UI/session slash commands that should not rename the pane task title.
+# Skill and workflow slash commands (e.g. /plan, /goal, /drj-viral-scout) ARE summarized.
+IGNORED_SLASH_COMMANDS = frozenset(
+    {
+        "/add-dir",
+        "/agents",
+        "/artifact",
+        "/btw",
+        "/changelog",
+        "/clear",
+        "/compact",
+        "/config",
+        "/context",
+        "/copy",
+        "/cost",
+        "/credits",
+        "/diff",
+        "/doctor",
+        "/effort",
+        "/exit",
+        "/export",
+        "/feedback",
+        "/help",
+        "/hooks",
+        "/ide",
+        "/init",
+        "/keybindings",
+        "/login",
+        "/logout",
+        "/mcp",
+        "/memory",
+        "/model",
+        "/new",
+        "/open",
+        "/permissions",
+        "/plugin",
+        "/plugins",
+        "/quit",
+        "/remote-control",
+        "/rename",
+        "/resume",
+        "/rewind",
+        "/settings",
+        "/skills",
+        "/stats",
+        "/status",
+        "/statusline",
+        "/tasks",
+        "/theme",
+        "/todos",
+        "/usage",
+        "/vim",
+    }
+)
+
+
+def _is_ignored_slash_command(prompt: str) -> bool:
+    stripped = (prompt or "").strip()
+    if not stripped.startswith("/"):
+        return False
+    cmd = stripped.split()[0].lower()
+    return cmd in IGNORED_SLASH_COMMANDS
 
 
 def _default_title(cfg: dict[str, Any], agent: str, cwd: str) -> str:
@@ -67,8 +133,14 @@ def _agy_db_title(conv_id: str, max_words: int = 3, max_chars: int = 24) -> str:
     return ""
 
 
+def _is_title_locked(state: dict[str, Any]) -> bool:
+    return bool(state.get("title_locked") and state.get("title"))
+
+
 def _should_spawn_worker(state: dict[str, Any], prompt: str) -> bool:
-    if not prompt or prompt.startswith("/"):
+    if state.get("title_locked"):
+        return False
+    if not prompt or _is_ignored_slash_command(prompt):
         return False
     busy = state.get("busy") or 0
     if time.time() - float(busy) < 45:
@@ -121,6 +193,17 @@ def _spawn_flasher(
     )
 
 
+def _ensure_watcher(
+    mogmux_cmd: str,
+    session: str,
+    config_override: str | None = None,
+) -> None:
+    try:
+        ensure_agy_watcher(mogmux_cmd, session, config_override=config_override)
+    except Exception as exc:
+        log(f"watcher spawn error ({session}): {exc!r}")
+
+
 def _clear_flash(state: dict[str, Any]) -> None:
     state.pop("flash_token", None)
     state.pop("flash_mode", None)
@@ -163,13 +246,18 @@ def handle_agy_hook(
     ws_paths = payload.get("workspacePaths") or []
     cwd = str(payload.get("cwd") or (ws_paths[0] if ws_paths else "") or "")
 
+    _ensure_watcher(mogmux_cmd, session, config_override)
+
     sum_cfg = cfg.get("summarizer", {})
     status_cfg = cfg.get("status", {})
     max_words = int(sum_cfg.get("max_words", 3))
     max_chars = int(sum_cfg.get("max_chars", 24))
 
     state = load_pane_state(session, pane_id)
-    if state.get("agent") != "agy" or (conv_id and state.get("session_id") != conv_id):
+    existing_conv = str(state.get("session_id") or "")
+    if state.get("agent") != "agy" or (
+        conv_id and existing_conv and existing_conv != conv_id
+    ):
         state = {
             "pane_id": pane_id,
             "session": session,
@@ -181,17 +269,21 @@ def handle_agy_hook(
             "cwd": cwd,
             "history": [],
         }
+    elif conv_id:
+        state["session_id"] = conv_id
 
     if cwd:
         state["cwd"] = cwd
 
     if event == "SessionStart":
         _clear_flash(state)
-        db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
-        state["title"] = db_title or _default_title(cfg, "agy", cwd)
-        state["title_source"] = "db" if db_title else "default"
-        state["status"] = "idle"
-        state["updated"] = time.time()
+        if not _is_title_locked(state):
+            db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
+            state["title"] = db_title or _default_title(cfg, "agy", cwd)
+            state["title_source"] = "db" if db_title else "default"
+        now = time.time()
+        transition_status(state, "idle", now=now)
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(
             cfg, session, pane_id, "agy", "idle", state["title"], reset_if_untinted=True
@@ -202,7 +294,8 @@ def handle_agy_hook(
         tool_name = str((payload.get("toolCall") or {}).get("name") or "")
         if tool_name and tool_name != AGY_WAITING_TOOL_MATCHER:
             return
-        state["status"] = "waiting"
+        now = time.time()
+        transition_status(state, "waiting", now=now)
         if not state.get("title"):
             state["title"] = _default_title(cfg, "agy", cwd)
         flash_token = (
@@ -212,7 +305,7 @@ def handle_agy_hook(
         )
         if not flash_token:
             _clear_flash(state)
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(cfg, session, pane_id, "agy", "waiting", state["title"])
         if flash_token:
@@ -225,16 +318,30 @@ def handle_agy_hook(
         if state.get("status") != "waiting" and not state.get("flash_token"):
             return
         _clear_flash(state)
-        state["status"] = "working"
+        now = time.time()
+        transition_status(state, "working", now=now)
         if not state.get("title"):
             state["title"] = _default_title(cfg, "agy", cwd)
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "agy", "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "working",
+            state["title"],
+            reset_if_untinted=True,
+        )
         return
 
     if event == "PreInvocation":
         inv_num = int(payload.get("invocationNum") or 0)
+        if inv_num == 0:
+            raw_prompt = str(payload.get("lastUserInput") or "").strip()
+            if raw_prompt.lower() in CLEAR_COMMANDS:
+                apply_fresh_state(cfg, session, pane_id, "agy", session_id="", cwd=cwd)
+                return
         if (
             inv_num > 0
             and state.get("status") == "working"
@@ -244,13 +351,16 @@ def handle_agy_hook(
             return
 
         _clear_flash(state)
-        state["status"] = "working"
-        if not state.get("title") or state.get("title_source") == "default":
+        now = time.time()
+        transition_status(state, "working", now=now)
+        if not _is_title_locked(state) and (
+            not state.get("title") or state.get("title_source") in ("default", "fresh")
+        ):
             db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
             if db_title:
                 state["title"] = db_title
                 state["title_source"] = "db"
-            elif not state.get("title"):
+            elif not state.get("title") or state.get("title_source") == "fresh":
                 state["title"] = _default_title(cfg, "agy", cwd)
                 state["title_source"] = "default"
 
@@ -266,22 +376,31 @@ def handle_agy_hook(
                     "cwd": cwd,
                     "session_id": conv_id,
                 }
-                state["busy"] = time.time()
+                state["busy"] = now
                 spawn = True
-            if prompt and not prompt.startswith("/"):
+            if prompt and not _is_ignored_slash_command(prompt):
                 state["history"] = (history + [prompt[:300]])[-4:]
 
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "agy", "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "working",
+            state["title"],
+            reset_if_untinted=True,
+        )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         return
 
     if event == "Stop":
         was_active = state.get("status") in ("working", "waiting")
-        state["status"] = "idle"
-        if state.get("title_source") not in ("llm", "db"):
+        now = time.time()
+        transition_status(state, "idle", now=now)
+        if not _is_title_locked(state) and state.get("title_source") not in ("llm", "db"):
             db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
             if db_title:
                 state["title"] = db_title
@@ -299,9 +418,20 @@ def handle_agy_hook(
         else:
             _clear_flash(state)
 
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "agy", "idle", state["title"])
+        reset_visual = (flash_token is None) or (
+            not should_highlight_pane(cfg, "done", "unfocused")
+        )
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "idle",
+            state["title"],
+            reset_if_untinted=reset_visual,
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
@@ -327,12 +457,17 @@ def handle_claude_hook(
     max_chars = int(sum_cfg.get("max_chars", 24))
 
     if event == "SessionEnd":
+        reason = str(payload.get("reason") or "").strip().lower()
+        if reason == "clear":
+            apply_fresh_state(cfg, session, pane_id, "claude", session_id="", cwd=cwd)
+            return
         set_pane_color(session, pane_id, reset=True)
         delete_pane_state(session, pane_id)
         return
 
     state = load_pane_state(session, pane_id)
-    if state.get("agent") != "claude" or (sid and state.get("session_id") != sid):
+    existing_sid = str(state.get("session_id") or "")
+    if state.get("agent") != "claude" or (sid and existing_sid and existing_sid != sid):
         state = {
             "pane_id": pane_id,
             "session": session,
@@ -344,6 +479,8 @@ def handle_claude_hook(
             "cwd": cwd,
             "history": [],
         }
+    elif sid:
+        state["session_id"] = sid
 
     if cwd:
         state["cwd"] = cwd
@@ -355,11 +492,34 @@ def handle_claude_hook(
     )
 
     if event == "SessionStart":
+        source = str(payload.get("source") or "").strip().lower()
+        if source == "clear":
+            apply_fresh_state(cfg, session, pane_id, "claude", session_id=sid, cwd=cwd)
+            return
+        if source == "startup" and not session_title and not _is_title_locked(state):
+            if state.get("status") == "fresh" and state.get("title"):
+                now = time.time()
+                state["session_id"] = sid
+                transition_status(state, "fresh", now=now)
+                state["updated"] = now
+                save_pane_state(session, pane_id, state)
+                apply_pane_appearance(
+                    cfg, session, pane_id, "claude", "fresh", state["title"], reset_if_untinted=True
+                )
+                return
+            apply_fresh_state(cfg, session, pane_id, "claude", session_id=sid, cwd=cwd)
+            return
         _clear_flash(state)
-        state["title"] = session_title or _default_title(cfg, "claude", cwd)
-        state["title_source"] = "session" if session_title else "default"
-        state["status"] = "idle"
-        state["updated"] = time.time()
+        if not _is_title_locked(state) and not (
+            source == "compact"
+            and state.get("title")
+            and state.get("title_source") in ("llm", "session")
+        ):
+            state["title"] = session_title or _default_title(cfg, "claude", cwd)
+            state["title_source"] = "session" if session_title else "default"
+        now = time.time()
+        transition_status(state, "idle", now=now)
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(
             cfg, session, pane_id, "claude", "idle", state["title"], reset_if_untinted=True
@@ -367,17 +527,23 @@ def handle_claude_hook(
         return
 
     if event == "UserPromptSubmit":
+        prompt = str(payload.get("prompt") or "").strip()
+        if prompt.lower() == "/clear":
+            apply_fresh_state(cfg, session, pane_id, "claude", session_id="", cwd=cwd)
+            return
         _clear_flash(state)
-        state["status"] = "working"
-        if not state.get("title") or state.get("title_source") == "default":
+        now = time.time()
+        transition_status(state, "working", now=now)
+        if not _is_title_locked(state) and (
+            not state.get("title") or state.get("title_source") in ("default", "fresh")
+        ):
             if session_title:
                 state["title"] = session_title
                 state["title_source"] = "session"
-            elif not state.get("title"):
+            elif not state.get("title") or state.get("title_source") == "fresh":
                 state["title"] = _default_title(cfg, "claude", cwd)
                 state["title_source"] = "default"
 
-        prompt = str(payload.get("prompt") or "").strip()
         history = list(state.get("history") or [])
         spawn = False
         if _should_spawn_worker(state, prompt):
@@ -388,14 +554,22 @@ def handle_claude_hook(
                 "cwd": cwd,
                 "session_id": sid,
             }
-            state["busy"] = time.time()
+            state["busy"] = now
             spawn = True
-        if prompt and not prompt.startswith("/"):
+        if prompt and not _is_ignored_slash_command(prompt):
             state["history"] = (history + [prompt[:300]])[-4:]
 
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "working",
+            state["title"],
+            reset_if_untinted=True,
+        )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         return
@@ -404,16 +578,26 @@ def handle_claude_hook(
         if state.get("status") == "working" and state.get("title") and not state.get("flash_token"):
             return
         _clear_flash(state)
-        state["status"] = "working"
+        now = time.time()
+        transition_status(state, "working", now=now)
         if not state.get("title"):
             state["title"] = session_title or _default_title(cfg, "claude", cwd)
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "working",
+            state["title"],
+            reset_if_untinted=True,
+        )
         return
 
     if event == "PermissionRequest":
-        state["status"] = "waiting"
+        now = time.time()
+        transition_status(state, "waiting", now=now)
         if not state.get("title"):
             state["title"] = session_title or _default_title(cfg, "claude", cwd)
         flash_token = (
@@ -423,7 +607,7 @@ def handle_claude_hook(
         )
         if not flash_token:
             _clear_flash(state)
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(cfg, session, pane_id, "claude", "waiting", state["title"])
         if flash_token:
@@ -436,7 +620,8 @@ def handle_claude_hook(
         ntype = str(payload.get("notification_type") or "")
         if ntype not in ("permission_prompt", "elicitation_dialog"):
             return
-        state["status"] = "waiting"
+        now = time.time()
+        transition_status(state, "waiting", now=now)
         if not state.get("title"):
             state["title"] = session_title or _default_title(cfg, "claude", cwd)
         flash_token = (
@@ -446,7 +631,7 @@ def handle_claude_hook(
         )
         if not flash_token:
             _clear_flash(state)
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(cfg, session, pane_id, "claude", "waiting", state["title"])
         if flash_token:
@@ -457,7 +642,8 @@ def handle_claude_hook(
 
     if event == "Stop":
         was_active = state.get("status") in ("working", "waiting")
-        state["status"] = "idle"
+        now = time.time()
+        transition_status(state, "idle", now=now)
         if not state.get("title"):
             state["title"] = session_title or _default_title(cfg, "claude", cwd)
         flash_token = None
@@ -469,9 +655,20 @@ def handle_claude_hook(
             flash_token = _begin_flash(state, "done")
         else:
             _clear_flash(state)
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "idle", state["title"])
+        reset_visual = (flash_token is None) or (
+            not should_highlight_pane(cfg, "done", "unfocused")
+        )
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "idle",
+            state["title"],
+            reset_if_untinted=reset_visual,
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
@@ -479,7 +676,7 @@ def handle_claude_hook(
 
 
 def handle_hook(agent: str, event_arg: str | None = None, config_override: str | None = None) -> int:
-    """Entry point for `mogmux hook <agy|claude> [event]`."""
+    """Entry point for `mogmux hook <agy|claude|codex> [event]`."""
     try:
         if os.environ.get("MOGMUX_CHILD"):
             if agent == "agy":
@@ -504,6 +701,18 @@ def handle_hook(agent: str, event_arg: str | None = None, config_override: str |
             _emit_agy_ok()
         elif agent == "claude":
             handle_claude_hook(
+                payload,
+                event_arg,
+                session,
+                pane_id,
+                cfg,
+                mogmux_cmd,
+                config_override=config_override,
+            )
+        elif agent == "codex":
+            from mogmux.codex_hooks import handle_codex_hook
+
+            handle_codex_hook(
                 payload,
                 event_arg,
                 session,

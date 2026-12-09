@@ -15,6 +15,7 @@ from typing import Any
 
 from mogmux.config import load_config
 from mogmux.state import load_pane_state, log, save_pane_state
+from mogmux.timing import is_stalled
 from mogmux.zellij import apply_pane_appearance
 
 STOPWORDS = {
@@ -366,7 +367,7 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
     state = load_pane_state(session, pane_id)
     job = state.get("job")
     try:
-        if not isinstance(job, dict):
+        if state.get("title_locked") or not isinstance(job, dict):
             return
         cfg = load_config(config_override)
         existing_title = str(job.get("title") or "")
@@ -383,6 +384,8 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
         fresh = load_pane_state(session, pane_id)
         if not fresh or fresh.get("session_id") != job.get("session_id"):
             return
+        if fresh.get("title_locked"):
+            return
 
         fresh["title"] = new_title
         fresh["title_source"] = source
@@ -396,13 +399,14 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
             agent_name=str(fresh.get("agent") or "claude"),
             status=str(fresh.get("status") or "working"),
             task_title=new_title,
+            stalled=is_stalled(cfg, fresh),
         )
         log(f"[{session}:{pane_id}] {fresh.get('agent')} title -> {new_title!r} ({source})")
     except Exception as exc:
         log(f"[{session}:{pane_id}] worker error: {exc!r}")
     finally:
         fresh = load_pane_state(session, pane_id)
-        if fresh:
+        if fresh and (not isinstance(job, dict) or fresh.get("session_id") == job.get("session_id")):
             fresh.pop("busy", None)
             fresh["job"] = None
             try:

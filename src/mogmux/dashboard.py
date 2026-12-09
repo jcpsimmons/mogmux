@@ -1,0 +1,711 @@
+"""Live zero-dependency TUI dashboard (`mog top` / `mog status -w`)."""
+
+from __future__ import annotations
+
+import argparse
+import curses
+import inspect
+import io
+import locale
+import math
+import os
+import shutil
+import sys
+import time
+import unicodedata
+from contextlib import redirect_stderr, redirect_stdout
+from typing import Any, Callable
+
+from mogmux.config import format_pane_title, load_config
+from mogmux.layout import parse_terminal_command
+from mogmux.state import list_pane_states
+from mogmux.zellij import focus_pane_id, list_panes
+
+_AGENT_EMOJIS: dict[str, str] = {
+    "agy": "🔵",
+    "claude": "🟠",
+    "codex": "🟢",
+}
+_VALID_STATUSES = frozenset({"waiting", "working", "idle", "fresh"})
+_FOOTER_HINTS = "[1-9/Enter] focus  [j/k] move  [b] balance  [r] refresh  [q] quit"
+
+
+def _format_age(seconds: float | int | None) -> str:
+    """Format an elapsed duration in seconds into a compact human-readable age."""
+    if seconds is None:
+        return "-"
+    try:
+        val = float(seconds)
+    except (TypeError, ValueError):
+        return "-"
+    if math.isnan(val) or math.isinf(val) or val < 0:
+        return "-"
+    secs = int(val)
+    if secs < 60:
+        return f"{secs}s"
+    if secs < 3600:
+        return f"{secs // 60}m"
+    if secs < 86400:
+        return f"{secs // 3600}h"
+    return f"{secs // 86400}d"
+
+
+def _normalize_ids(raw_id: Any) -> tuple[str, str]:
+    raw = str(raw_id if raw_id is not None else "").strip()
+    if not raw:
+        return "", ""
+    if raw.startswith("terminal_"):
+        pid = raw[len("terminal_") :]
+        return pid, raw
+    return raw, f"terminal_{raw}"
+
+
+def _id_sort_key(raw_id: Any) -> tuple[int, int | str]:
+    pid, _ = _normalize_ids(raw_id)
+    if pid.isdigit():
+        return (0, int(pid))
+    return (1, pid)
+
+
+def _pane_sort_key(pane: dict[str, Any]) -> tuple[int, int, int, int | str]:
+    y = int(pane.get("pane_y") or 0)
+    x = int(pane.get("pane_x") or 0)
+    kind, val = _id_sort_key(pane.get("id"))
+    return (y, x, kind, val)
+
+
+def _extract_last_prompt(state: dict[str, Any]) -> str:
+    raw = state.get("last_prompt")
+    if not raw:
+        history = state.get("history")
+        if isinstance(history, list) and history:
+            raw = history[-1]
+    if not raw and isinstance(state.get("job"), dict):
+        raw = state["job"].get("prompt")
+    if not raw:
+        return ""
+    return " ".join(str(raw).split())
+
+
+def _infer_from_terminal_command(cmd: str | None) -> tuple[str, str]:
+    parsed = parse_terminal_command(cmd)
+    if not parsed:
+        return "", ""
+    _, args = parsed
+    agent = ""
+    cwd = ""
+    i = 0
+    while i < len(args) - 1:
+        if args[i] == "--agent" and not agent:
+            agent = args[i + 1]
+            i += 2
+            continue
+        if args[i] == "--cwd" and not cwd:
+            cwd = args[i + 1]
+            i += 2
+            continue
+        i += 1
+    return agent, cwd
+
+
+def _build_row(
+    cfg: dict[str, Any],
+    *,
+    pane_id: str,
+    term_id: str,
+    state: dict[str, Any],
+    pane: dict[str, Any] | None,
+    now_ts: float,
+) -> dict[str, Any]:
+    cmd_agent, cmd_cwd = _infer_from_terminal_command(
+        pane.get("terminal_command") if pane else None
+    )
+    agent = str(state.get("agent") or cmd_agent or "-")
+    status = str(state.get("status") or "-")
+    pane_title = str(pane.get("title") or "") if pane else ""
+    title = str(state.get("title") or pane_title or "")
+    cwd = str(state.get("cwd") or cmd_cwd or "")
+    last_prompt = _extract_last_prompt(state)
+    is_focused = bool(pane.get("is_focused", False)) if pane else bool(state.get("is_focused", False))
+
+    raw_updated = state.get("updated")
+    updated: float | None = None
+    if raw_updated is not None:
+        try:
+            val = float(raw_updated)
+            if not math.isnan(val) and not math.isinf(val) and val > 0:
+                updated = val
+        except (TypeError, ValueError):
+            updated = None
+
+    age_str = _format_age(max(0.0, now_ts - updated)) if updated is not None else "-"
+
+    if agent not in ("", "-") and status in _VALID_STATUSES:
+        formatted_title = format_pane_title(cfg, agent, status, title)
+    else:
+        formatted_title = title
+
+    return {
+        "pane_id": pane_id,
+        "term_id": term_id,
+        "agent": agent,
+        "status": status,
+        "title": title,
+        "cwd": cwd,
+        "last_prompt": last_prompt,
+        "is_focused": is_focused,
+        "updated": updated,
+        "age_str": age_str,
+        "formatted_title": formatted_title,
+    }
+
+
+def collect_dashboard_rows(
+    session: str,
+    cfg: dict[str, Any],
+    *,
+    now: float | None = None,
+) -> list[dict[str, Any]]:
+    """Query live panes and saved pane states, returning merged rows in reading order."""
+    now_ts = time.time() if now is None else float(now)
+    panes = list_panes(session)
+    raw_states = list_pane_states(session)
+
+    states_by_id: dict[str, dict[str, Any]] = {}
+    for st in raw_states:
+        pid, term_id = _normalize_ids(st.get("pane_id"))
+        if pid:
+            states_by_id[pid] = st
+        if term_id:
+            states_by_id[term_id] = st
+
+    if panes:
+        terminal_panes = [
+            p
+            for p in panes
+            if not p.get("is_plugin") and not p.get("is_suppressed")
+        ]
+        terminal_panes.sort(key=_pane_sort_key)
+        rows: list[dict[str, Any]] = []
+        for p in terminal_panes:
+            pid, term_id = _normalize_ids(p.get("id"))
+            if not pid:
+                continue
+            st = states_by_id.get(pid) or states_by_id.get(term_id) or {}
+            rows.append(
+                _build_row(
+                    cfg,
+                    pane_id=pid,
+                    term_id=term_id,
+                    state=st,
+                    pane=p,
+                    now_ts=now_ts,
+                )
+            )
+        return rows
+
+    if not raw_states:
+        return []
+
+    sorted_states = sorted(raw_states, key=lambda s: _id_sort_key(s.get("pane_id")))
+    rows = []
+    for st in sorted_states:
+        pid, term_id = _normalize_ids(st.get("pane_id"))
+        if not pid:
+            continue
+        rows.append(
+            _build_row(
+                cfg,
+                pane_id=pid,
+                term_id=term_id,
+                state=st,
+                pane=None,
+                now_ts=now_ts,
+            )
+        )
+    return rows
+
+
+def _char_width(ch: str) -> int:
+    if unicodedata.combining(ch):
+        return 0
+    if unicodedata.east_asian_width(ch) in ("W", "F"):
+        return 2
+    return 1
+
+
+def _display_width(text: str) -> int:
+    return sum(_char_width(ch) for ch in text)
+
+
+def _truncate_display(text: str, max_width: int) -> str:
+    if max_width <= 0:
+        return ""
+    if _display_width(text) <= max_width:
+        return text
+    if max_width == 1:
+        for ch in text:
+            if _char_width(ch) <= 1:
+                return ch
+        return "…"
+    out: list[str] = []
+    cur = 0
+    limit = max_width - 1
+    for ch in text:
+        cw = _char_width(ch)
+        if cur + cw > limit:
+            break
+        out.append(ch)
+        cur += cw
+    out.append("…")
+    return "".join(out)
+
+
+def _pad_display(text: str, target_width: int) -> str:
+    truncated = _truncate_display(text, target_width)
+    pad = max(0, target_width - _display_width(truncated))
+    return truncated + (" " * pad)
+
+
+def _status_badge(agent: str, status: str) -> str:
+    if status == "waiting":
+        return "🔴 WAIT"
+    if status == "fresh":
+        return "○"
+    emoji = _AGENT_EMOJIS.get(agent, "⚪" if agent and agent != "-" else "")
+    if status == "working":
+        return f"{emoji} ●".strip()
+    if status == "idle":
+        return f"{emoji} ✓".strip()
+    return "-"
+
+
+def _cwd_basename(cwd: str) -> str:
+    cleaned = cwd.strip()
+    if not cleaned:
+        return "-"
+    stripped = cleaned.rstrip("/\\")
+    if not stripped:
+        return "/"
+    return os.path.basename(stripped) or stripped
+
+
+def render_dashboard_lines(
+    session: str,
+    rows: list[dict[str, Any]],
+    *,
+    selected: int = 0,
+    width: int = 100,
+    status_msg: str = "",
+) -> list[str]:
+    """Render a deterministic plain-text table snapshot of dashboard rows."""
+    width = max(1, int(width))
+    counts = {
+        "waiting": sum(1 for r in rows if r.get("status") == "waiting"),
+        "working": sum(1 for r in rows if r.get("status") == "working"),
+        "idle": sum(1 for r in rows if r.get("status") == "idle"),
+        "fresh": sum(1 for r in rows if r.get("status") == "fresh"),
+    }
+    header = (
+        f"mogmux · {session} · {len(rows)} panes "
+        f"({counts['waiting']} waiting, {counts['working']} working, "
+        f"{counts['idle']} idle, {counts['fresh']} fresh)"
+    )
+
+    if width >= 90:
+        title_w, cwd_w = 24, 14
+    elif width >= 70:
+        title_w, cwd_w = 16, 11
+    else:
+        avail = max(12, width - 27)
+        title_w = max(8, (avail * 3) // 5)
+        cwd_w = max(4, avail - title_w - 2)
+
+    fixed_prefix = 27  # selector(5) + sp(1) + badge(7) + sp(1) + agent(6) + sp(1) + age(4) + sp(2)
+    prompt_w = max(0, width - fixed_prefix - title_w - 2 - cwd_w - 2)
+
+    col_header = (
+        f"{'  #':<5} "
+        f"{_pad_display('STATUS', 7)} "
+        f"{_pad_display('AGENT', 6)} "
+        f"{'AGE':>4}  "
+        f"{_pad_display('TITLE', title_w)}  "
+        f"{_pad_display('DIR', cwd_w)}"
+    )
+    if prompt_w >= 6:
+        col_header = f"{col_header}  PROMPT"
+
+    lines: list[str] = [
+        _truncate_display(header, width),
+        _truncate_display(col_header.rstrip(), width),
+    ]
+
+    if not rows:
+        lines.append(_truncate_display("  No panes found.", width))
+    else:
+        sel_idx = max(0, min(selected, len(rows) - 1))
+        for idx, row in enumerate(rows):
+            marker = ">" if idx == sel_idx else " "
+            focus_mark = "*" if row.get("is_focused") else " "
+            num_str = f"{idx + 1:>2}"
+            prefix = f"{marker}{num_str} {focus_mark}"
+            agent = str(row.get("agent") or "-")
+            status = str(row.get("status") or "-")
+            badge = _status_badge(agent, status)
+            age_str = str(row.get("age_str") or "-")
+            title = str(row.get("title") or "-")
+            cwd_base = _cwd_basename(str(row.get("cwd") or ""))
+            prompt = " ".join(str(row.get("last_prompt") or "").split())
+
+            line = (
+                f"{prefix} "
+                f"{_pad_display(badge, 7)} "
+                f"{_pad_display(agent, 6)} "
+                f"{_truncate_display(age_str, 4):>4}  "
+                f"{_pad_display(title, title_w)}  "
+                f"{_pad_display(cwd_base, cwd_w)}"
+            )
+            if prompt and prompt_w >= 4:
+                line = f"{line}  {_truncate_display(prompt, prompt_w)}"
+            lines.append(_truncate_display(line.rstrip(), width))
+
+    if status_msg:
+        lines.append(_truncate_display(f"  {status_msg}", width))
+    lines.append(_truncate_display(_FOOTER_HINTS, width))
+    return lines
+
+
+def _invoke_action(cb: Callable[..., Any], *args: Any) -> Any:
+    try:
+        sig = inspect.signature(cb)
+        params = list(sig.parameters.values())
+        accepts_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+        positional = [
+            p
+            for p in params
+            if p.kind
+            in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            )
+        ]
+        if accepts_varargs:
+            return cb()
+        return cb(*args[: len(positional)])
+    except (ValueError, TypeError):
+        return cb()
+
+
+def _focus_row(
+    session: str,
+    row: dict[str, Any],
+    actions: dict[str, Callable[..., Any]],
+) -> bool:
+    target = str(row.get("term_id") or row.get("pane_id") or "")
+    if not target:
+        return False
+    focus_cb = actions.get("focus")
+    if focus_cb is not None:
+        return bool(_invoke_action(focus_cb, session, target))
+    return focus_pane_id(session, target)
+
+
+def _run_named_action(
+    actions: dict[str, Callable[..., Any]],
+    key: str,
+    session: str,
+    cfg: dict[str, Any],
+    *,
+    default_ok: str,
+    missing_msg: str,
+) -> str:
+    cb = actions.get(key)
+    if cb is None:
+        return missing_msg
+    try:
+        res = _invoke_action(cb, session, cfg)
+    except Exception as exc:
+        return f"Error: {exc}"
+    if isinstance(res, str) and res.strip():
+        return res.strip()
+    if res is False:
+        return f"{key.capitalize()} failed"
+    return default_ok
+
+
+def _draw_curses_frame(
+    stdscr: Any,
+    lines: list[str],
+    *,
+    rows: list[dict[str, Any]],
+    selected: int,
+    max_y: int,
+    has_status_msg: bool,
+) -> None:
+    stdscr.erase()
+    if max_y <= 0:
+        stdscr.refresh()
+        return
+
+    header_count = 2
+    footer_count = 2 if has_status_msg else 1
+    body_lines = lines[header_count : len(lines) - footer_count]
+    footer_lines = lines[len(lines) - footer_count :]
+
+    avail_body = max(0, max_y - header_count - footer_count)
+    start = 0
+    if rows and len(body_lines) > avail_body and avail_body > 0:
+        if selected >= avail_body:
+            start = min(len(body_lines) - avail_body, selected - avail_body + 1)
+    visible_body = body_lines[start : start + avail_body]
+    vis_selected = (selected - start) if rows else -1
+
+    display: list[tuple[str, int]] = []
+    for idx, line in enumerate(lines[: min(header_count, max_y)]):
+        attr = curses.A_BOLD if idx == 0 else curses.A_DIM
+        display.append((line, attr))
+    for idx, line in enumerate(visible_body):
+        attr = curses.A_REVERSE if idx == vis_selected else curses.A_NORMAL
+        display.append((line, attr))
+    for idx, line in enumerate(footer_lines):
+        is_hint = idx == len(footer_lines) - 1
+        attr = curses.A_DIM if is_hint else curses.A_BOLD
+        display.append((line, attr))
+
+    for y, (line, attr) in enumerate(display[:max_y]):
+        try:
+            if attr != curses.A_NORMAL:
+                stdscr.addstr(y, 0, line, attr)
+            else:
+                stdscr.addstr(y, 0, line)
+        except curses.error:
+            pass
+    stdscr.refresh()
+
+
+def _curses_loop(
+    stdscr: Any,
+    session: str,
+    cfg: dict[str, Any],
+    *,
+    interval: float,
+    keep_open: bool,
+    actions: dict[str, Callable[..., Any]],
+) -> int:
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
+    stdscr.keypad(True)
+    stdscr.timeout(max(50, int(interval * 1000)))
+
+    selected = 0
+    status_msg = ""
+
+    while True:
+        rows = collect_dashboard_rows(session, cfg)
+        if rows:
+            selected = max(0, min(selected, len(rows) - 1))
+        else:
+            selected = 0
+
+        max_y, max_x = stdscr.getmaxyx()
+        draw_width = max(1, max_x - 1)
+        lines = render_dashboard_lines(
+            session,
+            rows,
+            selected=selected,
+            width=draw_width,
+            status_msg=status_msg,
+        )
+        _draw_curses_frame(
+            stdscr,
+            lines,
+            rows=rows,
+            selected=selected,
+            max_y=max_y,
+            has_status_msg=bool(status_msg),
+        )
+
+        ch = stdscr.getch()
+        if ch == -1 or ch == curses.KEY_RESIZE:
+            continue
+        if ch in (ord("q"), ord("Q"), 27):
+            return 0
+        if ch in (ord("j"), curses.KEY_DOWN):
+            if rows:
+                selected = min(len(rows) - 1, selected + 1)
+            status_msg = ""
+            continue
+        if ch in (ord("k"), curses.KEY_UP):
+            if rows:
+                selected = max(0, selected - 1)
+            status_msg = ""
+            continue
+        if ch in (10, 13, curses.KEY_ENTER):
+            if rows and 0 <= selected < len(rows):
+                target = rows[selected]
+                _focus_row(session, target, actions)
+                if not keep_open:
+                    return 0
+                status_msg = f"Focused pane {selected + 1} ({target['pane_id']})"
+            continue
+        if ord("1") <= ch <= ord("9"):
+            idx = ch - ord("1")
+            if 0 <= idx < len(rows):
+                selected = idx
+                target = rows[idx]
+                _focus_row(session, target, actions)
+                if not keep_open:
+                    return 0
+                status_msg = f"Focused pane {idx + 1} ({target['pane_id']})"
+            else:
+                status_msg = f"No pane #{idx + 1}"
+            continue
+        if ch == ord("b"):
+            status_msg = _run_named_action(
+                actions,
+                "balance",
+                session,
+                cfg,
+                default_ok="Balanced panes",
+                missing_msg="Balance unavailable",
+            )
+            continue
+        if ch == ord("r"):
+            status_msg = _run_named_action(
+                actions,
+                "refresh",
+                session,
+                cfg,
+                default_ok="Refreshed panes",
+                missing_msg="Refresh unavailable",
+            )
+            continue
+
+
+def _run_captured_cli_action(fn: Callable[[argparse.Namespace], int], ns: argparse.Namespace) -> str:
+    out = io.StringIO()
+    err = io.StringIO()
+    try:
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = fn(ns)
+    except Exception as exc:
+        return f"Error: {exc}"
+    text = out.getvalue().strip() or err.getvalue().strip()
+    if text:
+        return text.splitlines()[-1]
+    return "Done" if rc == 0 else f"Failed (exit {rc})"
+
+
+def default_actions(
+    session: str,
+    *,
+    config_override: str | None = None,
+) -> dict[str, Callable[[], str]]:
+    """Build default `balance` and `refresh` dashboard callbacks for `session`."""
+
+    def _balance() -> str:
+        from mogmux.cli import _cmd_balance
+
+        ns = argparse.Namespace(
+            session=session,
+            config=config_override,
+            rows=None,
+            cols=None,
+            dry_run=False,
+        )
+        return _run_captured_cli_action(_cmd_balance, ns)
+
+    def _refresh() -> str:
+        from mogmux.cli import _cmd_refresh
+
+        ns = argparse.Namespace(
+            session=session,
+            config=config_override,
+            tint=False,
+            no_tint=False,
+        )
+        return _run_captured_cli_action(_cmd_refresh, ns)
+
+    return {"balance": _balance, "refresh": _refresh}
+
+
+def run_dashboard(
+    session: str,
+    cfg: dict[str, Any],
+    *,
+    interval: float = 1.0,
+    once: bool = False,
+    keep_open: bool = False,
+    actions: dict[str, Callable[..., Any]] | None = None,
+) -> int:
+    """Run the live curses dashboard, or print one snapshot when `once` or non-TTY."""
+    is_tty = bool(sys.stdin.isatty() and sys.stdout.isatty())
+    if once or not is_tty:
+        rows = collect_dashboard_rows(session, cfg)
+        cols = shutil.get_terminal_size(fallback=(100, 24)).columns
+        lines = render_dashboard_lines(
+            session,
+            rows,
+            selected=0,
+            width=max(40, cols),
+        )
+        sys.stdout.write("\n".join(lines) + "\n")
+        sys.stdout.flush()
+        return 0
+
+    try:
+        locale.setlocale(locale.LC_ALL, "")
+    except locale.Error:
+        pass
+
+    resolved_actions = dict(actions or {})
+    return int(
+        curses.wrapper(
+            lambda stdscr: _curses_loop(
+                stdscr,
+                session,
+                cfg,
+                interval=interval,
+                keep_open=keep_open,
+                actions=resolved_actions,
+            )
+        )
+    )
+
+
+def cmd_top(
+    args: argparse.Namespace,
+    *,
+    balance_cb: Callable[..., Any] | None = None,
+    refresh_cb: Callable[..., Any] | None = None,
+) -> int:
+    """CLI handler for `mog top`."""
+    config_override = getattr(args, "config", None)
+    cfg = load_config(config_override)
+    session = (
+        getattr(args, "session", None)
+        or os.environ.get("ZELLIJ_SESSION_NAME")
+        or cfg["grid"]["session"]
+    )
+    interval = float(getattr(args, "interval", 1.0))
+    once = bool(getattr(args, "once", False))
+    keep_open = bool(getattr(args, "keep_open", False))
+
+    actions: dict[str, Callable[..., Any]] = default_actions(
+        session, config_override=config_override
+    )
+    if balance_cb is not None:
+        actions["balance"] = balance_cb
+    if refresh_cb is not None:
+        actions["refresh"] = refresh_cb
+
+    return run_dashboard(
+        session,
+        cfg,
+        interval=interval,
+        once=once,
+        keep_open=keep_open,
+        actions=actions,
+    )

@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from collections.abc import Sequence
 from typing import Any
 
 from mogmux.config import format_pane_title, get_agent_config
-from mogmux.state import log
+from mogmux.state import log, normalize_pane_id
 
 
 def find_zellij() -> str | None:
@@ -147,11 +148,25 @@ def list_panes(session: str | None) -> list[dict[str, Any]]:
         return []
 
 
-def _normalize_pane_id(pane_id: str | int) -> str:
-    raw = str(pane_id).strip()
-    if raw.startswith("terminal_"):
-        return raw[len("terminal_") :]
-    return raw
+_normalize_pane_id = normalize_pane_id
+
+
+def extract_live_pane_ids(panes: list[dict[str, Any]]) -> set[str]:
+    """Return normalized IDs of non-plugin panes from `list_panes` output."""
+    ids: set[str] = set()
+    for p in panes:
+        if p.get("is_plugin"):
+            continue
+        raw_id = p.get("id")
+        if raw_id is None:
+            continue
+        norm = normalize_pane_id(raw_id)
+        if norm:
+            ids.add(norm)
+    return ids
+
+
+_normalize_pane_id = normalize_pane_id
 
 
 def pane_focus_state(session: str | None, pane_id: str) -> str:
@@ -218,6 +233,122 @@ def focus_pane_id(session: str | None, pane_id: str) -> bool:
     return _run_quiet(cmd)
 
 
+def build_new_pane_cmd(
+    session: str | None,
+    command: Sequence[str] | None = None,
+    *,
+    cwd: str | None = None,
+    name: str | None = None,
+    direction: str | None = None,
+    floating: bool = False,
+    close_on_exit: bool = False,
+    binary: str | None = None,
+) -> list[str]:
+    """Build the ``zellij action new-pane`` command list."""
+    if binary is None:
+        cmd = _base_cmd(session)
+    else:
+        cmd = [binary]
+        if session:
+            cmd.extend(["--session", session])
+    cmd.extend(["action", "new-pane"])
+    if cwd:
+        cmd.extend(["--cwd", str(cwd)])
+    if name:
+        cmd.extend(["--name", name])
+    if direction:
+        cmd.extend(["--direction", direction])
+    if floating:
+        cmd.append("--floating")
+    if close_on_exit:
+        cmd.append("--close-on-exit")
+    if command:
+        cmd.append("--")
+        cmd.extend(str(c) for c in command)
+    return cmd
+
+
+def new_pane(
+    session: str | None,
+    command: Sequence[str] | None = None,
+    *,
+    cwd: str | None = None,
+    name: str | None = None,
+    direction: str | None = None,
+    floating: bool = False,
+    close_on_exit: bool = False,
+) -> tuple[bool, str]:
+    """Open a new Zellij pane via ``zellij action new-pane``.
+
+    Captures stdout (e.g. ``terminal_12``) and returns ``(ok, pane_id_or_err)``.
+    """
+    try:
+        cmd = build_new_pane_cmd(
+            session,
+            command,
+            cwd=cwd,
+            name=name,
+            direction=direction,
+            floating=floating,
+            close_on_exit=close_on_exit,
+        )
+    except RuntimeError as exc:
+        return False, str(exc)
+
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        out = (res.stdout or "").strip()
+        err = (res.stderr or "").strip()
+        if res.returncode != 0:
+            msg = err or out or f"exit code {res.returncode}"
+            log(f"zellij new-pane failed rc={res.returncode}: {msg}")
+            return False, msg
+        return True, out
+    except Exception as exc:
+        log(f"zellij new-pane error: {exc!r}")
+        return False, str(exc)
+
+
+def write_chars(session: str | None, pane_id: str, text: str) -> bool:
+    """Write literal characters to a specific Zellij pane."""
+    cmd = _base_cmd(session) + ["action", "write-chars", "-p", str(pane_id), text]
+    return _run_quiet(cmd)
+
+
+def send_keys(session: str | None, pane_id: str, *keys: str) -> bool:
+    """Send key presses to a specific Zellij pane."""
+    if not keys:
+        return True
+    cmd = _base_cmd(session) + [
+        "action",
+        "send-keys",
+        "-p",
+        str(pane_id),
+        *[str(k) for k in keys],
+    ]
+    return _run_quiet(cmd)
+
+
+def write_bytes(session: str | None, pane_id: str, *byte_vals: int) -> bool:
+    """Write raw byte values to a specific Zellij pane."""
+    if not byte_vals:
+        return True
+    cmd = _base_cmd(session) + [
+        "action",
+        "write",
+        "-p",
+        str(pane_id),
+        *[str(int(b)) for b in byte_vals],
+    ]
+    return _run_quiet(cmd)
+
+
 def override_layout(
     session: str | None,
     layout_kdl: str,
@@ -262,16 +393,21 @@ def apply_pane_appearance(
     task_title: str,
     *,
     reset_if_untinted: bool = False,
+    stalled: bool = False,
 ) -> None:
     """Update both the Zellij pane title and optional color tint for the given pane."""
     if not pane_id:
         return
-    formatted = format_pane_title(cfg, agent_name, status, task_title)
+    formatted = format_pane_title(cfg, agent_name, status, task_title, stalled=stalled)
     rename_pane(session, pane_id, formatted)
 
     if not cfg.get("grid", {}).get("pane_tint", False):
         if reset_if_untinted:
             set_pane_color(session, pane_id, reset=True)
+        return
+
+    if status == "fresh":
+        set_pane_color(session, pane_id, reset=True)
         return
 
     agent_cfg = get_agent_config(cfg, agent_name)
@@ -285,4 +421,8 @@ def apply_pane_appearance(
     else:
         bg = agent_cfg.get("idle_bg", "")
         fg = agent_cfg.get("fg", "")
+    if reset_if_untinted and not fg:
+        set_pane_color(session, pane_id, reset=True)
+        if not bg:
+            return
     set_pane_color(session, pane_id, bg=bg, fg=fg)

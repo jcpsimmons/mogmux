@@ -41,10 +41,23 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "working_glyph": "●",
         "idle_glyph": "✓",
         "waiting_glyph": "!",
+        "fresh_glyph": "○",
+        "fresh_title": "new session",
+        "stall_seconds": 300,
+        "stall_glyph": "⏳",
+        "notify_on_waiting_seconds": 0,
         "flash_on_waiting": True,
         "flash_on_done": True,
         "flash_interval": 0.7,
         "flash_max_seconds": 300,
+        "attention_style": "light",
+        "attention_bg": "#F5F1E6",
+        "attention_fg": "#16181D",
+        "ready_bg": "#EBF2F7",
+        "ready_fg": "#16181D",
+        "attention_on_done": True,
+        "attention_on_focused": False,
+        "attention_clear_on_focus": True,
         "waiting_bg": "#241C08",
         "waiting_fg": "",
     },
@@ -80,6 +93,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "fg": "",
         },
     },
+    "presets": {},
 }
 
 DEFAULT_CONFIG_TOML = """# mogmux configuration
@@ -117,10 +131,23 @@ custom_api_key_env = ""
 working_glyph = "●"
 idle_glyph = "✓"
 waiting_glyph = "!"
+fresh_glyph = "○"             # hollow circle shown after /clear (replaces colored dot)
+fresh_title = "new session"   # pane title shown after /clear
+stall_seconds = 300           # mark working/waiting panes stalled after N seconds (0 disables)
+stall_glyph = "⏳"            # glyph shown when a pane is stalled
+notify_on_waiting_seconds = 0 # send macOS notification after waiting N seconds (0 disables)
 flash_on_waiting = true       # flash pane title on permission or question prompts
 flash_on_done = true          # flash unfocused pane title when a turn finishes
 flash_interval = 0.7          # seconds between flash frames
 flash_max_seconds = 300       # stop flashing automatically after N seconds
+attention_style = "light"     # "light", "pulse", "amber", or "none"
+attention_bg = "#F5F1E6"      # warm paper light mode for waiting panes
+attention_fg = "#16181D"      # dark ink text for waiting panes
+ready_bg = "#EBF2F7"          # soft cool paper light mode for unfocused done panes
+ready_fg = "#16181D"          # dark ink text for unfocused done panes
+attention_on_done = true      # highlight unfocused panes when a turn finishes
+attention_on_focused = false  # keep focused pane native unless explicitly enabled
+attention_clear_on_focus = true  # snap back to dark/native on focus
 waiting_bg = "#241C08"
 waiting_fg = ""
 
@@ -245,12 +272,28 @@ def parse_agents_spec(spec: str, cols: int | None = None) -> list[list[str]]:
 
 
 def format_pane_title(
-    cfg: dict[str, Any], agent_name: str, status: str, task_title: str
+    cfg: dict[str, Any],
+    agent_name: str,
+    status: str,
+    task_title: str,
+    *,
+    stalled: bool = False,
 ) -> str:
     """Build the formatted Zellij pane title for an agent slot."""
     agent_cfg = get_agent_config(cfg, agent_name)
     badge_style = cfg.get("grid", {}).get("badge_style", "emoji")
     status_cfg = cfg.get("status", {})
+
+    if status == "fresh":
+        glyph = status_cfg.get("fresh_glyph", "○")
+        parts: list[str] = []
+        if badge_style == "ascii" and agent_cfg.get("ascii_badge"):
+            parts.append(f"[{agent_cfg['ascii_badge']}]")
+        if glyph:
+            parts.append(glyph)
+        if task_title:
+            parts.append(task_title)
+        return " ".join(parts)
 
     glyph = ""
     if status == "working":
@@ -260,7 +303,12 @@ def format_pane_title(
     elif status == "waiting":
         glyph = status_cfg.get("waiting_glyph", "!")
 
-    parts: list[str] = []
+    if stalled and status in ("working", "waiting"):
+        stall_glyph = str(status_cfg.get("stall_glyph") or "")
+        if stall_glyph:
+            glyph = stall_glyph
+
+    parts = []
     if badge_style == "emoji" and agent_cfg.get("emoji"):
         parts.append(agent_cfg["emoji"])
     elif badge_style == "ascii" and agent_cfg.get("ascii_badge"):

@@ -62,6 +62,30 @@ class ConfigTests(unittest.TestCase):
             "✓ done task",
         )
 
+    def test_format_pane_title_fresh_status(self) -> None:
+        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        self.assertEqual(cfg["status"]["fresh_glyph"], "○")
+        self.assertEqual(cfg["status"]["fresh_title"], "new session")
+        self.assertEqual(
+            format_pane_title(cfg, "agy", "fresh", "new session"),
+            "○ new session",
+        )
+        self.assertEqual(
+            format_pane_title(cfg, "claude", "fresh", "new session"),
+            "○ new session",
+        )
+        cfg["grid"]["badge_style"] = "ascii"
+        self.assertEqual(
+            format_pane_title(cfg, "agy", "fresh", "new session"),
+            "[AGY] ○ new session",
+        )
+        cfg["grid"]["badge_style"] = "none"
+        cfg["status"]["fresh_glyph"] = "◯"
+        self.assertEqual(
+            format_pane_title(cfg, "claude", "fresh", "ready"),
+            "◯ ready",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
