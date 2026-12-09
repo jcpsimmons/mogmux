@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from mogmux.config import format_pane_title, get_agent_config
+from mogmux.gitinfo import pane_title_with_git
 from mogmux.state import log, normalize_pane_id
 
 
@@ -394,11 +395,13 @@ def apply_pane_appearance(
     *,
     reset_if_untinted: bool = False,
     stalled: bool = False,
+    cwd: str = "",
 ) -> None:
     """Update both the Zellij pane title and optional color tint for the given pane."""
     if not pane_id:
         return
-    formatted = format_pane_title(cfg, agent_name, status, task_title, stalled=stalled)
+    effective_title = pane_title_with_git(cfg, task_title, cwd) if cwd else task_title
+    formatted = format_pane_title(cfg, agent_name, status, effective_title, stalled=stalled)
     rename_pane(session, pane_id, formatted)
 
     if not cfg.get("grid", {}).get("pane_tint", False):

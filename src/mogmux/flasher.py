@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from mogmux.attention import apply_attention_visual, attention_style, should_highlight_pane
 from mogmux.config import format_flash_title, format_pane_title, load_config
+from mogmux.gitinfo import pane_title_with_git
 from mogmux.state import load_pane_state, log, save_pane_state
 from mogmux.timing import is_stalled, send_macos_notification
 from mogmux.zellij import pane_focus_state, rename_pane
@@ -68,8 +69,9 @@ def run_flasher(
         agent = str(st.get("agent") or last_agent)
         status = str(st.get("status") or ("waiting" if mode == "waiting" else "idle"))
         title = str(st.get("title") or "")
+        display_title = pane_title_with_git(cfg, title, str(st.get("cwd") or ""))
         resting = format_pane_title(
-            cfg, agent, status, title, stalled=is_stalled(cfg, st)
+            cfg, agent, status, display_title, stalled=is_stalled(cfg, st)
         )
         rename_pane(session, pane_id, resting)
         if reset_visual:
@@ -180,11 +182,12 @@ def run_flasher(
                         visual_active = True
                         ever_highlighted = True
 
+            display_title = pane_title_with_git(cfg, title, str(st.get("cwd") or ""))
             if tick % 2 == 0:
-                frame = format_flash_title(cfg, agent, mode, title)
+                frame = format_flash_title(cfg, agent, mode, display_title)
             else:
                 frame = format_pane_title(
-                    cfg, agent, status, title, stalled=is_stalled(cfg, st)
+                    cfg, agent, status, display_title, stalled=is_stalled(cfg, st)
                 )
 
             rename_pane(session, pane_id, frame)

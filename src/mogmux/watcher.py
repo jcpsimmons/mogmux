@@ -78,6 +78,7 @@ def apply_fresh_state(
         "fresh",
         title,
         reset_if_untinted=True,
+        cwd=effective_cwd,
     )
     return state
 

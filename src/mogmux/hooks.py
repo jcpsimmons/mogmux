@@ -286,7 +286,14 @@ def handle_agy_hook(
         state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(
-            cfg, session, pane_id, "agy", "idle", state["title"], reset_if_untinted=True
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "idle",
+            state["title"],
+            reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
         return
 
@@ -307,7 +314,15 @@ def handle_agy_hook(
             _clear_flash(state)
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "agy", "waiting", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "waiting",
+            state["title"],
+            cwd=str(state.get("cwd") or ""),
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
@@ -332,6 +347,7 @@ def handle_agy_hook(
             "working",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
         return
 
@@ -391,6 +407,7 @@ def handle_agy_hook(
             "working",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
@@ -431,6 +448,7 @@ def handle_agy_hook(
             "idle",
             state["title"],
             reset_if_untinted=reset_visual,
+            cwd=str(state.get("cwd") or ""),
         )
         if flash_token:
             _spawn_flasher(
@@ -504,7 +522,14 @@ def handle_claude_hook(
                 state["updated"] = now
                 save_pane_state(session, pane_id, state)
                 apply_pane_appearance(
-                    cfg, session, pane_id, "claude", "fresh", state["title"], reset_if_untinted=True
+                    cfg,
+                    session,
+                    pane_id,
+                    "claude",
+                    "fresh",
+                    state["title"],
+                    reset_if_untinted=True,
+                    cwd=str(state.get("cwd") or ""),
                 )
                 return
             apply_fresh_state(cfg, session, pane_id, "claude", session_id=sid, cwd=cwd)
@@ -522,7 +547,14 @@ def handle_claude_hook(
         state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(
-            cfg, session, pane_id, "claude", "idle", state["title"], reset_if_untinted=True
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "idle",
+            state["title"],
+            reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
         return
 
@@ -569,6 +601,7 @@ def handle_claude_hook(
             "working",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
@@ -592,6 +625,7 @@ def handle_claude_hook(
             "working",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
         return
 
@@ -609,7 +643,15 @@ def handle_claude_hook(
             _clear_flash(state)
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "waiting", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "waiting",
+            state["title"],
+            cwd=str(state.get("cwd") or ""),
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
@@ -633,7 +675,15 @@ def handle_claude_hook(
             _clear_flash(state)
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "waiting", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "waiting",
+            state["title"],
+            cwd=str(state.get("cwd") or ""),
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
@@ -668,6 +718,7 @@ def handle_claude_hook(
             "idle",
             state["title"],
             reset_if_untinted=reset_visual,
+            cwd=str(state.get("cwd") or ""),
         )
         if flash_token:
             _spawn_flasher(
