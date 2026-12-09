@@ -19,6 +19,7 @@ from mogmux.state import (
     save_pane_state,
     state_dir,
 )
+from mogmux.timing import transition_status
 from mogmux.zellij import apply_pane_appearance, list_sessions
 
 CLEAR_COMMANDS = frozenset({"/clear", "/new"})
@@ -52,6 +53,7 @@ def apply_fresh_state(
     existing = load_pane_state(session, pane_id)
     effective_cwd = cwd or str(existing.get("cwd") or "")
     title = fresh_pane_title(cfg)
+    now = time.time()
     state: dict[str, Any] = {
         "pane_id": pane_id,
         "session": session,
@@ -59,11 +61,14 @@ def apply_fresh_state(
         "session_id": session_id,
         "title": title,
         "title_source": "fresh",
-        "status": "fresh",
         "cwd": effective_cwd,
         "history": [],
-        "updated": time.time(),
+        "updated": now,
     }
+    if existing.get("status") == "fresh" and existing.get("status_since") is not None:
+        state["status"] = "fresh"
+        state["status_since"] = existing["status_since"]
+    transition_status(state, "fresh", now=now)
     save_pane_state(session, pane_id, state)
     apply_pane_appearance(
         cfg,

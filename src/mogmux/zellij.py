@@ -393,11 +393,12 @@ def apply_pane_appearance(
     task_title: str,
     *,
     reset_if_untinted: bool = False,
+    stalled: bool = False,
 ) -> None:
     """Update both the Zellij pane title and optional color tint for the given pane."""
     if not pane_id:
         return
-    formatted = format_pane_title(cfg, agent_name, status, task_title)
+    formatted = format_pane_title(cfg, agent_name, status, task_title, stalled=stalled)
     rename_pane(session, pane_id, formatted)
 
     if not cfg.get("grid", {}).get("pane_tint", False):
