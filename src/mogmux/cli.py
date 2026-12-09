@@ -28,6 +28,7 @@ from mogmux.config import (
 from mogmux.dashboard import cmd_top, default_actions, run_dashboard
 from mogmux.doctor import cmd_doctor
 from mogmux.flasher import run_flasher
+from mogmux.history import cmd_history
 from mogmux.hooks import (
     handle_hook,
     install_agy_hooks,
@@ -903,6 +904,56 @@ def _build_parser() -> argparse.ArgumentParser:
     p_doctor.add_argument("--json", action="store_true", help="Output JSON report")
     p_doctor.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_history = sub.add_parser(
+        "history",
+        help="Show timestamped session activity log and sprint replay summary",
+    )
+    p_history.add_argument(
+        "--today",
+        action="store_true",
+        help="Show activity since local midnight today with summary",
+    )
+    p_history.add_argument(
+        "--since",
+        help="Show activity since time spec (e.g. today, yesterday, 30m, 2h, 1d, 7d)",
+    )
+    p_history.add_argument(
+        "-s",
+        "--session",
+        default=argparse.SUPPRESS,
+        help="Filter by Zellij session name",
+    )
+    p_history.add_argument(
+        "-p",
+        "--pane",
+        help="Filter by pane ID (e.g. 3 or terminal_3)",
+    )
+    p_history.add_argument(
+        "--agent",
+        help="Filter by agent name (e.g. agy, claude, codex)",
+    )
+    p_history.add_argument(
+        "--summary",
+        action="store_true",
+        help="Include sprint summary footer",
+    )
+    p_history.add_argument(
+        "--limit",
+        type=int,
+        default=40,
+        help="Maximum number of recent events to show (default: 40)",
+    )
+    p_history.add_argument(
+        "--json",
+        action="store_true",
+        help="Output JSON report",
+    )
+    p_history.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help="Path to config.toml",
+    )
+
     p_send = sub.add_parser(
         "send",
         help="Send text or a command to targeted or filtered Zellij panes",
@@ -1131,6 +1182,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_rename(args)
     if cmd == "doctor":
         return cmd_doctor(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "history":
+        return cmd_history(args)
     if cmd == "send":
         return cmd_send(args)
     if cmd == "completion":

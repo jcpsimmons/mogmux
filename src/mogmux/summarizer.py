@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from mogmux.config import load_config
+from mogmux.history import record_event
 from mogmux.state import load_pane_state, log, save_pane_state
 from mogmux.timing import is_stalled
 from mogmux.zellij import apply_pane_appearance
@@ -387,9 +388,10 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
         if fresh.get("title_locked"):
             return
 
+        now = time.time()
         fresh["title"] = new_title
         fresh["title_source"] = source
-        fresh["updated"] = time.time()
+        fresh["updated"] = now
         save_pane_state(session, pane_id, fresh)
 
         apply_pane_appearance(
@@ -400,6 +402,15 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
             status=str(fresh.get("status") or "working"),
             task_title=new_title,
             stalled=is_stalled(cfg, fresh),
+        )
+        record_event(
+            session,
+            pane_id,
+            str(fresh.get("agent") or "claude"),
+            "title_set",
+            title=new_title,
+            cwd=str(fresh.get("cwd") or job.get("cwd") or ""),
+            ts=now,
         )
         log(f"[{session}:{pane_id}] {fresh.get('agent')} title -> {new_title!r} ({source})")
     except Exception as exc:
