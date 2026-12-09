@@ -538,20 +538,38 @@ def _load_gigachad_png() -> bytes | None:
         return None
 
 
+def _inline_image_protocol(
+    *, use_color: bool = True, env: dict[str, str] | None = None
+) -> str | None:
+    """Return ``'osc1337'``, ``'kitty'``, or ``None`` for native Retina splash graphics."""
+    e = os.environ if env is None else env
+    if not use_color or e.get("MOGMUX_SPLASH_IMAGE") == "0":
+        return None
+    if any(e.get(k) for k in ("ZELLIJ", "TMUX", "STY")):
+        return None
+    if e.get("MOGMUX_SPLASH_IMAGE") == "1":
+        return "osc1337"
+    if e.get("TERM_PROGRAM") in _INLINE_IMAGE_TERMS or any(
+        bool(e.get(k)) for k in ("WEZTERM_PANE", "WEZTERM_EXECUTABLE", "ITERM_SESSION_ID")
+    ):
+        return "osc1337"
+    try:
+        from mogmux.terminals import detect_terminal
+
+        info = detect_terminal(e)
+        proto = str(info.get("image_protocol") or "halfblock")
+        if proto in ("kitty", "osc1337"):
+            return proto
+    except Exception:
+        pass
+    return None
+
+
 def supports_inline_image(
     *, use_color: bool = True, env: dict[str, str] | None = None
 ) -> bool:
-    """Return True when terminal natively supports iTerm2/WezTerm OSC 1337 inline images."""
-    e = os.environ if env is None else env
-    if not use_color or e.get("MOGMUX_SPLASH_IMAGE") == "0":
-        return False
-    if any(e.get(k) for k in ("ZELLIJ", "TMUX", "STY")):
-        return False
-    if e.get("MOGMUX_SPLASH_IMAGE") == "1":
-        return True
-    if e.get("TERM_PROGRAM") in _INLINE_IMAGE_TERMS:
-        return True
-    return any(bool(e.get(k)) for k in ("WEZTERM_PANE", "WEZTERM_EXECUTABLE", "ITERM_SESSION_ID"))
+    """Return True when terminal natively supports OSC 1337 or Kitty Graphics inline images."""
+    return _inline_image_protocol(use_color=use_color, env=env) is not None
 
 
 def _iterm2_image_seq(png_bytes: bytes, cols: int, rows: int) -> str:
@@ -560,6 +578,16 @@ def _iterm2_image_seq(png_bytes: bytes, cols: int, rows: int) -> str:
         f"\x1b]1337;File=name=Z2lnYWNoYWQucG5n;size={len(png_bytes)};"
         f"width={cols};height={rows};preserveAspectRatio=1;inline=1:{b64}\x07"
     )
+
+
+def _inline_image_seq(
+    png_bytes: bytes, cols: int, rows: int, protocol: str | None = None
+) -> str:
+    if protocol == "kitty":
+        from mogmux.terminals import encode_kitty_image
+
+        return encode_kitty_image(png_bytes, cols=cols, rows=rows)
+    return _iterm2_image_seq(png_bytes, cols, rows)
 
 
 def _inline_image_layout(
@@ -683,7 +711,8 @@ def play_splash(
     if not static:
         logo_block.append(_pad_center(SKIP_HINT, logo_w))
 
-    png_bytes = _load_gigachad_png() if supports_inline_image(use_color=use_color) else None
+    img_proto = _inline_image_protocol(use_color=use_color)
+    png_bytes = _load_gigachad_png() if img_proto is not None else None
     img_layout = (
         _inline_image_layout(cols, rows, logo_h=len(logo_block))
         if png_bytes is not None
@@ -701,7 +730,7 @@ def play_splash(
                 parts.append(f"\x1b[{img_rel_row}B")
             if img_left > 1:
                 parts.append(f"\x1b[{img_left - 1}C")
-            parts.append(_iterm2_image_seq(png_bytes, img_cols, img_rows))
+            parts.append(_inline_image_seq(png_bytes, img_cols, img_rows, img_proto))
             for r_idx, row_txt in enumerate(logo_block):
                 parts.append("\x1b8")
                 row_down = logo_rel_row + r_idx
@@ -748,7 +777,10 @@ def play_splash(
         if png_bytes is not None and img_layout is not None:
             _mode, img_left, img_top, img_cols, img_rows, logo_left, logo_top, _total_h = img_layout
             # Emit Retina image once so the animated wordmark never causes image flicker.
-            out.write(f"\x1b[{img_top};{img_left}H{_iterm2_image_seq(png_bytes, img_cols, img_rows)}")
+            out.write(
+                f"\x1b[{img_top};{img_left}H"
+                f"{_inline_image_seq(png_bytes, img_cols, img_rows, img_proto)}"
+            )
         out.flush()
 
         for idx in range(total_frames):

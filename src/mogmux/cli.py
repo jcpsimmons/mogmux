@@ -16,6 +16,13 @@ from typing import Any
 
 from mogmux import __version__
 from mogmux.adder import cmd_add
+from mogmux.agent_context import (
+    cmd_context_inject,
+    cmd_help_agent,
+    inject_command_context,
+    install_mogmux_skill,
+    uninstall_mogmux_skill,
+)
 from mogmux.alerts import cmd_alert
 from mogmux.atari_sfx import cmd_sound
 from mogmux.blast import cmd_blast
@@ -37,6 +44,7 @@ from mogmux.doctor import cmd_doctor
 from mogmux.flasher import run_flasher
 from mogmux.focus import cmd_focus, cmd_zoom
 from mogmux.gitinfo import format_git_badge, get_git_info
+from mogmux.harnesses import cmd_harnesses, uses_generic_watcher
 from mogmux.history import cmd_history
 from mogmux.hooks import (
     handle_hook,
@@ -56,9 +64,11 @@ from mogmux.mouse_actions import cmd_clone_at, cmd_zoom_at
 from mogmux.mouse_clear import cmd_clear_at, cmd_setup_wezterm
 from mogmux.mouse_daemon import cmd__mouse, cmd_mouse, ensure_mouse_daemon
 from mogmux.navigator import VALID_STATUSES, cmd_next
+from mogmux.onboard import cmd_onboard, configure_onboard_parser
 from mogmux.peek import cmd_digest, cmd_peek
 from mogmux.presets import apply_preset_to_config, cmd_preset, validate_preset_name
 from mogmux.queue import cmd_queue
+from mogmux.race import cmd_race, configure_race_parser
 from mogmux.redact import cmd_redact
 from mogmux.relay import cmd_relay, configure_relay_parser
 from mogmux.renamer import cmd_rename
@@ -66,6 +76,7 @@ from mogmux.sender import cmd_send
 from mogmux.snapshots import cmd_restore, cmd_save
 from mogmux.splash import cmd_splash, play_splash, should_play_splash
 from mogmux.templates import cmd_template, launch_template
+from mogmux.terminals import cmd_setup_terminal
 from mogmux.state import (
     delete_pane_state,
     list_pane_states,
@@ -83,6 +94,7 @@ from mogmux.timing import (
     transition_status,
 )
 from mogmux.watcher import apply_fresh_state, ensure_agy_watcher, run_agy_watcher, sync_agy_clears
+from mogmux.web_cockpit import cmd_serve, configure_serve_parser
 from mogmux.worktrees import cmd_wt
 from mogmux.zellij import (
     apply_pane_appearance,
@@ -143,6 +155,12 @@ def _cmd_install(args: argparse.Namespace) -> int:
     if "codex" in targets:
         p = install_codex_hooks(mogmux_bin)
         print(f"Installed Codex CLI hooks -> {p}")
+    if not args.only:
+        try:
+            skill_path = install_mogmux_skill()
+            print(f"Installed mogmux agent skill -> {skill_path}")
+        except OSError:
+            pass
     return 0
 
 
@@ -160,6 +178,13 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
         p = uninstall_codex_hooks()
         if p:
             print(f"Removed mogmux hooks from {p}")
+    if not args.only:
+        try:
+            removed_skill = uninstall_mogmux_skill()
+            if removed_skill:
+                print(f"Removed mogmux agent skill -> {removed_skill}")
+        except OSError:
+            pass
     return 0
 
 
@@ -383,6 +408,9 @@ def _cmd_balance(args: argparse.Namespace) -> int:
         sys.stdout.write(kdl)
         return 0
 
+    if getattr(args, "no_agent_context", False):
+        os.environ["MOGMUX_AGENT_CONTEXT"] = "0"
+
     before_ids = {p.get("id") for p in tiled_terminals if p.get("id") is not None}
     focused_id = next(
         (p.get("id") for p in tiled_terminals if p.get("is_focused") and p.get("id") is not None),
@@ -490,6 +518,8 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
 def _prepare_zsh_autolaunch(
     cmd_list: list[str],
     mogmux_bin: str,
+    *,
+    extra_env: dict[str, str] | None = None,
 ) -> tuple[dict[str, str], Path]:
     """Create a self-cleaning ZDOTDIR shim that runs `cmd_list` as an interactive zsh job.
 
@@ -555,6 +585,8 @@ zle -N zle-line-init _mogmux_autolaunch
     )
 
     env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
     env["ZDOTDIR"] = str(tmp_dir)
     if orig_zdot:
         env["MOGMUX_ORIG_ZDOTDIR"] = orig_zdot
@@ -586,8 +618,9 @@ def _cmd_pane_exit(args: argparse.Namespace) -> int:
         return 0
     cfg = load_config(args.config)
     session = os.environ.get("ZELLIJ_SESSION_NAME", "").strip() or cfg["grid"]["session"]
-    set_pane_color(session, pane_id, reset=True)
-    delete_pane_state(session, pane_id)
+    if pane_id:
+        set_pane_color(session, pane_id, reset=True)
+        delete_pane_state(session, pane_id)
     shell = os.environ.get("SHELL") or "/bin/zsh"
     rename_pane(session, pane_id, os.path.basename(shell))
     return 0
@@ -640,7 +673,7 @@ def _cmd_pane(args: argparse.Namespace) -> int:
             reset_if_untinted=True,
             cwd=cwd,
         )
-        if agent_name == "agy":
+        if agent_name == "agy" or uses_generic_watcher(agent_name, cfg):
             ensure_agy_watcher(_resolve_mogmux_bin(), session, config_override=args.config)
 
     cmd_list = list(agent_cfg.get("command") or [agent_name]) + list(
@@ -653,6 +686,14 @@ def _cmd_pane(args: argparse.Namespace) -> int:
         rc = 127
     else:
         cmd_list[0] = exe
+        cmd_list, ctx_env = inject_command_context(
+            agent_name,
+            cmd_list,
+            session=session,
+            pane_id=pane_id,
+            cfg=cfg,
+            no_flag=bool(getattr(args, "no_agent_context", False)),
+        )
         os.chdir(cwd)
         shell_on_exit = bool(cfg.get("grid", {}).get("shell_on_exit", True))
         shell = os.environ.get("SHELL") or "/bin/zsh"
@@ -662,12 +703,20 @@ def _cmd_pane(args: argparse.Namespace) -> int:
             and os.path.isfile(shell)
             and os.access(shell, os.X_OK)
         ):
-            env, _ = _prepare_zsh_autolaunch(cmd_list, _resolve_mogmux_bin())
+            env, _ = _prepare_zsh_autolaunch(cmd_list, _resolve_mogmux_bin(), extra_env=ctx_env)
             os.execvpe(shell, [shell, "-i"], env)
+        prev_env = {k: os.environ.get(k) for k in ctx_env}
+        os.environ.update(ctx_env)
         try:
             rc = subprocess.call(cmd_list)
         except KeyboardInterrupt:
             rc = 130
+        finally:
+            for k, orig_val in prev_env.items():
+                if orig_val is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = orig_val
 
     if pane_id:
         set_pane_color(session, pane_id, reset=True)
@@ -740,6 +789,9 @@ def _cmd_launch(args: argparse.Namespace) -> int:
     if args.dry_run:
         sys.stdout.write(kdl)
         return 0
+
+    if getattr(args, "no_agent_context", False):
+        os.environ["MOGMUX_AGENT_CONTEXT"] = "0"
 
     zellij_bin, _ = check_zellij()
 
@@ -825,6 +877,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--preset", help="Launch a saved workspace preset by name")
     parser.add_argument("--template", help="Launch a saved multi-repo template blueprint")
     parser.add_argument("--no-splash", action="store_true", help="Skip the fullscreen intro splash")
+    parser.add_argument(
+        "--no-agent-context",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Disable automatic mogmux context pointer for launched agents",
+    )
 
     sub = parser.add_subparsers(dest="subcommand")
 
@@ -843,6 +901,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_launch.add_argument("--preset", default=argparse.SUPPRESS, help="Launch a saved workspace preset by name")
     p_launch.add_argument("--template", default=argparse.SUPPRESS, help="Launch a saved multi-repo template blueprint")
     p_launch.add_argument("--no-splash", action="store_true", default=argparse.SUPPRESS, help="Skip the fullscreen intro splash")
+    p_launch.add_argument("--no-agent-context", action="store_true", default=argparse.SUPPRESS, help="Disable automatic mogmux context pointer")
 
     p_init = sub.add_parser("init", help="Write default ~/.config/mogmux/config.toml")
     p_init.add_argument("--force", action="store_true", help="Overwrite existing config.toml")
@@ -1886,6 +1945,73 @@ def _build_parser() -> argparse.ArgumentParser:
     p_restore.add_argument("--json", action="store_true", help="Output JSON")
     p_restore.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_harnesses = sub.add_parser(
+        "harnesses",
+        help="List supported AI coding harnesses, install paths, and watcher modes",
+    )
+    p_harnesses.add_argument("--json", action="store_true", help="Output JSON")
+    p_harnesses.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_race = sub.add_parser(
+        "race",
+        help="Parallel multi-agent worktree race, judge benchmarks, and winner merge",
+    )
+    configure_race_parser(p_race)
+
+    p_setup_terminal = sub.add_parser(
+        "setup-terminal",
+        help="Configure terminal emulator (WezTerm, Ghostty, Kitty, iTerm2) for mogmux",
+    )
+    p_setup_terminal.add_argument(
+        "--terminal",
+        default="auto",
+        help="Target terminal emulator (auto, wezterm, ghostty, kitty, iterm2)",
+    )
+    p_setup_terminal.add_argument("--config", default=argparse.SUPPRESS, help="Path to terminal config file")
+    p_setup_terminal.add_argument("--path", default=argparse.SUPPRESS, help="Explicit terminal config path")
+    p_setup_terminal.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS, help="Preview without writing")
+    p_setup_terminal.add_argument("--check", action="store_true", help="Check terminal config without editing")
+    p_setup_terminal.add_argument("--json", action="store_true", help="Output JSON")
+
+    p_onboard = sub.add_parser(
+        "onboard",
+        help="Interactive setup wizard and agent-assisted self-healing check",
+    )
+    configure_onboard_parser(p_onboard)
+
+    p_serve = sub.add_parser(
+        "serve",
+        help="Start localhost/Tailscale companion web cockpit server",
+    )
+    configure_serve_parser(p_serve)
+
+    p_ctx_inject = sub.add_parser(
+        "context-inject",
+        help="Inspect or toggle automatic zero-bloat mogmux agent context injection",
+    )
+    p_ctx_inject.add_argument(
+        "context_action",
+        nargs="?",
+        choices=["status", "on", "off"],
+        default="status",
+        help="Action (default: status)",
+    )
+    p_ctx_inject.add_argument("--skill", action="store_true", help="Install managed ~/.agents/skills/mogmux/SKILL.md")
+    p_ctx_inject.add_argument("--uninstall-skill", action="store_true", help="Remove managed mogmux SKILL.md")
+    p_ctx_inject.add_argument("--force", action="store_true", help="Overwrite unmanaged skill file when installing")
+    p_ctx_inject.add_argument("--json", action="store_true", help="Output JSON")
+    p_ctx_inject.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_help = sub.add_parser(
+        "help",
+        help="Show CLI help or compact LLM cheat sheet (`mog help --agent`)",
+    )
+    p_help.add_argument("topic", nargs="?", help="Optional subcommand name")
+    p_help.add_argument("--agent", action="store_true", help="Print compact grouped cheat sheet for AI agents")
+    p_help.add_argument("--json", action="store_true", help="Output JSON (with --agent)")
+    p_help.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Session hint")
+    p_help.add_argument("--pane", help="Pane ID hint")
+
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
     p_hook.add_argument("agent", choices=["agy", "claude", "codex"])
     p_hook.add_argument("event", nargs="?")
@@ -1897,6 +2023,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_pane.add_argument("--cwd")
     p_pane.add_argument("--frame-style")
     p_pane.add_argument("--config")
+    p_pane.add_argument("--no-agent-context", action="store_true", default=argparse.SUPPRESS)
 
     p_pane_start = sub.add_parser("_pane-start", help=argparse.SUPPRESS)
     p_pane_start.add_argument("agent")
@@ -2021,6 +2148,29 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_save(args)
     if cmd == "restore":
         return cmd_restore(args, script_bin=_resolve_mogmux_bin())
+    if cmd == "harnesses":
+        return cmd_harnesses(args)
+    if cmd == "race":
+        return cmd_race(args)
+    if cmd == "setup-terminal":
+        return cmd_setup_terminal(args)
+    if cmd == "onboard":
+        return cmd_onboard(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "serve":
+        return cmd_serve(args)
+    if cmd == "context-inject":
+        return cmd_context_inject(args)
+    if cmd == "help":
+        if getattr(args, "agent", False):
+            return cmd_help_agent(args)
+        topic = getattr(args, "topic", None)
+        if topic:
+            try:
+                parser.parse_args([str(topic), "--help"])
+            except SystemExit as exc:
+                return int(exc.code or 0)
+        parser.print_help()
+        return 0
     if cmd == "hook":
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":

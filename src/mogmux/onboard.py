@@ -157,7 +157,12 @@ def _detect_terminal_fallback() -> str:
 
 def _detect_terminal() -> str:
     """Detect terminal emulator, preferring `mogmux.terminals.detect_terminal` when present."""
-    detector = _terminals_detect_terminal
+    detector = None
+    mod = sys.modules.get("mogmux.terminals")
+    if mod is not None:
+        detector = getattr(mod, "detect_terminal", None)
+    if detector is None:
+        detector = _terminals_detect_terminal
     if detector is None:
         try:
             from mogmux.terminals import detect_terminal as detector

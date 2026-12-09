@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from mogmux.config import load_config
+from mogmux.harnesses import all_agent_executables
 from mogmux.sender import format_terminal_pane_id
 from mogmux.state import list_pane_states, load_pane_state, normalize_pane_id
 from mogmux.zellij import list_panes, list_tabs, write_bytes, write_chars
@@ -25,7 +26,9 @@ from mogmux.zellij import list_panes, list_tabs, write_bytes, write_chars
 WEZTERM_BLOCK_START = "-- BEGIN MOGMUX RIGHT-CLICK CLEAR"
 WEZTERM_BLOCK_END = "-- END MOGMUX RIGHT-CLICK CLEAR"
 
-_AGENT_EXECUTABLES = frozenset({"agy", "agy-censor", "claude", "codex"})
+_AGENT_EXECUTABLES = frozenset(
+    {"agy", "agy-censor", "claude", "codex", "opencode", "cursor-agent", "agent", "grok"}
+)
 _MOG_EXECUTABLES = frozenset({"mog", "mogmux"})
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 _PYTHON_EXE_RE = re.compile(r"^python(?:\d+(?:\.\d+)*)?$")
@@ -173,7 +176,7 @@ def _command_runs_agent(raw_command: Any) -> bool:
         return False
 
     exe = os.path.basename(tokens[0]).lower()
-    if exe in _AGENT_EXECUTABLES:
+    if exe in (_AGENT_EXECUTABLES | all_agent_executables()):
         return True
     if exe in _MOG_EXECUTABLES:
         return len(tokens) >= 2 and tokens[1] == "_pane"

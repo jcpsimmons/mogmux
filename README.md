@@ -121,6 +121,17 @@ mog restore                           # rebuild grid & resume Claude/Codex sessi
 mog preset save work
 mog --preset work
 
+# Universal harness matrix (agy, claude, codex, opencode, cursor, grok + custom),
+# parallel race arena, interactive onboard, terminal parity, context injection & web cockpit
+mog harnesses                           # list detected CLIs + hook vs screen-diff mode
+mog race "fix flaky auth" --agents claude,codex --test "pytest -q"
+mog race judge && mog race pick 1       # benchmark contestants & merge winner
+mog serve --tailscale                   # localhost / Tailscale token-authed companion web UI
+mog onboard --heal                      # 30s guided setup + self-heal via preferred agent
+mog setup-terminal                      # auto-configure WezTerm, Ghostty, Kitty, or iTerm2
+mog context-inject status|on|off        # zero-bloat (~55 tok) `mog help --agent` pointer
+mog help --agent                        # token-efficient subcommand cheat sheet for LLMs
+
 # Snap open tiled panes in the active tab into balanced equal rows (e.g. 5 -> 2 + 3)
 mog balance
 mog balance --rows 1   # equal-width columns

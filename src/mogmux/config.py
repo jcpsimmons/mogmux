@@ -20,6 +20,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "show_git_branch": "worktree",
         "splash": "new_session",
         "splash_duration": 1.6,
+        "inject_agent_context": True,
     },
     "summarizer": {
         "providers": [
@@ -128,6 +129,36 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "working_bg": "#102018",
             "fg": "",
         },
+        "opencode": {
+            "command": ["opencode"],
+            "args": [],
+            "label": "opencode",
+            "emoji": "🟣",
+            "ascii_badge": "OC",
+            "idle_bg": "#120E1A",
+            "working_bg": "#1B1528",
+            "fg": "",
+        },
+        "cursor": {
+            "command": ["cursor-agent"],
+            "args": [],
+            "label": "cursor",
+            "emoji": "🔷",
+            "ascii_badge": "CUR",
+            "idle_bg": "#0B131A",
+            "working_bg": "#101E28",
+            "fg": "",
+        },
+        "grok": {
+            "command": ["grok"],
+            "args": [],
+            "label": "grok",
+            "emoji": "⚡",
+            "ascii_badge": "GRK",
+            "idle_bg": "#16120B",
+            "working_bg": "#221C10",
+            "fg": "",
+        },
     },
     "presets": {},
 }
@@ -151,6 +182,7 @@ badge_style = "emoji"    # "emoji", "ascii", or "none"
 show_git_branch = "worktree"  # "off", "worktree", or "always"
 splash = "new_session"   # "new_session", "first_run", "always", or "off"
 splash_duration = 1.6    # seconds for fullscreen animated MOGMUX intro splash
+inject_agent_context = true  # tiny (~55-tok) mogmux pointer on agent launch; `mog context-inject off` disables
 
 [summarizer]
 # Tried in order until one succeeds (first provider with valid credentials wins).
@@ -251,6 +283,36 @@ emoji = "🟢"
 ascii_badge = "CDX"
 idle_bg = "#0B1510"
 working_bg = "#102018"
+fg = ""
+
+[agents.opencode]
+command = ["opencode"]
+args = []
+label = "opencode"
+emoji = "🟣"
+ascii_badge = "OC"
+idle_bg = "#120E1A"
+working_bg = "#1B1528"
+fg = ""
+
+[agents.cursor]
+command = ["cursor-agent"]
+args = []
+label = "cursor"
+emoji = "🔷"
+ascii_badge = "CUR"
+idle_bg = "#0B131A"
+working_bg = "#101E28"
+fg = ""
+
+[agents.grok]
+command = ["grok"]
+args = []
+label = "grok"
+emoji = "⚡"
+ascii_badge = "GRK"
+idle_bg = "#16120B"
+working_bg = "#221C10"
 fg = ""
 """
 

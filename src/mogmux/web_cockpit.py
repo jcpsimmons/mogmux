@@ -1768,6 +1768,11 @@ def configure_serve_parser(parser: argparse.ArgumentParser) -> argparse.Argument
         action="store_true",
         help="Print resolved cockpit URL and JSON configuration summary without serving",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output JSON (with --dry-run)",
+    )
     return parser
 
 
