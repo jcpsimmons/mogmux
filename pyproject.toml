@@ -22,4 +22,4 @@ mogmux = "mogmux.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mogmux = ["assets/*.png"]
+mogmux = ["assets/*.png", "assets/sfx/*.wav"]
