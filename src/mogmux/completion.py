@@ -58,6 +58,7 @@ _mog() {
     'preset:Save, inspect, delete, or run workspace presets'
     'alert:Inspect or test focus-aware sound and spoken alerts'
     'clear-at:Send /clear + Enter to the Zellij pane at a cell or cursor'
+    'mouse:Control hover-to-focus and Wispr Flow auto-Enter daemon'
     'setup-zellij:Configure ~/.config/zellij/config.kdl with mogmux UX defaults and keybinds'
     'setup-wezterm:Configure ~/.wezterm.lua for right-click /clear inside Zellij panes'
     'doctor:Check Zellij, config, hooks, summarizer, watcher, and stale state'
@@ -417,6 +418,14 @@ _mog() {
             '--dry-run[Preview target pane without sending keys]' \
             '--json[Output JSON]' \
             '--config[Path to config.toml]:config file:_files'
+          ;;
+        mouse)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON status]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:action:(status start stop on off hover-on hover-off wispr-on wispr-off)'
           ;;
         setup-zellij)
           _arguments \
