@@ -147,11 +147,17 @@ def list_panes(session: str | None) -> list[dict[str, Any]]:
         return []
 
 
-def _normalize_pane_id(pane_id: str | int) -> str:
+def normalize_pane_id(pane_id: str | int | None) -> str:
+    """Strip an optional ``terminal_`` prefix from a Zellij pane ID."""
+    if pane_id is None:
+        return ""
     raw = str(pane_id).strip()
     if raw.startswith("terminal_"):
         return raw[len("terminal_") :]
     return raw
+
+
+_normalize_pane_id = normalize_pane_id
 
 
 def pane_focus_state(session: str | None, pane_id: str) -> str:
@@ -215,6 +221,40 @@ def close_pane(session: str | None, pane_id: str) -> bool:
 def focus_pane_id(session: str | None, pane_id: str) -> bool:
     """Focus a specific Zellij pane by ID (e.g. ``terminal_0``)."""
     cmd = _base_cmd(session) + ["action", "focus-pane-id", str(pane_id)]
+    return _run_quiet(cmd)
+
+
+def write_chars(session: str | None, pane_id: str, text: str) -> bool:
+    """Write literal characters to a specific Zellij pane."""
+    cmd = _base_cmd(session) + ["action", "write-chars", "-p", str(pane_id), text]
+    return _run_quiet(cmd)
+
+
+def send_keys(session: str | None, pane_id: str, *keys: str) -> bool:
+    """Send key presses to a specific Zellij pane."""
+    if not keys:
+        return True
+    cmd = _base_cmd(session) + [
+        "action",
+        "send-keys",
+        "-p",
+        str(pane_id),
+        *[str(k) for k in keys],
+    ]
+    return _run_quiet(cmd)
+
+
+def write_bytes(session: str | None, pane_id: str, *byte_vals: int) -> bool:
+    """Write raw byte values to a specific Zellij pane."""
+    if not byte_vals:
+        return True
+    cmd = _base_cmd(session) + [
+        "action",
+        "write",
+        "-p",
+        str(pane_id),
+        *[str(int(b)) for b in byte_vals],
+    ]
     return _run_quiet(cmd)
 
 
