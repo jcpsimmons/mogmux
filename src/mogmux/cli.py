@@ -49,6 +49,8 @@ from mogmux.splash import cmd_splash, play_splash, should_play_splash
 from mogmux.state import (
     delete_pane_state,
     list_pane_states,
+    load_pane_state,
+    normalize_pane_id,
     prune_stale_pane_states,
     save_pane_state,
     state_dir,
@@ -61,6 +63,7 @@ from mogmux.timing import (
     transition_status,
 )
 from mogmux.watcher import apply_fresh_state, ensure_agy_watcher, run_agy_watcher, sync_agy_clears
+from mogmux.worktrees import cmd_wt
 from mogmux.zellij import (
     apply_pane_appearance,
     check_zellij,
@@ -542,8 +545,15 @@ def _cmd_pane(args: argparse.Namespace) -> int:
         set_pane_frame_style(session, args.frame_style)
 
     if pane_id:
+        norm_id = normalize_pane_id(pane_id)
+        existing = (
+            load_pane_state(session, pane_id)
+            or (load_pane_state(session, norm_id) if norm_id else {})
+            or (load_pane_state(session, f"terminal_{norm_id}") if norm_id else {})
+        )
+        locked = bool(existing.get("title_locked") and existing.get("title"))
         label = str(agent_cfg.get("label") or agent_name)
-        initial_title = f"{label} · {args.slot}"
+        initial_title = str(existing["title"]) if locked else f"{label} · {args.slot}"
         now = time.time()
         pane_state: dict[str, Any] = {
             "pane_id": pane_id,
@@ -551,11 +561,13 @@ def _cmd_pane(args: argparse.Namespace) -> int:
             "agent": agent_name,
             "session_id": "",
             "title": initial_title,
-            "title_source": "fresh",
+            "title_source": str(existing.get("title_source") or "manual") if locked else "fresh",
             "cwd": cwd,
             "history": [],
             "updated": now,
         }
+        if locked:
+            pane_state["title_locked"] = True
         transition_status(pane_state, "fresh", now=now)
         save_pane_state(session, pane_id, pane_state)
         apply_pane_appearance(
@@ -823,7 +835,64 @@ def _build_parser() -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         help="Print the zellij action new-pane command without running",
     )
+    p_add.add_argument(
+        "-w",
+        "--worktree",
+        metavar="BRANCH",
+        help="Create or reuse a Git worktree for BRANCH and launch the pane there",
+    )
+    p_add.add_argument(
+        "--base",
+        dest="base_ref",
+        help="Base Git ref when creating a new branch with --worktree",
+    )
     p_add.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_wt = sub.add_parser(
+        "wt",
+        aliases=["worktree"],
+        help="Spawn an agent pane in a Git worktree, list worktrees, or clean idle ones",
+    )
+    p_wt.add_argument(
+        "action_or_branch",
+        nargs="?",
+        metavar="BRANCH|list|clean|new",
+        help="Action ('list', 'clean', 'new') or branch name to spawn",
+    )
+    p_wt.add_argument(
+        "extra",
+        nargs="*",
+        metavar="ARG",
+        help="Agent name (shorthand) or branch and agent (for 'new')",
+    )
+    p_wt.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_wt.add_argument("-C", "--cwd", default=argparse.SUPPRESS, help="Repository path / working directory")
+    p_wt.add_argument("--base", dest="base_ref", help="Base Git ref for creating a new branch")
+    p_wt.add_argument(
+        "-f",
+        "--floating",
+        action="store_true",
+        help="Open as a floating pane (skips grid balance)",
+    )
+    p_wt.add_argument(
+        "--no-balance",
+        action="store_true",
+        help="Do not auto-balance the grid after spawning",
+    )
+    p_wt.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Preview planned command or clean targets without applying",
+    )
+    p_wt.add_argument("--json", action="store_true", help="Output JSON (for list/clean)")
+    p_wt.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="Confirm removing clean idle worktrees without prompting",
+    )
+    p_wt.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
     p_refresh = sub.add_parser(
         "refresh",
@@ -1123,6 +1192,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_balance(args)
     if cmd == "add":
         return cmd_add(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
+    if cmd in ("wt", "worktree"):
+        return cmd_wt(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
     if cmd == "refresh":
         return _cmd_refresh(args)
     if cmd == "next":
