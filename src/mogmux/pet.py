@@ -27,6 +27,16 @@ from mogmux.mouse_daemon import (
     get_frontmost_window_if_owner,
     query_wezterm_active_pane,
 )
+from mogmux.pet_brain import (
+    BEHAVIOR_CHAPTERS,
+    PET_ANIMATION_GROUPS,
+    PET_ANIMATIONS,
+    PetBrain,
+    load_pet_brain_state,
+    load_pet_memory,
+    pet_brain_state_path,
+    resolve_companion_tier,
+)
 from mogmux.state import (
     _safe_segment,
     list_pane_states,
@@ -37,40 +47,6 @@ from mogmux.state import (
 from mogmux.zellij import list_panes, list_sessions, list_tabs
 
 _PET_ACTIONS = ("status", "on", "off", "toggle", "once", "tricks", "trick")
-PET_ANIMATIONS: tuple[str, ...] = (
-    "nap_curl",
-    "groom_paw",
-    "big_stretch",
-    "yawn_big",
-    "tail_swish",
-    "ear_twitch_blink",
-    "loaf_mode",
-    "sip_coffee",
-    "ramen_nom",
-    "synth_headphones",
-    "chase_laser",
-    "butterfly_watch",
-    "laptop_hack",
-    "keytar_shred",
-    "dj_turntable",
-    "wizard_cast",
-    "skateboard_ollie",
-    "jetpack_hover",
-    "meditate_levitate",
-    "juggle_tokens",
-    "flag_wave",
-    "megaphone_shout",
-    "siren_hat",
-    "jump_jacks",
-    "laser_eyes",
-    "drum_roll",
-    "nyan_sprint",
-    "backflip_spin",
-    "moonwalk_glide",
-    "ufo_abduct_beam",
-    "fireworks_cheer",
-    "matrix_shades",
-)
 _DEFAULT_SWIFTC = "/usr/bin/swiftc"
 PET_BINARY_NAME = "mogmux-pet-overlay"
 PET_SOURCE_PATH = Path(__file__).resolve().parent / "assets" / "pet_overlay.swift"
@@ -475,7 +451,7 @@ def render_ascii_pet(
     """Render a compact 3-line (<= 14 chars wide) ASCII/pixel mascot for ``mog top``."""
     state_map = _coerce_state_map(states)
     values = list(state_map.values())
-    frame = int(tick) % 2
+    frame = int(tick) % 4
 
     if celebrate or any(st.get("status") == "celebrate" for st in values):
         if frame == 0:
@@ -484,9 +460,21 @@ def render_ascii_pet(
                 "  ★(^ω^)★   ",
                 "   /    \\   ",
             ]
+        if frame == 1:
+            return [
+                " * /\\__/\\ * ",
+                "  ★(^ω^)★   ",
+                "   \\    /   ",
+            ]
+        if frame == 2:
+            return [
+                " ✦ /\\__/\\ ✦ ",
+                "  (^ω^) ♪   ",
+                "   /|  |\\   ",
+            ]
         return [
-            " * /\\__/\\ * ",
-            "  ★(^ω^)★   ",
+            " + /\\__/\\ + ",
+            "  ★(^▽^)★   ",
             "   \\    /   ",
         ]
 
@@ -494,7 +482,7 @@ def render_ascii_pet(
         st.get("status") == "waiting" or st.get("flash_mode") == "done"
         for st in values
     ):
-        if frame == 0:
+        if frame % 2 == 0:
             return [
                 "  /\\__/\\ !  ",
                 " ( o.o  )   ",
@@ -513,10 +501,22 @@ def render_ascii_pet(
                 "  [^.^] ♪   ",
                 "   >    <   ",
             ]
+        if frame == 1:
+            return [
+                "   /\\__/\\   ",
+                "  [^.^] ♪♪  ",
+                "   <    >   ",
+            ]
+        if frame == 2:
+            return [
+                "   /\\__/\\   ",
+                "  [o.o] ~_  ",
+                "   d____b   ",
+            ]
         return [
             "   /\\__/\\   ",
-            "  [^.^] ♪♪  ",
-            "   <    >   ",
+            "  [^-^] ♫   ",
+            "   >____<   ",
         ]
 
     if frame == 0:
@@ -525,10 +525,22 @@ def render_ascii_pet(
             "  (-.-) zZ  ",
             "  (______)  ",
         ]
+    if frame == 1:
+        return [
+            "   /\\__/\\   ",
+            "  (-.-) zZ  ",
+            "   (____)   ",
+        ]
+    if frame == 2:
+        return [
+            "   /\\__/\\   ",
+            "  (o.o) ·   ",
+            "  (______)  ",
+        ]
     return [
         "   /\\__/\\   ",
-        "  (-.-) zZ  ",
-        "   (____)   ",
+        "  (-ω-) ~   ",
+        "  (______)  ",
     ]
 
 
@@ -729,6 +741,8 @@ def pet_status(
     running, pid = _probe_pet_lock(session)
     enabled = load_pet_enabled(session, effective_cfg)
     bin_path = pet_binary_path()
+    mem = load_pet_memory()
+    live = load_pet_brain_state(session) or {}
     return {
         "session": session,
         "running": running,
@@ -738,6 +752,17 @@ def pet_status(
         "binary_path": str(bin_path),
         "binary_exists": bin_path.is_file() and os.access(bin_path, os.X_OK),
         "platform_supported": sys.platform == "darwin",
+        "animation_count": len(PET_ANIMATIONS),
+        "chapter": live.get("chapter"),
+        "anim": live.get("anim"),
+        "circadian": live.get("circadian"),
+        "idle_stage": live.get("idle_stage"),
+        "energy": live.get("energy"),
+        "tier": live.get("tier", resolve_companion_tier(mem)),
+        "daily_vibe": live.get("daily_vibe", mem.get("daily_vibe")),
+        "days_seen": len(mem.get("days_seen", ())),
+        "alerts_resolved": mem.get("alerts_resolved", 0),
+        "turns_witnessed": mem.get("turns_witnessed", 0),
     }
 
 
@@ -869,10 +894,12 @@ def run_pet_daemon(
     consecutive_session_misses = 0
 
     prev_alert_panes: set[str] = set()
+    prev_working_panes: set[str] = set()
     celebrate_until = 0.0
     celebrate_pane_id: str | None = None
     last_x: float | None = None
     last_payload: dict[str, Any] | None = None
+    brain = PetBrain(session=session)
 
     iterations = 0
     try:
@@ -933,11 +960,21 @@ def run_pet_daemon(
                     for pid, st in cached_states.items()
                     if st.get("status") == "waiting" or st.get("flash_mode") == "done"
                 }
+                cur_working = {
+                    pid
+                    for pid, st in cached_states.items()
+                    if st.get("status") == "working"
+                }
                 cleared = prev_alert_panes - cur_alerts
                 if cleared:
                     celebrate_until = now + 2.5
                     celebrate_pane_id = sorted(cleared)[0]
+                    brain.record_alert_resolved()
+                finished_work = prev_working_panes - cur_working
+                if finished_work:
+                    brain.record_turn_witnessed()
                 prev_alert_panes = cur_alerts
+                prev_working_panes = cur_working
 
                 target = select_pet_target(
                     cached_panes,
@@ -948,6 +985,13 @@ def run_pet_daemon(
                     celebrate_until=celebrate_until,
                     celebrate_pane_id=celebrate_pane_id,
                     last_x=last_x,
+                )
+                target = brain.step(
+                    target,
+                    panes=cached_panes,
+                    states=cached_states,
+                    win_rect=front_rect,
+                    now_mono=now,
                 )
                 if not target.get("hide"):
                     last_x = float(target["x"])
@@ -962,9 +1006,13 @@ def run_pet_daemon(
                 "flip": bool(target["flip"]),
                 "hide": bool(target["hide"]),
             }
+            for opt_key in ("anim", "chapter", "energy", "tier", "accent"):
+                if opt_key in target:
+                    payload[opt_key] = target[opt_key]
             queued_trick = _consume_pet_trick(session)
             if queued_trick is not None:
                 payload["trick"] = queued_trick
+                brain.record_trick()
 
             if overlay_proc is not None and (
                 queued_trick is not None
@@ -1022,6 +1070,18 @@ def _emit_pet_status(
     bin_state = "cached" if payload.get("binary_exists") else "uncompiled"
     print(f"Pet daemon ({payload.get('session')}): {state}{pid_part}")
     print(f"  enabled: {enabled_str}")
+    if payload.get("chapter"):
+        stage = f" ({payload['idle_stage']})" if payload.get("idle_stage") else ""
+        print(
+            f"  brain: chapter={payload.get('chapter')}{stage}  "
+            f"anim={payload.get('anim')}  vibe={payload.get('daily_vibe')}  "
+            f"tier={payload.get('tier')}  days={payload.get('days_seen')}"
+        )
+    else:
+        print(
+            f"  brain: vibe={payload.get('daily_vibe')}  tier={payload.get('tier')}  "
+            f"days={payload.get('days_seen')}  anims={payload.get('animation_count')}"
+        )
     print(f"  overlay: {bin_state} ({payload.get('binary_path')})")
     if not payload.get("platform_supported"):
         print("  note: overlay requires macOS")
@@ -1052,14 +1112,20 @@ def cmd_pet(args: argparse.Namespace) -> int:
         return 0
 
     if action == "tricks":
-        payload = {"count": len(PET_ANIMATIONS), "tricks": list(PET_ANIMATIONS)}
+        payload = {
+            "count": len(PET_ANIMATIONS),
+            "tricks": list(PET_ANIMATIONS),
+            "groups": {k: list(v) for k, v in PET_ANIMATION_GROUPS.items()},
+        }
         if use_json:
             print(json.dumps(payload, indent=2))
         else:
             print(f"CyberPet animations ({len(PET_ANIMATIONS)}):")
-            for i in range(0, len(PET_ANIMATIONS), 4):
-                row = ", ".join(f"{t:<18}" for t in PET_ANIMATIONS[i : i + 4])
-                print(f"  {row.rstrip()}")
+            for group_name, items in PET_ANIMATION_GROUPS.items():
+                print(f"  [{group_name} ({len(items)})]")
+                for i in range(0, len(items), 4):
+                    row = ", ".join(f"{t:<18}" for t in items[i : i + 4])
+                    print(f"    {row.rstrip()}")
             print("Run: mog pet trick <name|random>")
         return 0
 

@@ -921,7 +921,7 @@ _mog() {
             '--json[Output JSON]' \
             '--config[Path to config.toml]:config file:_files' \
             '1:action:(status on off toggle once tricks trick)' \
-            '2:trick:(random nap_curl groom_paw big_stretch yawn_big tail_swish ear_twitch_blink loaf_mode sip_coffee ramen_nom synth_headphones chase_laser butterfly_watch laptop_hack keytar_shred dj_turntable wizard_cast skateboard_ollie jetpack_hover meditate_levitate juggle_tokens flag_wave megaphone_shout siren_hat jump_jacks laser_eyes drum_roll nyan_sprint backflip_spin moonwalk_glide ufo_abduct_beam fireworks_cheer matrix_shades)'
+            '2:trick:(random nap_curl groom_paw big_stretch yawn_big tail_swish ear_twitch_blink loaf_mode sip_coffee ramen_nom synth_headphones chase_laser butterfly_watch reading_manual bonsai_trim campfire_warm rain_umbrella stargaze_blanket firefly_jar telescope_sky vinyl_spin cassette_tape paper_plane origami_crane fishing_bobber laptop_hack keytar_shred dj_turntable wizard_cast skateboard_ollie jetpack_hover meditate_levitate juggle_tokens solder_pcb oscilloscope_tune rubber_duck synth_patchbay server_rack_blink whiteboard_math espresso_double floppy_save radar_sweep terminal_matrix flag_wave megaphone_shout siren_hat jump_jacks laser_eyes drum_roll knock_glass hourglass_flip spotlight_beam tap_foot pager_buzz nyan_sprint backflip_spin moonwalk_glide ufo_abduct_beam fireworks_cheer matrix_shades aurora_curtain shooting_star trophy_lift confetti_pop constellation_draw)'
           ;;
         vibe)
           _arguments \

@@ -10,6 +10,11 @@ struct PetCommand: Decodable {
     let flip: Bool?
     let hide: Bool?
     let trick: String?
+    let anim: String?
+    let chapter: String?
+    let energy: Double?
+    let tier: Int?
+    let accent: String?
 }
 
 struct TrailPoint {
@@ -26,7 +31,7 @@ enum PetMood: String {
 }
 
 enum PetAnimation: String, CaseIterable {
-    // Idle (12)
+    // Idle (24)
     case napCurl = "nap_curl"
     case groomPaw = "groom_paw"
     case bigStretch = "big_stretch"
@@ -39,8 +44,20 @@ enum PetAnimation: String, CaseIterable {
     case synthHeadphones = "synth_headphones"
     case chaseLaser = "chase_laser"
     case butterflyWatch = "butterfly_watch"
+    case readingManual = "reading_manual"
+    case bonsaiTrim = "bonsai_trim"
+    case campfireWarm = "campfire_warm"
+    case rainUmbrella = "rain_umbrella"
+    case stargazeBlanket = "stargaze_blanket"
+    case fireflyJar = "firefly_jar"
+    case telescopeSky = "telescope_sky"
+    case vinylSpin = "vinyl_spin"
+    case cassetteTape = "cassette_tape"
+    case paperPlane = "paper_plane"
+    case origamiCrane = "origami_crane"
+    case fishingBobber = "fishing_bobber"
 
-    // Working (8)
+    // Working (18)
     case laptopHack = "laptop_hack"
     case keytarShred = "keytar_shred"
     case djTurntable = "dj_turntable"
@@ -49,36 +66,64 @@ enum PetAnimation: String, CaseIterable {
     case jetpackHover = "jetpack_hover"
     case meditateLevitate = "meditate_levitate"
     case juggleTokens = "juggle_tokens"
+    case solderPcb = "solder_pcb"
+    case oscilloscopeTune = "oscilloscope_tune"
+    case rubberDuck = "rubber_duck"
+    case synthPatchbay = "synth_patchbay"
+    case serverRackBlink = "server_rack_blink"
+    case whiteboardMath = "whiteboard_math"
+    case espressoDouble = "espresso_double"
+    case floppySave = "floppy_save"
+    case radarSweep = "radar_sweep"
+    case terminalMatrix = "terminal_matrix"
 
-    // Alert (6)
+    // Alert (11)
     case flagWave = "flag_wave"
     case megaphoneShout = "megaphone_shout"
     case sirenHat = "siren_hat"
     case jumpJacks = "jump_jacks"
     case laserEyes = "laser_eyes"
     case drumRoll = "drum_roll"
+    case knockGlass = "knock_glass"
+    case hourglassFlip = "hourglass_flip"
+    case spotlightBeam = "spotlight_beam"
+    case tapFoot = "tap_foot"
+    case pagerBuzz = "pager_buzz"
 
-    // Celebrate / Special / Locomotion (6)
+    // Celebrate / Special / Wonder (11)
     case nyanSprint = "nyan_sprint"
     case backflipSpin = "backflip_spin"
     case moonwalkGlide = "moonwalk_glide"
     case ufoAbductBeam = "ufo_abduct_beam"
     case fireworksCheer = "fireworks_cheer"
     case matrixShades = "matrix_shades"
+    case auroraCurtain = "aurora_curtain"
+    case shootingStar = "shooting_star"
+    case trophyLift = "trophy_lift"
+    case confettiPop = "confetti_pop"
+    case constellationDraw = "constellation_draw"
 
     static let idlePool: [PetAnimation] = [
         .napCurl, .groomPaw, .bigStretch, .yawnBig, .tailSwish, .earTwitchBlink,
         .loafMode, .sipCoffee, .ramenNom, .synthHeadphones, .chaseLaser, .butterflyWatch,
+        .readingManual, .bonsaiTrim, .campfireWarm, .rainUmbrella, .stargazeBlanket,
+        .fireflyJar, .telescopeSky, .vinylSpin, .cassetteTape, .paperPlane,
+        .origamiCrane, .fishingBobber,
     ]
     static let workingPool: [PetAnimation] = [
         .laptopHack, .keytarShred, .djTurntable, .wizardCast, .skateboardOllie,
-        .jetpackHover, .meditateLevitate, .juggleTokens,
+        .jetpackHover, .meditateLevitate, .juggleTokens, .solderPcb, .oscilloscopeTune,
+        .rubberDuck, .synthPatchbay, .serverRackBlink, .whiteboardMath, .espressoDouble,
+        .floppySave, .radarSweep, .terminalMatrix,
     ]
     static let alertPool: [PetAnimation] = [
         .flagWave, .megaphoneShout, .sirenHat, .jumpJacks, .laserEyes, .drumRoll,
+        .knockGlass, .hourglassFlip, .spotlightBeam, .tapFoot, .pagerBuzz,
     ]
     static let specialPool: [PetAnimation] = [
-        .nyanSprint, .backflipSpin, .moonwalkGlide, .ufoAbductBeam, .fireworksCheer, .matrixShades,
+        .nyanSprint, .backflipSpin, .moonwalkGlide, .ufoAbductBeam, .fireworksCheer,
+        .matrixShades, .auroraCurtain, .shootingStar, .trophyLift, .confettiPop,
+        .constellationDraw,
     ]
 }
 
@@ -322,6 +367,101 @@ private let jumpJackFrame: [String] = [
     "................",
 ]
 
+private let lookUpFrame: [String] = [
+    "................",
+    "..kk........kk..",
+    ".kvmk......kmvk.",
+    ".kvlvkkkkkkvlvk.",
+    ".kvkcwwccwwckvk.",
+    ".kvkcccccccckvk.",
+    ".kvvvkkmmkkvvvk.",
+    "..kkvvvvvvvvkk..",
+    "...kcccccccck...",
+    "...kvwwwwwwvk...",
+    "..kkvvwwwwvvkk..",
+    "kmkvvvvvvvvvvk..",
+    ".kkkvvwwwwvvvk..",
+    "...kkwwkkwwkk...",
+    "....kkk..kkkk...",
+    "................",
+]
+
+private let typingFrame0: [String] = [
+    "................",
+    "..kk........kk..",
+    ".kvmk......kmvk.",
+    ".kvlvkkkkkkvlvk.",
+    ".kvvvvvvvvvvvvk.",
+    ".kvkcccccccckvk.",
+    ".kvkcwwccwwckvk.",
+    ".kvvvkkmmkkvvvk.",
+    "..kkvvvvvvvvkk..",
+    "...kcccccccck...",
+    "...kvwwwwwwvk...",
+    "..kkvvwwwwvvkk..",
+    "kmkkvvvvvvvvvwwk",
+    ".kk.kvvwwwwvk.kk",
+    "....kkk..kkkk...",
+    "................",
+]
+
+private let typingFrame1: [String] = [
+    "................",
+    "..kk........kk..",
+    ".kvmk......kmvk.",
+    ".kvlvkkkkkkvlvk.",
+    ".kvvvvvvvvvvvvk.",
+    ".kvkcccccccckvk.",
+    ".kvkcwwccwwckvk.",
+    ".kvvvkkmmkkvvvk.",
+    "..kkvvvvvvvvkk..",
+    "...kcccccccck...",
+    "...kvwwwwwwvk...",
+    "..kkvvwwwwvvwwk.",
+    "kmkkvvvvvvvvvk..",
+    ".kk.kvvwwwwvk...",
+    "....kkk..kkkk...",
+    "................",
+]
+
+private let tapFootFrame: [String] = [
+    "................",
+    "..kk........kk..",
+    ".kvmk......kmvk.",
+    ".kvlvkkkkkkvlvk.",
+    ".kvvvvvvvvvvvvk.",
+    ".kvkccckkccckvk.",
+    ".kvkwwckkwwckvk.",
+    ".kvvvkkmmkkvvvk.",
+    "..kkcccccccckk..",
+    "...kvwwwwwwvk...",
+    "..kkvvwwwwvvkk..",
+    "kmkvvvvvvvvvvk..",
+    ".kk.kwwkkwwkk...",
+    "....kkk..kkkk...",
+    "........kwwk....",
+    "........kkkk....",
+]
+
+private let sleepDeepFrame: [String] = [
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "..kk........kk..",
+    ".kvmk......kmvk.",
+    ".kvlvkkkkkkvlvk.",
+    ".kvvvvvvvvvvvvk.",
+    ".kvkcckkkkcckvk.",
+    ".kvvvkkmmkkvvvk.",
+    ".kkkkkkkkkkkkkk.",
+    "kvvvwwwwwwwwvvvk",
+    ".kkkkkkkkkkkkkk.",
+]
+
 final class OverlayWindow: NSWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -330,9 +470,14 @@ final class OverlayWindow: NSWindow {
 final class PetCanvasView: NSView {
     var mood: PetMood = .idle
     var currentAnim: PetAnimation = .napCurl
+    var chapter: String = "cozy"
+    var energy: Double = 0.75
+    var tier: Int = 0
+    var accent: String = "day"
     var labelText: String = ""
     var flipSprite: Bool = false
     var isMoving: Bool = false
+    var isBlinking: Bool = false
     var phase: Double = 0.0
     var animElapsed: Double = 0.0
     var petScreenX: Double = 0.0
@@ -394,11 +539,15 @@ final class PetCanvasView: NSView {
             dxOffset = CGFloat(sin(phase * 4.0) * 10.0)
         case .bigStretch:
             dyOffset = 1.0
+        case .confettiPop, .trophyLift:
+            dyOffset = CGFloat(-5.0 * abs(sin(phase * 7.5)))
+        case .napCurl, .loafMode, .stargazeBlanket:
+            dyOffset = (sin(phase * 1.6) > 0.6) ? 1.0 : 0.0
         default:
             if isMoving {
                 dyOffset = (Int(phase * 10.0) % 2 == 0) ? -1.5 : 0.0
             } else if mood == .working {
-                dyOffset = CGFloat(round(sin(phase * 10.0) * 1.5))
+                dyOffset = CGFloat(round(sin(phase * (6.0 + 4.0 * energy)) * 1.2))
             } else if mood == .alert {
                 dyOffset = CGFloat(round(abs(sin(phase * 8.0)) * -3.0))
             } else if mood == .celebrate {
@@ -432,11 +581,32 @@ final class PetCanvasView: NSView {
             ctx.translateBy(x: -drawCenterX, y: -drawCenterY)
         }
         drawSprite(ctx: ctx, frame: frame, spriteX: spriteX, spriteY: spriteY, px: px)
+        drawTierEvolution(ctx: ctx, cx: drawCenterX, cy: drawCenterY, spriteX: spriteX, spriteY: spriteY, px: px)
         ctx.restoreGState()
 
         // Foreground props, particles, beams & mood badges
         drawFrontProps(ctx: ctx, cx: drawCenterX, cy: drawCenterY, spriteX: spriteX, spriteY: spriteY, px: px)
         drawMoodOverlay(ctx: ctx, centerX: drawCenterX, topY: max(4.0, spriteY - 34.0))
+    }
+
+    private func drawTierEvolution(ctx: CGContext, cx: CGFloat, cy: CGFloat, spriteX: CGFloat, spriteY: CGFloat, px: CGFloat) {
+        if tier >= 1 && !isMoving && currentAnim != .loafMode {
+            // Subtle gold/cyan companion collar clasp at neck row 9
+            let collarY = spriteY + 9.0 * px
+            let claspColor = tier >= 3
+                ? CGColor(srgbRed: 0.00, green: 0.96, blue: 1.00, alpha: 0.95)
+                : CGColor(srgbRed: 1.00, green: 0.80, blue: 0.15, alpha: 0.95)
+            ctx.setFillColor(claspColor)
+            ctx.fill(CGRect(x: cx - px, y: collarY, width: px * 2, height: px * 0.8))
+        }
+        if tier >= 5 && (mood == .celebrate || currentAnim == .trophyLift) {
+            // Tiny pixel crown glint on top tier achievements
+            ctx.setFillColor(CGColor(srgbRed: 1.00, green: 0.82, blue: 0.10, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 6, y: spriteY - 3, width: 12, height: 3))
+            ctx.fill(CGRect(x: cx - 6, y: spriteY - 6, width: 3, height: 3))
+            ctx.fill(CGRect(x: cx - 1.5, y: spriteY - 7, width: 3, height: 4))
+            ctx.fill(CGRect(x: cx + 3, y: spriteY - 6, width: 3, height: 3))
+        }
     }
 
     private func selectSpriteFrame() -> [String] {
@@ -445,7 +615,7 @@ final class PetCanvasView: NSView {
         }
         switch currentAnim {
         case .napCurl:
-            return idleFrame
+            return (sin(phase * 1.2) > 0.0) ? idleFrame : sleepDeepFrame
         case .loafMode:
             return loafFrame
         case .groomPaw:
@@ -455,12 +625,22 @@ final class PetCanvasView: NSView {
         case .yawnBig:
             return ((Int(phase * 2.0) % 2) == 0) ? yawnFrame : sitBlinkFrame
         case .tailSwish, .earTwitchBlink:
-            return ((Int(phase * 3.5) % 4) == 0) ? sitBlinkFrame : sitFrame
-        case .sipCoffee, .ramenNom, .synthHeadphones, .butterflyWatch, .laptopHack, .keytarShred, .djTurntable, .wizardCast, .meditateLevitate, .juggleTokens, .drumRoll, .sirenHat, .matrixShades:
-            return (Int(phase * 4.0) % 2 == 0) ? sitFrame : sitBlinkFrame
+            return isBlinking ? sitBlinkFrame : sitFrame
+        case .stargazeBlanket, .telescopeSky, .auroraCurtain, .shootingStar, .constellationDraw, .butterflyWatch, .paperPlane, .fireflyJar:
+            return isBlinking ? sitBlinkFrame : lookUpFrame
+        case .laptopHack, .solderPcb, .oscilloscopeTune, .synthPatchbay, .terminalMatrix, .floppySave:
+            return (Int(phase * 7.0) % 2 == 0) ? typingFrame0 : typingFrame1
+        case .tapFoot, .hourglassFlip, .knockGlass:
+            return (Int(phase * 4.0) % 2 == 0) ? tapFootFrame : (isBlinking ? sitBlinkFrame : sitFrame)
+        case .sipCoffee, .ramenNom, .synthHeadphones, .readingManual, .bonsaiTrim, .campfireWarm, .rainUmbrella,
+             .vinylSpin, .cassetteTape, .origamiCrane, .fishingBobber, .keytarShred, .djTurntable, .wizardCast,
+             .meditateLevitate, .juggleTokens, .rubberDuck, .serverRackBlink, .whiteboardMath, .espressoDouble,
+             .radarSweep, .drumRoll, .sirenHat, .spotlightBeam, .pagerBuzz, .matrixShades:
+            return isBlinking ? sitBlinkFrame : sitFrame
         case .chaseLaser, .nyanSprint, .moonwalkGlide:
             return (Int(phase * 9.0) % 2 == 0) ? walkFrame0 : walkFrame1
-        case .skateboardOllie, .jetpackHover, .ufoAbductBeam, .backflipSpin, .fireworksCheer, .flagWave, .megaphoneShout:
+        case .skateboardOllie, .jetpackHover, .ufoAbductBeam, .backflipSpin, .fireworksCheer, .flagWave,
+             .megaphoneShout, .trophyLift, .confettiPop:
             return cheerFrame
         case .jumpJacks:
             return (Int(phase * 8.0) % 2 == 0) ? jumpJackFrame : sitFrame
@@ -555,6 +735,53 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: ux - 2, y: uy + 7, width: 4, height: 2))
             ctx.fill(CGRect(x: ux + 7, y: uy + 7, width: 4, height: 2))
 
+        case .auroraCurtain:
+            // Shimmering polar synth aurora bands arching overhead
+            for band in 0..<6 {
+                let x = cx - 26.0 + CGFloat(band) * 9.0
+                let h = CGFloat(14.0 + sin(phase * 2.4 + Double(band) * 0.8) * 6.0)
+                let y = max(4.0, spriteY - 26.0 + CGFloat(cos(phase * 2.0 + Double(band)) * 3.0))
+                let c = (band % 2 == 0)
+                    ? CGColor(srgbRed: 0.15, green: 0.96, blue: 0.72, alpha: 0.48)
+                    : CGColor(srgbRed: 0.52, green: 0.36, blue: 1.00, alpha: 0.45)
+                ctx.setFillColor(c)
+                ctx.fill(CGRect(x: x, y: y, width: 7, height: h))
+            }
+
+        case .shootingStar:
+            // Golden meteor + fading pixel tail streaking overhead
+            let p = (animElapsed * 0.9).truncatingRemainder(dividingBy: 1.0)
+            let sx = cx - 32.0 + CGFloat(p) * 64.0
+            let sy = max(6.0, spriteY - 24.0 + CGFloat(p) * 14.0)
+            for tail in 0..<5 {
+                let alpha = CGFloat(0.90 - Double(tail) * 0.18)
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.88, blue: 0.35, alpha: alpha))
+                ctx.fill(CGRect(x: sx - CGFloat(tail * 4), y: sy - CGFloat(tail) * 1.2, width: 3, height: 2))
+            }
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: sx, y: sy - 1, width: 4, height: 4))
+
+        case .constellationDraw:
+            // Twinkling 5-star synth constellation overhead
+            let pts: [(CGFloat, CGFloat)] = [(-20, -18), (-8, -24), (4, -17), (16, -25), (24, -14)]
+            let revealed = 1 + (Int(phase * 2.5) % pts.count)
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.45))
+            for i in 0..<max(0, revealed - 1) {
+                let p0 = pts[i]
+                let p1 = pts[i + 1]
+                for step in 0...4 {
+                    let t = CGFloat(step) / 4.0
+                    let px = cx + p0.0 + (p1.0 - p0.0) * t
+                    let py = max(5.0, spriteY + p0.1 + (p1.1 - p0.1) * t)
+                    ctx.fill(CGRect(x: px, y: py, width: 2, height: 2))
+                }
+            }
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.92, blue: 0.45, alpha: 1.0))
+            for i in 0..<revealed {
+                let pt = pts[i]
+                ctx.fill(CGRect(x: cx + pt.0 - 1, y: max(4.0, spriteY + pt.1 - 1), width: 4, height: 4))
+            }
+
         default:
             break
         }
@@ -562,9 +789,16 @@ final class PetCanvasView: NSView {
 
     private func drawFrontProps(ctx: CGContext, cx: CGFloat, cy: CGFloat, spriteX: CGFloat, spriteY: CGFloat, px: CGFloat) {
         let dir: CGFloat = flipSprite ? -1.0 : 1.0
+        if !drawIdleProps(ctx: ctx, cx: cx, cy: cy, spriteX: spriteX, spriteY: spriteY, dir: dir) {
+            if !drawWorkProps(ctx: ctx, cx: cx, cy: cy, spriteX: spriteX, spriteY: spriteY, dir: dir) {
+                drawAlertCelebrateProps(ctx: ctx, cx: cx, cy: cy, spriteX: spriteX, spriteY: spriteY, px: px, dir: dir)
+            }
+        }
+    }
+
+    private func drawIdleProps(ctx: CGContext, cx: CGFloat, cy: CGFloat, spriteX: CGFloat, spriteY: CGFloat, dir: CGFloat) -> Bool {
         switch currentAnim {
         case .sipCoffee:
-            // Steaming synthwave mug
             let mx = cx + dir * 18.0
             let my = cy + 6.0
             ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.95, blue: 1.0, alpha: 1.0))
@@ -575,9 +809,9 @@ final class PetCanvasView: NSView {
             ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.95, blue: 1.0, alpha: max(0.2, 0.9 - sOff / 9.0)))
             ctx.fill(CGRect(x: mx - 2, y: my - 4 - sOff, width: 2, height: 4))
             ctx.fill(CGRect(x: mx + 2, y: my - 6 - sOff, width: 2, height: 4))
+            return true
 
         case .ramenNom:
-            // Neon noodle bowl + animated chopsticks
             let rx = cx + dir * 16.0
             let ry = cy + 8.0
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0))
@@ -587,9 +821,9 @@ final class PetCanvasView: NSView {
             let chopY = CGFloat(sin(phase * 10.0) * 2.5)
             ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0))
             ctx.fill(CGRect(x: rx - 4, y: ry - 4 + chopY, width: 12, height: 2))
+            return true
 
         case .synthHeadphones:
-            // Cyan glowing headband + earcups + pulsing note
             ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0))
             ctx.fill(CGRect(x: spriteX + 8, y: spriteY + 1, width: 32, height: 3))
             ctx.fill(CGRect(x: spriteX + 2, y: spriteY + 10, width: 5, height: 11))
@@ -597,18 +831,18 @@ final class PetCanvasView: NSView {
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0))
             ctx.fill(CGRect(x: spriteX + 3, y: spriteY + 12, width: 3, height: 7))
             ctx.fill(CGRect(x: spriteX + 42, y: spriteY + 12, width: 3, height: 7))
+            return true
 
         case .chaseLaser:
-            // Bouncing red laser pointer dot in front
             let lx = cx + dir * (26.0 + CGFloat(sin(phase * 12.0) * 6.0))
             let ly = cy + 16.0
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.15, blue: 0.25, alpha: 0.45))
             ctx.fill(CGRect(x: lx - 4, y: ly - 4, width: 8, height: 8))
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.35, blue: 0.45, alpha: 1.0))
             ctx.fill(CGRect(x: lx - 2, y: ly - 2, width: 4, height: 4))
+            return true
 
         case .butterflyWatch:
-            // Orbiting synth butterfly above
             let bx = cx + CGFloat(sin(phase * 3.5) * 18.0)
             let by = spriteY - 8.0 + CGFloat(cos(phase * 7.0) * 5.0)
             let wingW: CGFloat = (Int(phase * 12.0) % 2 == 0) ? 4.0 : 2.0
@@ -617,9 +851,155 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: bx + 1, y: by, width: wingW, height: 4))
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
             ctx.fill(CGRect(x: bx - 1, y: by, width: 2, height: 5))
+            return true
 
+        case .readingManual:
+            let rx = cx + dir * 15.0
+            let ry = cy + 7.0
+            ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.93, blue: 0.86, alpha: 1.0))
+            ctx.fill(CGRect(x: rx - 9, y: ry, width: 18, height: 11))
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.85, blue: 0.95, alpha: 1.0))
+            ctx.fill(CGRect(x: rx - 1, y: ry, width: 2, height: 11))
+            ctx.fill(CGRect(x: rx - 7, y: ry + 3, width: 5, height: 2))
+            ctx.fill(CGRect(x: rx + 2, y: ry + 5, width: 5, height: 2))
+            return true
+
+        case .bonsaiTrim:
+            let tx = cx + dir * 20.0
+            let ty = cy + 6.0
+            ctx.setFillColor(CGColor(srgbRed: 0.55, green: 0.35, blue: 0.24, alpha: 1.0))
+            ctx.fill(CGRect(x: tx - 6, y: ty + 10, width: 12, height: 6))
+            ctx.fill(CGRect(x: tx - 2, y: ty + 3, width: 4, height: 7))
+            ctx.setFillColor(CGColor(srgbRed: 0.20, green: 0.92, blue: 0.55, alpha: 1.0))
+            ctx.fill(CGRect(x: tx - 9, y: ty - 4, width: 18, height: 8))
+            let dropY = CGFloat((phase * 12.0).truncatingRemainder(dividingBy: 14.0))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.45, blue: 0.72, alpha: 0.95))
+            ctx.fill(CGRect(x: tx + 3, y: ty + dropY, width: 3, height: 3))
+            return true
+
+        case .campfireWarm:
+            let fx = cx + dir * 21.0
+            let fy = cy + 14.0
+            ctx.setFillColor(CGColor(srgbRed: 0.45, green: 0.26, blue: 0.16, alpha: 1.0))
+            ctx.fill(CGRect(x: fx - 7, y: fy + 5, width: 14, height: 4))
+            let flick = CGFloat(abs(sin(phase * 12.0)) * 5.0)
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.42, blue: 0.05, alpha: 0.95))
+            ctx.fill(CGRect(x: fx - 5, y: fy - 4 - flick, width: 10, height: 9 + flick))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.88, blue: 0.30, alpha: 1.0))
+            ctx.fill(CGRect(x: fx - 2, y: fy - 1 - flick * 0.5, width: 4, height: 6))
+            return true
+
+        case .rainUmbrella:
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 18, y: spriteY - 9, width: 36, height: 6))
+            ctx.fill(CGRect(x: cx - 12, y: spriteY - 13, width: 24, height: 4))
+            ctx.setFillColor(CGColor(srgbRed: 0.90, green: 0.94, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 1, y: spriteY - 3, width: 2, height: 12))
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.92, blue: 1.0, alpha: 0.80))
+            for d in 0..<4 {
+                let ry = CGFloat((phase * 34.0 + Double(d * 7)).truncatingRemainder(dividingBy: 28.0))
+                ctx.fill(CGRect(x: cx - 16 + CGFloat(d * 10), y: spriteY - 4 + ry, width: 2, height: 5))
+            }
+            return true
+
+        case .stargazeBlanket:
+            ctx.setFillColor(CGColor(srgbRed: 0.36, green: 0.24, blue: 0.85, alpha: 0.92))
+            ctx.fill(CGRect(x: cx - 22, y: cy + 8, width: 44, height: 12))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.25, alpha: 0.95))
+            ctx.fill(CGRect(x: cx - 14, y: cy + 12, width: 4, height: 4))
+            ctx.fill(CGRect(x: cx + 10, y: cy + 11, width: 4, height: 4))
+            return true
+
+        case .fireflyJar:
+            let jx = cx + dir * 20.0
+            let jy = cy + 6.0
+            ctx.setFillColor(CGColor(srgbRed: 0.65, green: 0.92, blue: 1.0, alpha: 0.35))
+            ctx.fill(CGRect(x: jx - 6, y: jy, width: 12, height: 14))
+            ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.95, blue: 1.0, alpha: 0.90))
+            ctx.fill(CGRect(x: jx - 5, y: jy - 2, width: 10, height: 3))
+            for f in 0..<3 {
+                let fx = jx + CGFloat(sin(phase * 4.0 + Double(f) * 2.1) * 4.0)
+                let fy = jy + 6.0 + CGFloat(cos(phase * 5.0 + Double(f) * 1.7) * 4.0)
+                ctx.setFillColor(CGColor(srgbRed: 0.82, green: 1.0, blue: 0.30, alpha: 1.0))
+                ctx.fill(CGRect(x: fx - 1.5, y: fy - 1.5, width: 3, height: 3))
+            }
+            return true
+
+        case .telescopeSky:
+            let tx = cx + dir * 16.0
+            let ty = spriteY + 10.0
+            ctx.setFillColor(CGColor(srgbRed: 0.82, green: 0.86, blue: 0.96, alpha: 1.0))
+            ctx.fill(CGRect(x: tx - 6, y: ty, width: 16, height: 5))
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: tx + 10, y: ty - 2, width: 4, height: 7))
+            ctx.setFillColor(CGColor(srgbRed: 0.45, green: 0.48, blue: 0.60, alpha: 1.0))
+            ctx.fill(CGRect(x: tx, y: ty + 5, width: 3, height: 14))
+            return true
+
+        case .vinylSpin:
+            let vx = cx + dir * 20.0
+            let vy = cy + 6.0
+            ctx.setFillColor(CGColor(srgbRed: 0.09, green: 0.09, blue: 0.14, alpha: 1.0))
+            ctx.fill(CGRect(x: vx - 9, y: vy, width: 18, height: 14))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0))
+            ctx.fill(CGRect(x: vx - 3, y: vy + 4, width: 6, height: 6))
+            let glint = Int(phase * 8.0) % 2 == 0
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.9))
+            ctx.fill(CGRect(x: vx + (glint ? -6 : 4), y: vy + 2, width: 3, height: 2))
+            return true
+
+        case .cassetteTape:
+            let tx = cx + dir * 20.0
+            let ty = cy + 7.0
+            ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.45, blue: 0.15, alpha: 1.0))
+            ctx.fill(CGRect(x: tx - 10, y: ty, width: 20, height: 12))
+            ctx.setFillColor(CGColor(srgbRed: 0.10, green: 0.10, blue: 0.18, alpha: 1.0))
+            ctx.fill(CGRect(x: tx - 7, y: ty + 3, width: 14, height: 5))
+            let s = (Int(phase * 10.0) % 2 == 0) ? CGFloat(0.0) : CGFloat(1.0)
+            ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.95, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: tx - 5 + s, y: ty + 4, width: 3, height: 3))
+            ctx.fill(CGRect(x: tx + 2 - s, y: ty + 4, width: 3, height: 3))
+            return true
+
+        case .paperPlane:
+            let pxPos = cx + CGFloat(sin(phase * 2.8) * 20.0)
+            let pyPos = spriteY - 8.0 + CGFloat(cos(phase * 4.2) * 5.0)
+            ctx.setFillColor(CGColor(srgbRed: 0.96, green: 0.98, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: pxPos - 6, y: pyPos, width: 12, height: 3))
+            ctx.fill(CGRect(x: pxPos - 2, y: pyPos - 3, width: 6, height: 3))
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.7))
+            ctx.fill(CGRect(x: pxPos - 10, y: pyPos + 1, width: 3, height: 2))
+            return true
+
+        case .origamiCrane:
+            let ox = cx + dir * 18.0
+            let oy = cy + 9.0
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: ox - 5, y: oy + 2, width: 10, height: 5))
+            ctx.fill(CGRect(x: ox + 3, y: oy - 3, width: 3, height: 6))
+            let wingUp = Int(phase * 3.0) % 2 == 0
+            ctx.fill(CGRect(x: ox - 8, y: wingUp ? oy - 2 : oy + 1, width: 6, height: 3))
+            return true
+
+        case .fishingBobber:
+            let fx = cx + dir * 20.0
+            ctx.setFillColor(CGColor(srgbRed: 0.75, green: 0.55, blue: 0.35, alpha: 1.0))
+            ctx.fill(CGRect(x: fx - 6, y: cy - 6, width: 14, height: 2))
+            let bob = CGFloat(sin(phase * 4.0) * 3.0)
+            ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.92, blue: 1.0, alpha: 0.85))
+            ctx.fill(CGRect(x: fx + 7, y: cy - 4, width: 1.5, height: 18 + bob))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.35, alpha: 1.0))
+            ctx.fill(CGRect(x: fx + 5, y: cy + 14 + bob, width: 5, height: 5))
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    private func drawWorkProps(ctx: CGContext, cx: CGFloat, cy: CGFloat, spriteX: CGFloat, spriteY: CGFloat, dir: CGFloat) -> Bool {
+        switch currentAnim {
         case .laptopHack:
-            // Tiny glowing cyber-laptop + flying green/cyan code pixels
             let kx = cx + dir * 16.0
             let ky = cy + 8.0
             ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.16, blue: 0.28, alpha: 1.0))
@@ -631,9 +1011,9 @@ final class PetCanvasView: NSView {
             ctx.setFillColor(CGColor(srgbRed: 0.20, green: 1.0, blue: 0.55, alpha: max(0.2, 1.0 - bOff / 15.0)))
             ctx.fill(CGRect(x: kx - 3, y: ky - 6 - bOff, width: 3, height: 3))
             ctx.fill(CGRect(x: kx + 2, y: ky - 9 - bOff, width: 3, height: 3))
+            return true
 
         case .keytarShred:
-            // Slung Synthworld pixel keytar across body
             let gx = cx - 14.0
             let gy = cy + 6.0
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0))
@@ -642,9 +1022,9 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: gx + 3, y: gy + 2, width: 12, height: 3))
             ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0))
             ctx.fill(CGRect(x: gx + 20, y: gy + 1, width: 9, height: 3))
+            return true
 
         case .djTurntable:
-            // Mini turntable deck + dancing neon VU meters
             let dx = cx - 18.0
             let dy = cy + 11.0
             ctx.setFillColor(CGColor(srgbRed: 0.14, green: 0.12, blue: 0.24, alpha: 1.0))
@@ -657,9 +1037,9 @@ final class PetCanvasView: NSView {
                 ctx.setFillColor(b == 1 ? CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0) : CGColor(srgbRed: 1.0, green: 0.85, blue: 0.0, alpha: 1.0))
                 ctx.fill(CGRect(x: dx + 14 + CGFloat(b) * 3, y: dy - bh, width: 2, height: bh))
             }
+            return true
 
         case .wizardCast:
-            // Pixel wizard hat + glowing floating spell orb
             ctx.setFillColor(CGColor(srgbRed: 0.48, green: 0.30, blue: 1.0, alpha: 1.0))
             ctx.fill(CGRect(x: cx - 14, y: spriteY - 2, width: 28, height: 4))
             ctx.fill(CGRect(x: cx - 9, y: spriteY - 9, width: 18, height: 7))
@@ -670,9 +1050,9 @@ final class PetCanvasView: NSView {
             let oy = cy + CGFloat(sin(phase * 6.0) * 5.0)
             ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.95))
             ctx.fill(CGRect(x: ox - 3, y: oy - 3, width: 6, height: 6))
+            return true
 
         case .skateboardOllie:
-            // Neon skateboard under paws
             let sx = cx - 16.0
             let sy = spriteY + 46.0
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0))
@@ -680,9 +1060,9 @@ final class PetCanvasView: NSView {
             ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0))
             ctx.fill(CGRect(x: sx + 4, y: sy + 4, width: 5, height: 4))
             ctx.fill(CGRect(x: sx + 23, y: sy + 4, width: 5, height: 4))
+            return true
 
         case .juggleTokens:
-            // Three orbiting RGB token spheres overhead
             let cols: [CGColor] = [
                 CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0),
                 CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0),
@@ -695,9 +1075,135 @@ final class PetCanvasView: NSView {
                 ctx.setFillColor(c)
                 ctx.fill(CGRect(x: tx - 3, y: ty - 3, width: 6, height: 6))
             }
+            return true
 
+        case .solderPcb:
+            let px = cx + dir * 18.0
+            let py = cy + 10.0
+            ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.68, blue: 0.36, alpha: 1.0))
+            ctx.fill(CGRect(x: px - 9, y: py + 4, width: 18, height: 7))
+            ctx.setFillColor(CGColor(srgbRed: 0.80, green: 0.85, blue: 0.95, alpha: 1.0))
+            ctx.fill(CGRect(x: px - 2, y: py - 5, width: 4, height: 8))
+            if Int(phase * 12.0) % 3 == 0 {
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.90, blue: 0.25, alpha: 1.0))
+                ctx.fill(CGRect(x: px - 4, y: py + 1, width: 4, height: 4))
+                ctx.fill(CGRect(x: px + 2, y: py - 1, width: 3, height: 3))
+            }
+            return true
+
+        case .oscilloscopeTune:
+            let ox = cx + dir * 20.0
+            let oy = cy + 4.0
+            ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.18, blue: 0.28, alpha: 1.0))
+            ctx.fill(CGRect(x: ox - 11, y: oy, width: 22, height: 15))
+            ctx.setFillColor(CGColor(srgbRed: 0.04, green: 0.14, blue: 0.10, alpha: 1.0))
+            ctx.fill(CGRect(x: ox - 9, y: oy + 2, width: 18, height: 11))
+            ctx.setFillColor(CGColor(srgbRed: 0.20, green: 1.0, blue: 0.55, alpha: 1.0))
+            for k in 0..<8 {
+                let wy = CGFloat(sin(phase * 9.0 + Double(k) * 0.9) * 3.5)
+                ctx.fill(CGRect(x: ox - 8 + CGFloat(k * 2), y: oy + 6.5 + wy, width: 2, height: 2))
+            }
+            return true
+
+        case .rubberDuck:
+            let dx = cx + dir * 20.0
+            let dy = cy + 10.0
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.84, blue: 0.10, alpha: 1.0))
+            ctx.fill(CGRect(x: dx - 6, y: dy + 4, width: 12, height: 7))
+            ctx.fill(CGRect(x: dx - 3, y: dy - 2, width: 7, height: 7))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.48, blue: 0.05, alpha: 1.0))
+            ctx.fill(CGRect(x: dx + 4, y: dy + 1, width: 4, height: 3))
+            ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.05, blue: 0.10, alpha: 1.0))
+            ctx.fill(CGRect(x: dx + 1, y: dy, width: 2, height: 2))
+            return true
+
+        case .synthPatchbay:
+            let sx = cx - 15.0
+            let sy = cy + 7.0
+            ctx.setFillColor(CGColor(srgbRed: 0.18, green: 0.16, blue: 0.30, alpha: 1.0))
+            ctx.fill(CGRect(x: sx, y: sy, width: 30, height: 13))
+            let b0 = Int(phase * 10.0) % 4
+            for col in 0..<4 {
+                ctx.setFillColor(col == b0 ? CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0) : CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.85))
+                ctx.fill(CGRect(x: sx + 3 + CGFloat(col * 7), y: sy + 3, width: 4, height: 4))
+                ctx.fill(CGRect(x: sx + 4 + CGFloat(col * 7), y: sy + 9, width: 2, height: 3))
+            }
+            return true
+
+        case .serverRackBlink:
+            let rx = cx + dir * 21.0
+            let ry = cy - 4.0
+            ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.14, blue: 0.22, alpha: 1.0))
+            ctx.fill(CGRect(x: rx - 7, y: ry, width: 14, height: 24))
+            for r in 0..<4 {
+                let on = (Int(phase * 9.0) + r) % 2 == 0
+                ctx.setFillColor(on ? CGColor(srgbRed: 0.20, green: 1.0, blue: 0.55, alpha: 1.0) : CGColor(srgbRed: 0.0, green: 0.85, blue: 0.95, alpha: 0.45))
+                ctx.fill(CGRect(x: rx - 4, y: ry + 3 + CGFloat(r * 5), width: 8, height: 2))
+            }
+            return true
+
+        case .whiteboardMath:
+            let wx = cx + dir * 20.0
+            let wy = cy - 2.0
+            ctx.setFillColor(CGColor(srgbRed: 0.94, green: 0.96, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: wx - 11, y: wy, width: 22, height: 16))
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.65, blue: 0.95, alpha: 1.0))
+            ctx.fill(CGRect(x: wx - 8, y: wy + 3, width: 9, height: 2))
+            ctx.fill(CGRect(x: wx - 8, y: wy + 7, width: 14, height: 2))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0))
+            ctx.fill(CGRect(x: wx - 8, y: wy + 11, width: 11, height: 2))
+            return true
+
+        case .espressoDouble:
+            let ex = cx + dir * 18.0
+            let ey = cy + 9.0
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.72, blue: 0.10, alpha: 1.0))
+            ctx.fill(CGRect(x: ex - 4, y: ey, width: 8, height: 9))
+            ctx.fill(CGRect(x: ex + 6, y: ey, width: 8, height: 9))
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.95))
+            let zap = CGFloat((phase * 14.0).truncatingRemainder(dividingBy: 6.0))
+            ctx.fill(CGRect(x: ex - 1, y: ey - 5 - zap, width: 2, height: 4))
+            ctx.fill(CGRect(x: ex + 9, y: ey - 7 - zap, width: 2, height: 4))
+            return true
+
+        case .floppySave:
+            let fx = cx + dir * 18.0
+            let fy = cy + 5.0 + CGFloat(sin(phase * 4.0) * 3.0)
+            ctx.setFillColor(CGColor(srgbRed: 0.30, green: 0.45, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: fx - 7, y: fy, width: 14, height: 14))
+            ctx.setFillColor(CGColor(srgbRed: 0.88, green: 0.92, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: fx - 4, y: fy + 1, width: 8, height: 5))
+            ctx.fill(CGRect(x: fx - 5, y: fy + 8, width: 10, height: 5))
+            return true
+
+        case .radarSweep:
+            let rx = cx + dir * 20.0
+            let ry = cy + 5.0
+            ctx.setFillColor(CGColor(srgbRed: 0.04, green: 0.22, blue: 0.16, alpha: 0.95))
+            ctx.fill(CGRect(x: rx - 9, y: ry, width: 18, height: 18))
+            ctx.setFillColor(CGColor(srgbRed: 0.20, green: 1.0, blue: 0.55, alpha: 1.0))
+            let a = phase * 5.0
+            ctx.fill(CGRect(x: rx - 1, y: ry + 8, width: 3, height: 3))
+            ctx.fill(CGRect(x: rx + CGFloat(cos(a) * 6.0), y: ry + 8 + CGFloat(sin(a) * 6.0), width: 3, height: 3))
+            return true
+
+        case .terminalMatrix:
+            ctx.setFillColor(CGColor(srgbRed: 0.20, green: 1.0, blue: 0.55, alpha: 0.92))
+            for col in 0..<4 {
+                let x = cx - 22.0 + CGFloat(col * 14)
+                let yOff = CGFloat((phase * 24.0 + Double(col * 6)).truncatingRemainder(dividingBy: 26.0))
+                ctx.fill(CGRect(x: x, y: spriteY - 8 + yOff, width: 2, height: 6))
+            }
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    private func drawAlertCelebrateProps(ctx: CGContext, cx: CGFloat, cy: CGFloat, spriteX: CGFloat, spriteY: CGFloat, px: CGFloat, dir: CGFloat) {
+        switch currentAnim {
         case .flagWave:
-            // Waving alert semaphore pennant
             let fx = cx + dir * 20.0
             let fy = spriteY + 4.0
             ctx.setFillColor(CGColor(srgbRed: 0.92, green: 0.94, blue: 1.0, alpha: 1.0))
@@ -707,7 +1213,6 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: fx + 2, y: fy - 10 + wave, width: 12, height: 8))
 
         case .megaphoneShout:
-            // Pixel megaphone + expanding cyan shockwaves
             let mx = cx + dir * 18.0
             let my = cy - 4.0
             ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.30, blue: 0.45, alpha: 1.0))
@@ -717,7 +1222,6 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: mx + dir * (10.0 + ringShift), y: my - 4, width: 3, height: 14))
 
         case .sirenHat:
-            // Flashing red/blue synth beacon on head
             let redActive = Int(phase * 10.0) % 2 == 0
             ctx.setFillColor(CGColor(srgbRed: 0.25, green: 0.28, blue: 0.38, alpha: 1.0))
             ctx.fill(CGRect(x: cx - 7, y: spriteY - 2, width: 14, height: 3))
@@ -725,7 +1229,6 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: cx - 5, y: spriteY - 8, width: 10, height: 6))
 
         case .laserEyes:
-            // Twin neon laser beams firing forward from eye rows!
             let eyeY = spriteY + 6.0 * px
             let beamLen: CGFloat = 40.0
             let bx = flipSprite ? (cx - beamLen - 6.0) : (cx + 6.0)
@@ -735,7 +1238,6 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: bx, y: eyeY + 1.0, width: beamLen, height: 1.5))
 
         case .drumRoll:
-            // Arcade snare drum in front + animated drumsticks
             let dy = cy + 12.0
             ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.25, blue: 0.55, alpha: 1.0))
             ctx.fill(CGRect(x: cx - 10, y: dy, width: 20, height: 9))
@@ -746,8 +1248,40 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: cx - 6, y: dy - 4 + hitL, width: 3, height: 5))
             ctx.fill(CGRect(x: cx + 3, y: dy - 4 - hitL, width: 3, height: 5))
 
-        case .fireworksCheer:
-            // Bursting pixel firework sparks around head
+        case .knockGlass:
+            let kx = cx + dir * 20.0
+            let ky = cy - 4.0
+            let pulse = CGFloat((phase * 16.0).truncatingRemainder(dividingBy: 10.0))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.15, alpha: max(0.2, 1.0 - pulse / 11.0)))
+            ctx.fill(CGRect(x: kx - pulse, y: ky - pulse, width: 4 + pulse * 2, height: 2))
+            ctx.fill(CGRect(x: kx - pulse, y: ky + 4 + pulse, width: 4 + pulse * 2, height: 2))
+
+        case .hourglassFlip:
+            let hx = cx + dir * 19.0
+            let hy = cy + 2.0
+            ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.85, blue: 0.25, alpha: 1.0))
+            ctx.fill(CGRect(x: hx - 6, y: hy - 2, width: 12, height: 2))
+            ctx.fill(CGRect(x: hx - 6, y: hy + 14, width: 12, height: 2))
+            ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.85))
+            ctx.fill(CGRect(x: hx - 4, y: hy, width: 8, height: 6))
+            ctx.fill(CGRect(x: hx - 4, y: hy + 8, width: 8, height: 6))
+
+        case .spotlightBeam:
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.95, blue: 0.45, alpha: 0.22))
+            ctx.fill(CGRect(x: cx - 22, y: spriteY - 12, width: 44, height: 64))
+
+        case .pagerBuzz:
+            let pxPos = cx + dir * 18.0
+            let pyPos = cy + 6.0
+            ctx.setFillColor(CGColor(srgbRed: 0.20, green: 1.0, blue: 0.55, alpha: 1.0))
+            ctx.fill(CGRect(x: pxPos - 6, y: pyPos, width: 12, height: 8))
+            if Int(phase * 10.0) % 2 == 0 {
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.0, alpha: 1.0))
+                ctx.fill(CGRect(x: pxPos - 8, y: pyPos - 3, width: 3, height: 3))
+                ctx.fill(CGRect(x: pxPos + 5, y: pyPos - 3, width: 3, height: 3))
+            }
+
+        case .fireworksCheer, .confettiPop:
             let fColors: [CGColor] = [
                 CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0),
                 CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0),
@@ -765,8 +1299,15 @@ final class PetCanvasView: NSView {
                 ctx.fill(CGRect(x: cx + 16.0 - CGFloat(cos(a)) * rad, y: by + CGFloat(sin(a)) * rad, width: 3, height: 3))
             }
 
+        case .trophyLift:
+            let tx = cx + dir * 18.0
+            let ty = spriteY + 4.0
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.82, blue: 0.10, alpha: 1.0))
+            ctx.fill(CGRect(x: tx - 6, y: ty, width: 12, height: 8))
+            ctx.fill(CGRect(x: tx - 2, y: ty + 8, width: 4, height: 5))
+            ctx.fill(CGRect(x: tx - 5, y: ty + 13, width: 10, height: 3))
+
         case .matrixShades:
-            // Dropping "deal with it" pixel sunglasses with crisp white glint
             let drop = CGFloat(min(1.0, animElapsed * 1.8))
             let targetY = spriteY + 5.5 * px
             let gy = spriteY - 12.0 + (targetY - (spriteY - 12.0)) * drop
@@ -943,6 +1484,9 @@ final class PetOverlayController {
     private var animSwitchAt: Double = 0.0
     private var animStartedAt: Double = 0.0
     private var forcedTrickUntil: Double = 0.0
+    private var hasDaemonAnim: Bool = false
+    private var nextBlinkAt: Double = 2.8
+    private var blinkUntil: Double = 0.0
     private var cycleCounter: Int = 0
     private var timer: Timer?
 
@@ -1020,19 +1564,39 @@ final class PetOverlayController {
             explicitFlip = nil
         }
 
+        if let ch = cmd.chapter {
+            canvas.chapter = ch
+        }
+        if let en = cmd.energy, en.isFinite {
+            canvas.energy = max(0.25, min(1.0, en))
+        }
+        if let t = cmd.tier {
+            canvas.tier = max(0, min(5, t))
+        }
+        if let acc = cmd.accent {
+            canvas.accent = acc
+        }
+
         if let rawTrick = cmd.trick, let parsedTrick = PetAnimation(rawValue: rawTrick) {
             canvas.currentAnim = parsedTrick
             animStartedAt = canvas.phase
             canvas.animElapsed = 0.0
             forcedTrickUntil = canvas.phase + 6.0
             animSwitchAt = forcedTrickUntil
+        } else if let rawAnim = cmd.anim, let parsedAnim = PetAnimation(rawValue: rawAnim), canvas.phase >= forcedTrickUntil {
+            hasDaemonAnim = true
+            if parsedAnim != canvas.currentAnim {
+                canvas.currentAnim = parsedAnim
+                animStartedAt = canvas.phase
+                canvas.animElapsed = 0.0
+            }
         } else if moodChanged && canvas.phase >= forcedTrickUntil {
             pickNextAnimation(for: canvas.mood)
         }
 
         if isHidden && hasPosition {
             isHidden = false
-            if canvas.phase >= forcedTrickUntil {
+            if !hasDaemonAnim && canvas.phase >= forcedTrickUntil {
                 pickNextAnimation(for: canvas.mood)
             }
             updateWindowBounds()
@@ -1090,8 +1654,16 @@ final class PetOverlayController {
         canvas.animElapsed = max(0.0, nowPhase - animStartedAt)
         trail.removeAll { (nowPhase - $0.bornAt) >= trailTTL }
 
-        if nowPhase >= animSwitchAt && nowPhase >= forcedTrickUntil {
-            pickNextAnimation(for: canvas.mood)
+        if nowPhase >= nextBlinkAt {
+            blinkUntil = nowPhase + 0.16
+            nextBlinkAt = nowPhase + Double.random(in: 2.6...6.4)
+        }
+        canvas.isBlinking = nowPhase < blinkUntil
+
+        if (!hasDaemonAnim || nowPhase >= animSwitchAt) && nowPhase >= forcedTrickUntil {
+            if !hasDaemonAnim && nowPhase >= animSwitchAt {
+                pickNextAnimation(for: canvas.mood)
+            }
         }
 
         let dx = targetX - currentX
@@ -1099,7 +1671,8 @@ final class PetOverlayController {
         let dist = hypot(dx, dy)
 
         if dist > 1.0 {
-            let speed = max(dist * 0.22, 4.5)
+            let energyBoost = (canvas.mood == .alert || canvas.mood == .celebrate) ? 1.0 : canvas.energy
+            let speed = max(dist * (0.14 + 0.12 * energyBoost), 2.8 + 2.2 * energyBoost)
             let move = min(dist, speed)
             let prevX = currentX
             let prevY = currentY

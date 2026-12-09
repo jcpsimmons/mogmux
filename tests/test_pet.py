@@ -620,10 +620,11 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 with redirect_stderr(io.StringIO()):
                     self.assertEqual(cmd_pet(bad_ns), 2)
 
-    def test_32_animations_registry_and_trick_trigger(self) -> None:
-        from mogmux.pet import PET_ANIMATIONS, PET_SOURCE_PATH, _consume_pet_trick
+    def test_64_animations_registry_and_trick_trigger(self) -> None:
+        from mogmux.pet import PET_ANIMATION_GROUPS, PET_ANIMATIONS, PET_SOURCE_PATH, _consume_pet_trick
 
-        self.assertEqual(len(PET_ANIMATIONS), 32)
+        self.assertEqual(len(PET_ANIMATIONS), 64)
+        self.assertEqual(sum(len(v) for v in PET_ANIMATION_GROUPS.values()), 64)
         swift_src = PET_SOURCE_PATH.read_text(encoding="utf-8")
         for anim in PET_ANIMATIONS:
             self.assertIn(f'"{anim}"', swift_src)
@@ -635,7 +636,8 @@ class PetDaemonAndCliTests(unittest.TestCase):
                     rc = main(["tricks", "-s", "demo", "--json"])
                 self.assertEqual(rc, 0)
                 t_data = json.loads(out_tricks.getvalue())
-                self.assertEqual(t_data["count"], 32)
+                self.assertEqual(t_data["count"], 64)
+                self.assertEqual(set(t_data["groups"].keys()), {"idle", "working", "alert", "celebrate"})
 
                 out_pick = io.StringIO()
                 with redirect_stdout(out_pick):
