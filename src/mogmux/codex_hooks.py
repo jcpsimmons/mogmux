@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from mogmux.history import record_state_event
 from mogmux.hooks import (
     _begin_flash,
     _clear_flash,
@@ -368,7 +369,9 @@ def handle_codex_hook(
         if prompt.lower() in CLEAR_COMMANDS:
             apply_fresh_state(cfg, session, pane_id, _AGENT, session_id="", cwd=cwd)
             return
-        was_alert = state.get("status") == "waiting" or bool(state.get("flash_token"))
+        was_waiting = state.get("status") == "waiting"
+        wait_since = state.get("status_since")
+        was_alert = was_waiting or bool(state.get("flash_token"))
         _clear_flash(state)
         now = time.time()
         transition_status(state, "working", now=now)
@@ -409,6 +412,10 @@ def handle_codex_hook(
             reset_if_untinted=was_alert,
             cwd=str(state.get("cwd") or cwd),
         )
+        if was_waiting:
+            record_state_event(
+                session, pane_id, _AGENT, "waiting_resolved", state, since=wait_since, now=now, cwd=cwd
+            )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         return
@@ -420,7 +427,9 @@ def handle_codex_hook(
             and not state.get("flash_token")
         ):
             return
-        was_alert = state.get("status") == "waiting" or bool(state.get("flash_token"))
+        was_waiting = state.get("status") == "waiting"
+        wait_since = state.get("status_since")
+        was_alert = was_waiting or bool(state.get("flash_token"))
         _clear_flash(state)
         now = time.time()
         transition_status(state, "working", now=now)
@@ -438,6 +447,10 @@ def handle_codex_hook(
             reset_if_untinted=was_alert,
             cwd=str(state.get("cwd") or cwd),
         )
+        if was_waiting:
+            record_state_event(
+                session, pane_id, _AGENT, "waiting_resolved", state, since=wait_since, now=now, cwd=cwd
+            )
         return
 
     if event == "PermissionRequest":
@@ -459,6 +472,7 @@ def handle_codex_hook(
 
     if event == "Stop":
         was_active = state.get("status") in ("working", "waiting")
+        prev_since = state.get("status_since")
         was_alert = state.get("status") == "waiting" or bool(state.get("flash_token"))
         now = time.time()
         transition_status(state, "idle", now=now)
@@ -485,6 +499,10 @@ def handle_codex_hook(
             reset_if_untinted=was_alert and not flash_token,
             cwd=str(state.get("cwd") or cwd),
         )
+        if was_active:
+            record_state_event(
+                session, pane_id, _AGENT, "turn_done", state, since=prev_since, now=now, cwd=cwd
+            )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
