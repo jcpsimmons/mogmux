@@ -28,6 +28,7 @@ from mogmux.config import (
 from mogmux.dashboard import cmd_top, default_actions, run_dashboard
 from mogmux.doctor import cmd_doctor
 from mogmux.flasher import run_flasher
+from mogmux.focus import cmd_focus, cmd_zoom
 from mogmux.hooks import (
     handle_hook,
     install_agy_hooks,
@@ -857,6 +858,56 @@ def _build_parser() -> argparse.ArgumentParser:
     p_next.add_argument("--json", action="store_true", help="Output JSON")
     p_next.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_focus = sub.add_parser(
+        "focus",
+        help="Fuzzy-jump to any pane (interactive popup when no query given)",
+    )
+    p_focus.add_argument(
+        "query",
+        nargs="*",
+        help="Optional fuzzy query (pane ID, title, agent, or folder)",
+    )
+    p_focus.add_argument(
+        "-z",
+        "--zoom",
+        action="store_true",
+        help="Toggle fullscreen zoom on the focused pane",
+    )
+    p_focus.add_argument(
+        "--list",
+        action="store_true",
+        help="Print ranked matching panes without focusing",
+    )
+    p_focus.add_argument("--json", action="store_true", help="Output JSON")
+    p_focus.add_argument(
+        "-s", "--session", default=argparse.SUPPRESS, help="Zellij session name"
+    )
+    p_focus.add_argument(
+        "--config", default=argparse.SUPPRESS, help="Path to config.toml"
+    )
+
+    p_zoom = sub.add_parser(
+        "zoom",
+        help="Fuzzy-jump to any pane and toggle fullscreen zoom",
+    )
+    p_zoom.add_argument(
+        "query",
+        nargs="*",
+        help="Optional fuzzy query (pane ID, title, agent, or folder)",
+    )
+    p_zoom.add_argument(
+        "--list",
+        action="store_true",
+        help="Print ranked matching panes without focusing",
+    )
+    p_zoom.add_argument("--json", action="store_true", help="Output JSON")
+    p_zoom.add_argument(
+        "-s", "--session", default=argparse.SUPPRESS, help="Zellij session name"
+    )
+    p_zoom.add_argument(
+        "--config", default=argparse.SUPPRESS, help="Path to config.toml"
+    )
+
     p_rename = sub.add_parser(
         "rename",
         aliases=["pin"],
@@ -1127,6 +1178,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_refresh(args)
     if cmd == "next":
         return cmd_next(args)
+    if cmd == "focus":
+        return cmd_focus(args)
+    if cmd == "zoom":
+        return cmd_zoom(args)
     if cmd in ("rename", "pin", "unpin"):
         return cmd_rename(args)
     if cmd == "doctor":
