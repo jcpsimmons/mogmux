@@ -289,4 +289,8 @@ def apply_pane_appearance(
     else:
         bg = agent_cfg.get("idle_bg", "")
         fg = agent_cfg.get("fg", "")
+    if reset_if_untinted and not fg:
+        set_pane_color(session, pane_id, reset=True)
+        if not bg:
+            return
     set_pane_color(session, pane_id, bg=bg, fg=fg)

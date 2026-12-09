@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from mogmux.attention import should_highlight_pane
 from mogmux.config import get_agent_config, load_config
 from mogmux.state import delete_pane_state, load_pane_state, log, save_pane_state
 from mogmux.summarizer import clean_words
@@ -307,7 +308,15 @@ def handle_agy_hook(
             state["title"] = _default_title(cfg, "agy", cwd)
         state["updated"] = time.time()
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "agy", "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "working",
+            state["title"],
+            reset_if_untinted=True,
+        )
         return
 
     if event == "PreInvocation":
@@ -355,7 +364,15 @@ def handle_agy_hook(
 
         state["updated"] = time.time()
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "agy", "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "working",
+            state["title"],
+            reset_if_untinted=True,
+        )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         return
@@ -383,7 +400,18 @@ def handle_agy_hook(
 
         state["updated"] = time.time()
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "agy", "idle", state["title"])
+        reset_visual = (flash_token is None) or (
+            not should_highlight_pane(cfg, "done", "unfocused")
+        )
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "idle",
+            state["title"],
+            reset_if_untinted=reset_visual,
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
@@ -507,7 +535,15 @@ def handle_claude_hook(
 
         state["updated"] = time.time()
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "working",
+            state["title"],
+            reset_if_untinted=True,
+        )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         return
@@ -521,7 +557,15 @@ def handle_claude_hook(
             state["title"] = session_title or _default_title(cfg, "claude", cwd)
         state["updated"] = time.time()
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "working",
+            state["title"],
+            reset_if_untinted=True,
+        )
         return
 
     if event == "PermissionRequest":
@@ -583,7 +627,18 @@ def handle_claude_hook(
             _clear_flash(state)
         state["updated"] = time.time()
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "idle", state["title"])
+        reset_visual = (flash_token is None) or (
+            not should_highlight_pane(cfg, "done", "unfocused")
+        )
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "idle",
+            state["title"],
+            reset_if_untinted=reset_visual,
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override

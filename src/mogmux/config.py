@@ -47,6 +47,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "flash_on_done": True,
         "flash_interval": 0.7,
         "flash_max_seconds": 300,
+        "attention_style": "light",
+        "attention_bg": "#F5F1E6",
+        "attention_fg": "#16181D",
+        "ready_bg": "#EBF2F7",
+        "ready_fg": "#16181D",
+        "attention_on_done": True,
+        "attention_on_focused": False,
+        "attention_clear_on_focus": True,
         "waiting_bg": "#241C08",
         "waiting_fg": "",
     },
@@ -125,6 +133,14 @@ flash_on_waiting = true       # flash pane title on permission or question promp
 flash_on_done = true          # flash unfocused pane title when a turn finishes
 flash_interval = 0.7          # seconds between flash frames
 flash_max_seconds = 300       # stop flashing automatically after N seconds
+attention_style = "light"     # "light", "pulse", "amber", or "none"
+attention_bg = "#F5F1E6"      # warm paper light mode for waiting panes
+attention_fg = "#16181D"      # dark ink text for waiting panes
+ready_bg = "#EBF2F7"          # soft cool paper light mode for unfocused done panes
+ready_fg = "#16181D"          # dark ink text for unfocused done panes
+attention_on_done = true      # highlight unfocused panes when a turn finishes
+attention_on_focused = false  # keep focused pane native unless explicitly enabled
+attention_clear_on_focus = true  # snap back to dark/native on focus
 waiting_bg = "#241C08"
 waiting_fg = ""
 
