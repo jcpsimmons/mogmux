@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from mogmux.config import format_pane_title, get_agent_config, load_config
+from mogmux.worktrees import spawn_worktree_pane
 from mogmux.zellij import (
     build_new_pane_cmd,
     current_tab_info,
@@ -93,6 +94,28 @@ def cmd_add(
     floating = bool(getattr(args, "floating", False))
     no_balance = bool(getattr(args, "no_balance", False))
     dry_run = bool(getattr(args, "dry_run", False))
+
+    worktree_branch = getattr(args, "worktree", None)
+    if worktree_branch is not None:
+        clean_branch = str(worktree_branch).strip()
+        if not clean_branch:
+            print("Error: --worktree branch name cannot be empty.", file=sys.stderr)
+            return 2
+        return spawn_worktree_pane(
+            cfg,
+            session,
+            clean_branch,
+            agent,
+            cwd=cwd,
+            base_ref=getattr(args, "base_ref", None),
+            direction=direction,
+            floating=floating,
+            no_balance=no_balance,
+            dry_run=dry_run,
+            mogmux_bin=mogmux_bin,
+            balance_fn=balance_fn,
+            config_override=config_arg,
+        )
 
     slot = _count_active_tiled_panes(session) + 1
     cmd = [
