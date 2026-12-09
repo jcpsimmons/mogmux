@@ -406,6 +406,12 @@ def spawn_worktree_pane(
         f"Added {agent_name} pane {pane_desc} ({kind}) in {wt_status} worktree "
         f"{wt_path} [{clean_branch}]"
     )
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("pane_add", cfg)
+    except Exception:
+        pass
 
     if not floating and not no_balance and balance_fn is not None:
         balance_args = argparse.Namespace(

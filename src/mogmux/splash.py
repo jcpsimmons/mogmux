@@ -739,6 +739,12 @@ def play_splash(
 
     try:
         out.write("\x1b[?1049h\x1b[?25l\x1b[2J")
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("boot", cfg)
+        except Exception:
+            pass
         if png_bytes is not None and img_layout is not None:
             _mode, img_left, img_top, img_cols, img_rows, logo_left, logo_top, _total_h = img_layout
             # Emit Retina image once so the animated wordmark never causes image flicker.

@@ -211,6 +211,24 @@ def _clear_flash(state: dict[str, Any]) -> None:
     state.pop("focus_source", None)
 
 
+def _hook_play_cue(cue: str, cfg: dict[str, Any], **kwargs: Any) -> None:
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue(cue, cfg, **kwargs)
+    except Exception:
+        pass
+
+
+def _hook_play_working(session: str, cfg: dict[str, Any]) -> None:
+    try:
+        from mogmux.atari_sfx import play_working_or_overdrive
+
+        play_working_or_overdrive(session, cfg)
+    except Exception:
+        pass
+
+
 def _begin_flash(state: dict[str, Any], mode: str) -> str:
     token = f"{time.time_ns()}-{os.getpid()}"
     state["flash_token"] = token
@@ -330,6 +348,7 @@ def handle_agy_hook(
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
             )
+        _hook_play_cue("waiting", cfg)
         return
 
     if event == "PostToolUse":
@@ -366,6 +385,7 @@ def handle_agy_hook(
             raw_prompt = str(payload.get("lastUserInput") or "").strip()
             if raw_prompt.lower() in CLEAR_COMMANDS:
                 apply_fresh_state(cfg, session, pane_id, "agy", session_id="", cwd=cwd)
+                _hook_play_cue("clear", cfg)
                 return
         if (
             inv_num > 0
@@ -426,6 +446,8 @@ def handle_agy_hook(
             )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
+        if inv_num == 0:
+            _hook_play_working(session, cfg)
         return
 
     if event == "Stop":
@@ -476,6 +498,7 @@ def handle_agy_hook(
             record_state_event(
                 session, pane_id, "agy", "turn_done", state, since=prev_since, now=now, cwd=cwd
             )
+            _hook_play_cue("done", cfg, agent="agy")
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
@@ -504,6 +527,7 @@ def handle_claude_hook(
         reason = str(payload.get("reason") or "").strip().lower()
         if reason == "clear":
             apply_fresh_state(cfg, session, pane_id, "claude", session_id="", cwd=cwd)
+            _hook_play_cue("clear", cfg)
             return
         set_pane_color(session, pane_id, reset=True)
         delete_pane_state(session, pane_id)
@@ -539,6 +563,7 @@ def handle_claude_hook(
         source = str(payload.get("source") or "").strip().lower()
         if source == "clear":
             apply_fresh_state(cfg, session, pane_id, "claude", session_id=sid, cwd=cwd)
+            _hook_play_cue("clear", cfg)
             return
         if source == "startup" and not session_title and not _is_title_locked(state):
             if state.get("status") == "fresh" and state.get("title"):
@@ -588,6 +613,7 @@ def handle_claude_hook(
         prompt = str(payload.get("prompt") or "").strip()
         if prompt.lower() == "/clear":
             apply_fresh_state(cfg, session, pane_id, "claude", session_id="", cwd=cwd)
+            _hook_play_cue("clear", cfg)
             return
         was_waiting = state.get("status") == "waiting"
         wait_since = state.get("status_since")
@@ -637,6 +663,7 @@ def handle_claude_hook(
             )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
+        _hook_play_working(session, cfg)
         return
 
     if event in ("PreToolUse", "PostToolUse"):
@@ -694,6 +721,7 @@ def handle_claude_hook(
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
             )
+        _hook_play_cue("waiting", cfg)
         return
 
     if event == "Notification":
@@ -726,6 +754,7 @@ def handle_claude_hook(
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
             )
+        _hook_play_cue("waiting", cfg)
         return
 
     if event == "Stop":
@@ -769,6 +798,7 @@ def handle_claude_hook(
             record_state_event(
                 session, pane_id, "claude", "turn_done", state, since=prev_since, now=now, cwd=cwd
             )
+            _hook_play_cue("done", cfg, agent="claude")
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override

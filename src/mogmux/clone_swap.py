@@ -375,6 +375,12 @@ def cmd_clone(
     kind = "floating" if floating else f"slot {slot}"
     pane_desc = pane_id_or_err or kind
     print(f"Cloned pane {source['pane_id']} -> {agent} pane {pane_desc} ({kind}) in {cwd}")
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("pane_add", cfg)
+    except Exception:
+        pass
 
     if not floating and not no_balance and balance_fn is not None:
         balance_args = argparse.Namespace(
@@ -486,4 +492,10 @@ def cmd_swap(
 
     new_desc = pane_id_or_err or term_id
     print(f"Swapped pane {pane_id} ({source['agent']} -> {new_agent}) -> {new_desc}")
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("pane_add", cfg)
+    except Exception:
+        pass
     return 0

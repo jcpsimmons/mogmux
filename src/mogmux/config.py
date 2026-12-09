@@ -75,6 +75,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "only_when_unfocused": True,
         "respect_dnd": True,
     },
+    "sound": {
+        "enabled": False,
+        "volume": 0.65,
+        "respect_dnd": True,
+    },
+    "queue": {
+        "settle_seconds": 2.5,
+    },
+    "snapshots": {
+        "auto_interval_seconds": 60,
+    },
     "mouse": {
         "hover_focus": True,
         "hover_dwell_ms": 120,
@@ -82,6 +93,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "wispr_enter_delay_ms": 200,
         "wispr_app_bundle": "com.github.wez.wezterm",
         "wispr_db_path": "~/Library/Application Support/Wispr Flow/flow.sqlite",
+        "middle_click_zoom": True,
+        "shift_right_click_clone": True,
     },
     "agents": {
         "agy": {
@@ -187,6 +200,17 @@ cooldown_seconds = 15         # minimum seconds between alerts per session+mode
 only_when_unfocused = true    # suppress alerts when the pane is already focused
 respect_dnd = true            # suppress alerts while macOS Focus / Do Not Disturb is active
 
+[sound]
+enabled = false               # maximalist Atari 2600 SFX mode (toggle via `mog sound on|off`)
+volume = 0.65                 # SFX volume multiplier (0.0 - 2.0)
+respect_dnd = true            # suppress Atari SFX while macOS Focus / DND is active
+
+[queue]
+settle_seconds = 2.5          # wait N seconds after done/idle before dispatching next queued prompt
+
+[snapshots]
+auto_interval_seconds = 60    # watcher auto-checkpoint interval in seconds (0 disables)
+
 [mouse]
 hover_focus = true            # focus hovered agent pane after dwell on macOS WezTerm
 hover_dwell_ms = 120          # milliseconds cursor must rest on a pane before focusing
@@ -194,6 +218,8 @@ wispr_auto_enter = true       # press Enter automatically after Wispr Flow paste
 wispr_enter_delay_ms = 200    # settle delay in ms before confirming pasted text and sending Enter
 wispr_app_bundle = "com.github.wez.wezterm"
 wispr_db_path = "~/Library/Application Support/Wispr Flow/flow.sqlite"
+middle_click_zoom = true      # middle-click pane toggles fullscreen zoom
+shift_right_click_clone = true  # Shift+right-click pane clones it side-by-side
 
 [agents.agy]
 command = ["agy"]
@@ -322,11 +348,20 @@ def format_pane_title(
     task_title: str,
     *,
     stalled: bool = False,
+    redacted: bool = False,
+    slot: int | str | None = None,
+    heat: str = "normal",
 ) -> str:
     """Build the formatted Zellij pane title for an agent slot."""
     agent_cfg = get_agent_config(cfg, agent_name)
     badge_style = cfg.get("grid", {}).get("badge_style", "emoji")
     status_cfg = cfg.get("status", {})
+
+    effective_task = task_title
+    if redacted:
+        from mogmux.redact import redact_title
+
+        effective_task = redact_title(task_title, slot=slot, agent=agent_name)
 
     if status == "fresh":
         glyph = status_cfg.get("fresh_glyph", "○")
@@ -335,8 +370,8 @@ def format_pane_title(
             parts.append(f"[{agent_cfg['ascii_badge']}]")
         if glyph:
             parts.append(glyph)
-        if task_title:
-            parts.append(task_title)
+        if effective_task:
+            parts.append(effective_task)
         return " ".join(parts)
 
     glyph = ""
@@ -344,6 +379,10 @@ def format_pane_title(
         glyph = status_cfg.get("working_glyph", "●")
     elif status == "idle":
         glyph = status_cfg.get("idle_glyph", "✓")
+        if heat == "cold":
+            glyph = f"{glyph} ❄"
+        elif heat == "stale":
+            glyph = f"{glyph} ·"
     elif status == "waiting":
         glyph = status_cfg.get("waiting_glyph", "!")
 
@@ -360,8 +399,8 @@ def format_pane_title(
 
     if glyph:
         parts.append(glyph)
-    if task_title:
-        parts.append(task_title)
+    if effective_task:
+        parts.append(effective_task)
     return " ".join(parts)
 
 

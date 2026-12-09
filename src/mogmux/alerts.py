@@ -320,6 +320,14 @@ def trigger_alert(
 
     sound_enabled = bool(alerts_cfg.get("sound_enabled", False))
     speak_enabled = bool(alerts_cfg.get("speak_enabled", False))
+    if speak_enabled:
+        try:
+            from mogmux.redact import is_redacted
+
+            if is_redacted(session):
+                speak_enabled = False
+        except Exception:
+            pass
     if not sound_enabled and not speak_enabled:
         return result
 

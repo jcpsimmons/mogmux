@@ -96,11 +96,26 @@ mog close --fresh        # close all fresh (○ new session) panes and rebalance
 mog rename "auth refactor"
 mog unpin
 
-# Batch-send commands & inspect sprint history / alerts
+# Batch-send commands, fan-out prompts, relay context, queue follow-ups, & sprint history
+mog blast -p "/compact" --idle        # broadcast to all idle panes with 100ms stagger
+mog relay 1 4 --diff                  # send pane 1 scrollback + git diff to pane 4 for review
+mog queue add 2 "run pytest and push" # auto-dispatch next prompt once pane 2 finishes
 mog send --idle "/clear"
-mog send --all "/compact" --yes
-mog history --today      # timestamped agent activity log & sprint replay
-mog alert status         # check sound/TTS alert settings, DND state, and cooldown
+mog diff                              # floating worktree diff & ship overlay ([d] diff [c] commit)
+mog context                           # per-pane context-window fill % + idle heat aging
+mog history --today                   # timestamped agent activity log & sprint replay
+mog alert status                      # check sound/TTS alert settings, DND state, and cooldown
+
+# Maximalist Atari 2600 Sound-On mode (24 synthesized TIA cues from real Atari SF2 samples)
+mog sound on                          # flip on all Atari cues (hover pentatonic, combos, boot, 6-up overdrive)
+mog sound off                         # mute all Atari cues
+mog sound test overdrive_6up          # preview any cue
+
+# Livestream privacy mode, templates, & crash recovery checkpoints
+mog redact on                         # mask sensitive repo/branch/secrets across headers, peek, & TTS
+mog template save dev                 # snapshot multi-repo grid blueprint (launch via `mog --template dev`)
+mog save                              # save rolling session checkpoint
+mog restore                           # rebuild grid & resume Claude/Codex sessions
 
 # Save and launch named multi-repo workspace presets
 mog preset save work
@@ -116,8 +131,8 @@ mog refresh
 
 # Diagnostics, automatic stale-pane GC, Zellij Alt+Shift shortcuts, & mouse automation
 mog doctor --fix
-mog setup-zellij       # sets mouse_hover_effects false + Alt+Shift (n/f/i/t/b/a/x) floating shortcuts
-mog setup-wezterm      # right-clicking any agent pane in WezTerm sends /clear + Enter (Shift+Right keeps normal click)
+mog setup-zellij       # sets mouse_hover_effects false + Alt+Shift (n/f/i/t/b/a/x/m/d/r/s) shortcuts
+mog setup-wezterm      # right-click /clear, middle-click zoom, Shift+right-click clone inside Zellij panes
 mog mouse status       # inspect/toggle hover-to-focus and Wispr Flow dictation auto-Enter (hover-on/off, wispr-on/off, on/off)
 
 # Preview the fullscreen animated MOGMUX intro splash (plays on new sessions by default)
@@ -140,7 +155,10 @@ Run `mog init` to generate `~/.config/mogmux/config.toml`. Highlights:
 - **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `show_git_branch` (`"worktree"`, `"always"`, `"off"`), `pane_tint` (`false` by default to preserve your terminal theme), `splash` (`"new_session"`, `"first_run"`, `"always"`, or `"off"`), `splash_duration`, and `shell_on_exit`.
 - **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `fresh_glyph` (`○`), `fresh_title` (`new session`), `stall_seconds` (`300`), `stall_glyph` (`⏳`), `notify_on_waiting_seconds`, `attention_style` (`"light"`, `"pulse"`, `"amber"`, or `"none"`), `attention_bg` / `attention_fg`, `ready_bg` / `ready_fg`, `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
 - **`[alerts]`**: configure `sound_enabled`, `waiting_sound` (`"Glass"`), `done_sound` (`"Pop"`), `speak_enabled`, `speak_voice`, `speak_rate`, `cooldown_seconds` (`15`), `only_when_unfocused`, and `respect_dnd`.
-- **`[mouse]`**: configure `hover_focus` (`true`), `hover_dwell_ms` (`60`), `wispr_auto_enter` (`true`), `wispr_enter_delay_ms` (`200`), `wispr_app_bundle`, and `wispr_db_path`.
+- **`[sound]`**: maximalist Atari 2600 SFX bank (`enabled = false`, `volume = 0.65`, `respect_dnd = true`; toggle cleanly with `mog sound on|off` or `Alt+Shift+s`).
+- **`[queue]`**: `settle_seconds` (`2.5`) settle wait before auto-dispatching queued prompts.
+- **`[snapshots]`**: `auto_interval_seconds` (`60`) periodic checkpoint interval for `mog restore`.
+- **`[mouse]`**: configure `hover_focus` (`true`), `hover_dwell_ms` (`120`), `wispr_auto_enter` (`true`), `wispr_enter_delay_ms` (`200`), `middle_click_zoom` (`true`), `shift_right_click_clone` (`true`), `wispr_app_bundle`, and `wispr_db_path`.
 - **`[presets.<name>]`**: saved via `mog preset save <name>` (`session`, `rows`, `slot_cwds`) and launched via `mog --preset <name>`.
 - **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM / Ollama / LM Studio server.
 - **`[agents.<name>]`**: override `command`, `args` (for example `args = ["--dangerously-skip-permissions"]`), `emoji`, `ascii_badge`, `idle_bg`, `working_bg`, and `fg`, or add your own custom agent sections.

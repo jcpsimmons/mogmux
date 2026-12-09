@@ -177,6 +177,12 @@ def cmd_add(
     kind = "floating" if floating else f"slot {slot}"
     pane_desc = pane_id_or_err or kind
     print(f"Added {agent} pane {pane_desc} ({kind})")
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("pane_add", cfg)
+    except Exception:
+        pass
 
     if not floating and not no_balance:
         balance_args = argparse.Namespace(

@@ -57,7 +57,19 @@ _mog() {
     'history:Show timestamped session activity log and sprint replay'
     'preset:Save, inspect, delete, or run workspace presets'
     'alert:Inspect or test focus-aware sound and spoken alerts'
+    'sound:Toggle or test maximalist Atari 2600 SFX mode (on/off)'
+    'blast:Broadcast one prompt to multiple panes simultaneously'
+    'diff:Floating worktree diff and ship overlay'
+    'relay:Pipe output and git diff from one pane into another'
+    'context:Show per-pane context-window usage and idle heat aging'
+    'template:Save, load, or manage multi-repo workspace blueprints'
+    'queue:Auto-pilot follow-up prompt queue per pane'
+    'redact:Toggle livestream privacy mode'
+    'save:Capture a grid checkpoint snapshot'
+    'restore:Rehydrate grid from a saved checkpoint snapshot'
     'clear-at:Send /clear + Enter to the Zellij pane at a cell or cursor'
+    'zoom-at:Toggle fullscreen zoom on the Zellij pane at a cell or cursor'
+    'clone-at:Clone the Zellij pane at a cell or cursor into a new pane'
     'mouse:Control hover-to-focus and Wispr Flow auto-Enter daemon'
     'setup-zellij:Configure ~/.config/zellij/config.kdl with mogmux UX defaults and keybinds'
     'setup-wezterm:Configure ~/.wezterm.lua for right-click /clear inside Zellij panes'
@@ -79,6 +91,7 @@ _mog() {
     '(-C --cwd)'{-C,--cwd}'[Working directory for all panes]:directory:_files -/' \
     '*--slot-cwd[Per-slot working directory]:directory:_files -/' \
     '--preset[Launch a saved workspace preset]:preset:_mog_presets' \
+    '--template[Launch a saved multi-repo template blueprint]:template:' \
     '(-N --new)'{-N,--new}'[Launch a new independent session (e.g. mogmux-2) instead of attaching]' \
     '--fresh[Replace any existing session]' \
     '--dry-run[Print generated KDL layout and exit]' \
@@ -104,6 +117,7 @@ _mog() {
             '(-C --cwd)'{-C,--cwd}'[Working directory for all panes]:directory:_files -/' \
             '*--slot-cwd[Per-slot working directory]:directory:_files -/' \
             '--preset[Launch a saved workspace preset]:preset:_mog_presets' \
+            '--template[Launch a saved multi-repo template blueprint]:template:' \
             '(-N --new)'{-N,--new}'[Launch a new independent session (e.g. mogmux-2) instead of attaching]' \
             '--fresh[Replace any existing session]' \
             '--dry-run[Print generated KDL layout and exit]' \

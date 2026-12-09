@@ -656,6 +656,13 @@ def deliver_wispr_enter(
         time.sleep(min(step_sec, remaining))
 
     ok = bool(write_bytes(session, term_id, 13))
+    if ok:
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("wispr")
+        except Exception:
+            pass
     return ok, term_id
 
 
@@ -984,6 +991,13 @@ def _acknowledge_pane_click(session: str, pane_id: str, cfg: dict[str, Any]) -> 
         cfg, agent, status, display_title, stalled=is_stalled(cfg, st)
     )
     rename_pane(session, pane_id, resting)
+    try:
+        from mogmux.atari_sfx import play_cue, record_ack_combo
+
+        combo = record_ack_combo(session)
+        play_cue("ack_combo", cfg, combo=combo)
+    except Exception:
+        pass
     return True
 
 
@@ -1163,6 +1177,24 @@ def run_mouse_daemon(
                                 _mark_hover_focus(session, next_id)
                                 if term_id and focus_pane_id(session, term_id):
                                     _mark_local_focus(cached_panes, next_id)
+                                    try:
+                                        from mogmux.atari_sfx import play_cue
+
+                                        tiled = sorted(
+                                            (
+                                                normalize_pane_id(p.get("id"))
+                                                for p in tab_panes
+                                                if not p.get("is_plugin")
+                                                and not p.get("is_floating")
+                                                and not p.get("is_suppressed")
+                                                and p.get("id") is not None
+                                            ),
+                                            key=lambda pid_s: (0, int(pid_s)) if pid_s.isdigit() else (1, pid_s),
+                                        )
+                                        slot = (tiled.index(next_id) + 1) if next_id in tiled else 1
+                                        play_cue("hover", cfg, slot=slot)
+                                    except Exception:
+                                        pass
                 except Exception as exc:
                     log(f"[{session}] hover focus tick error: {exc!r}")
             elif hover_focus and front_rect is None:

@@ -685,6 +685,13 @@ def cmd_clear_at(args: argparse.Namespace) -> int:
             is_agent=agent_ok,
         )
 
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("clear", cfg)
+    except Exception:
+        pass
+
     _emit_clear_result(
         {
             "ok": True,
@@ -719,56 +726,77 @@ def _lua_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
+_WEZTERM_MOUSE_BINDINGS: tuple[tuple[str, str, str], ...] = (
+    ("Right", "NONE", "clear-at"),
+    ("Middle", "NONE", "zoom-at"),
+    ("Right", "SHIFT", "clone-at"),
+)
+
+
 def render_wezterm_block(varname: str = "config", mog_bin: str | None = None) -> str:
-    """Render the managed WezTerm Lua right-click `/clear` block."""
+    """Render the managed WezTerm Lua mouse-shortcuts block."""
     var = varname.strip() or "config"
     resolved_bin = _lua_escape(_resolve_default_mog_bin(mog_bin))
-    return (
-        f"{WEZTERM_BLOCK_START}\n"
-        '-- Intercepts unmodified Right-Click when mouse_reporting=true (e.g. Zellij).\n'
-        '-- Hold Shift+Right-Click to bypass (mods="NONE").\n'
-        f"{var}.mouse_bindings = {var}.mouse_bindings or {{}}\n"
-        f"table.insert({var}.mouse_bindings, {{\n"
-        '  event = { Down = { streak = 1, button = "Right" } },\n'
-        '  mods = "NONE",\n'
-        "  mouse_reporting = true,\n"
-        "  action = wezterm.action_callback(function(window, pane)\n"
-        '    if not ((pane:get_foreground_process_name() or ""):match("zellij$")) then\n'
-        "      return\n"
-        "    end\n"
-        "    local pdims = pane:get_dimensions()\n"
-        "    local wdims = window:get_dimensions()\n"
-        "    local eff = window:effective_config()\n"
-        '    local tab_bar = (eff.enable_tab_bar ~= false) and "1" or "0"\n'
-        '    local tab_bottom = eff.tab_bar_at_bottom and "1" or "0"\n'
-        '    local title = pane:get_title() or ""\n'
-        "    wezterm.background_child_process({\n"
-        f'      "{resolved_bin}",\n'
-        '      "clear-at",\n'
-        '      "--from-cursor",\n'
-        '      "--title", title,\n'
-        '      "--cols", tostring(pdims.cols),\n'
-        '      "--rows", tostring(pdims.viewport_rows),\n'
-        '      "--pane-px", string.format("%dx%d", pdims.pixel_width, pdims.pixel_height),\n'
-        '      "--win-px", string.format("%dx%d", wdims.pixel_width, wdims.pixel_height),\n'
-        '      "--dpi", tostring(wdims.dpi),\n'
-        '      "--tab-bar", tab_bar,\n'
-        '      "--tab-bar-bottom", tab_bottom,\n'
-        "    })\n"
-        "  end),\n"
-        "})\n"
-        f"table.insert({var}.mouse_bindings, {{\n"
-        '  event = { Up = { streak = 1, button = "Right" } },\n'
-        '  mods = "NONE",\n'
-        "  mouse_reporting = true,\n"
-        "  action = wezterm.action_callback(function(window, pane)\n"
-        '    if (pane:get_foreground_process_name() or ""):match("zellij$") then\n'
-        "      window:perform_action(wezterm.action.Nop, pane)\n"
-        "    end\n"
-        "  end),\n"
-        "})\n"
-        f"{WEZTERM_BLOCK_END}\n"
-    )
+    lines = [
+        f"{WEZTERM_BLOCK_START}",
+        "-- Mouse-first shortcuts inside Zellij (mouse_reporting=true):",
+        "--   Right-Click       -> mog clear-at",
+        "--   Middle-Click      -> mog zoom-at",
+        "--   Shift+Right-Click -> mog clone-at",
+        f"{var}.mouse_bindings = {var}.mouse_bindings or {{}}",
+        "local function _mogmux_mouse_action(subcmd)",
+        "  return wezterm.action_callback(function(window, pane)",
+        '    if not ((pane:get_foreground_process_name() or ""):match("zellij$")) then',
+        "      return",
+        "    end",
+        "    local pdims = pane:get_dimensions()",
+        "    local wdims = window:get_dimensions()",
+        "    local eff = window:effective_config()",
+        '    local tab_bar = (eff.enable_tab_bar ~= false) and "1" or "0"',
+        '    local tab_bottom = eff.tab_bar_at_bottom and "1" or "0"',
+        '    local title = pane:get_title() or ""',
+        "    wezterm.background_child_process({",
+        f'      "{resolved_bin}",',
+        "      subcmd,",
+        '      "--from-cursor",',
+        '      "--title", title,',
+        '      "--cols", tostring(pdims.cols),',
+        '      "--rows", tostring(pdims.viewport_rows),',
+        '      "--pane-px", string.format("%dx%d", pdims.pixel_width, pdims.pixel_height),',
+        '      "--win-px", string.format("%dx%d", wdims.pixel_width, wdims.pixel_height),',
+        '      "--dpi", tostring(wdims.dpi),',
+        '      "--tab-bar", tab_bar,',
+        '      "--tab-bar-bottom", tab_bottom,',
+        "    })",
+        "  end)",
+        "end",
+        "local function _mogmux_mouse_nop()",
+        "  return wezterm.action_callback(function(window, pane)",
+        '    if (pane:get_foreground_process_name() or ""):match("zellij$") then',
+        "      window:perform_action(wezterm.action.Nop, pane)",
+        "    end",
+        "  end)",
+        "end",
+    ]
+    for button, mods, subcmd in _WEZTERM_MOUSE_BINDINGS:
+        lines.extend(
+            [
+                f"table.insert({var}.mouse_bindings, {{",
+                f'  event = {{ Down = {{ streak = 1, button = "{button}" }} }},',
+                f'  mods = "{mods}",',
+                "  mouse_reporting = true,",
+                f'  action = _mogmux_mouse_action("{subcmd}"),',
+                "})",
+                f"table.insert({var}.mouse_bindings, {{",
+                f'  event = {{ Up = {{ streak = 1, button = "{button}" }} }},',
+                f'  mods = "{mods}",',
+                "  mouse_reporting = true,",
+                "  action = _mogmux_mouse_nop(),",
+                "})",
+            ]
+        )
+    lines.append(f"{WEZTERM_BLOCK_END}")
+    return "\n".join(lines) + "\n"
 
 
 def _strip_wezterm_block(content: str) -> tuple[str, bool]:
@@ -900,7 +928,7 @@ def setup_wezterm_config(
         if not backup.exists():
             shutil.copy2(target, backup)
     _atomic_write_text(target, updated, mode=existing_mode)
-    return True, f"Configured WezTerm right-click /clear -> {target}"
+    return True, f"Configured WezTerm mouse shortcuts (clear-at, zoom-at, clone-at) -> {target}"
 
 
 def cmd_setup_wezterm(args: argparse.Namespace) -> int:

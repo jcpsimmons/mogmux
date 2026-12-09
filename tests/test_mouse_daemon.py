@@ -77,6 +77,8 @@ class MouseConfigTests(unittest.TestCase):
             "wispr_enter_delay_ms": 200,
             "wispr_app_bundle": DEFAULT_WISPR_APP_BUNDLE,
             "wispr_db_path": DEFAULT_WISPR_DB_PATH,
+            "middle_click_zoom": True,
+            "shift_right_click_clone": True,
         }
         self.assertEqual(DEFAULT_CONFIG["mouse"], expected)
         parsed = tomllib.loads(DEFAULT_CONFIG_TOML)

@@ -160,6 +160,12 @@ def apply_agy_clear_entry(
             session_id="",
             cwd=str(st.get("cwd") or ""),
         )
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("clear", cfg)
+        except Exception:
+            pass
         log(f"[{session}:{pane_id}] agy /clear -> {fresh_pane_title(cfg)!r}")
         cleared.append(pane_id)
 
@@ -393,6 +399,22 @@ def run_agy_watcher(
                                     )
 
             ticks += 1
+            if ticks % 4 == 0:
+                try:
+                    from mogmux.queue import process_queues_once
+
+                    process_queues_once(session, cfg)
+                except Exception as exc:
+                    log(f"[{session}] queue tick error: {exc!r}")
+            if ticks % 20 == 0:
+                try:
+                    from mogmux.snapshots import checkpoint_session
+
+                    min_iv = float(cfg.get("snapshots", {}).get("auto_interval_seconds", 60) or 0)
+                    if min_iv > 0:
+                        checkpoint_session(session, cfg, min_interval=min_iv)
+                except Exception as exc:
+                    log(f"[{session}] snapshot tick error: {exc!r}")
             if max_ticks is not None and ticks >= max_ticks:
                 return
             sleep_fn(interval)
