@@ -234,6 +234,14 @@ def focus_pane_id(session: str | None, pane_id: str) -> bool:
     return _run_quiet(cmd)
 
 
+def toggle_fullscreen(session: str | None, pane_id: str | None = None) -> bool:
+    """Toggle fullscreen on the focused pane or a specific Zellij pane."""
+    cmd = _base_cmd(session) + ["action", "toggle-fullscreen"]
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["-p", str(pane_id).strip()])
+    return _run_quiet(cmd)
+
+
 def build_new_pane_cmd(
     session: str | None,
     command: Sequence[str] | None = None,
