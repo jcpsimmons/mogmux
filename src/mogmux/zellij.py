@@ -349,6 +349,43 @@ def write_bytes(session: str | None, pane_id: str, *byte_vals: int) -> bool:
     return _run_quiet(cmd)
 
 
+def dump_screen(
+    session: str | None,
+    pane_id: str | None = None,
+    *,
+    full: bool = False,
+    ansi: bool = False,
+) -> str:
+    """Dump viewport or scrollback contents of a Zellij pane via `dump-screen`."""
+    try:
+        cmd = _base_cmd(session) + ["action", "dump-screen"]
+    except RuntimeError as exc:
+        log(f"zellij dump-screen error: {exc!r}")
+        return ""
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["-p", str(pane_id).strip()])
+    if full:
+        cmd.append("-f")
+    if ansi:
+        cmd.append("-a")
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            err = (res.stderr or "").strip()
+            log(f"zellij dump-screen failed rc={res.returncode}: {' '.join(cmd)} :: {err}")
+            return ""
+        return res.stdout or ""
+    except Exception as exc:
+        log(f"zellij dump-screen error: {exc!r}")
+        return ""
+
+
 def override_layout(
     session: str | None,
     layout_kdl: str,
