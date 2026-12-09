@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from collections.abc import Sequence
 from typing import Any
 
 from mogmux.config import format_pane_title, get_agent_config
@@ -216,6 +217,88 @@ def focus_pane_id(session: str | None, pane_id: str) -> bool:
     """Focus a specific Zellij pane by ID (e.g. ``terminal_0``)."""
     cmd = _base_cmd(session) + ["action", "focus-pane-id", str(pane_id)]
     return _run_quiet(cmd)
+
+
+def build_new_pane_cmd(
+    session: str | None,
+    command: Sequence[str] | None = None,
+    *,
+    cwd: str | None = None,
+    name: str | None = None,
+    direction: str | None = None,
+    floating: bool = False,
+    close_on_exit: bool = False,
+    binary: str | None = None,
+) -> list[str]:
+    """Build the ``zellij action new-pane`` command list."""
+    if binary is None:
+        cmd = _base_cmd(session)
+    else:
+        cmd = [binary]
+        if session:
+            cmd.extend(["--session", session])
+    cmd.extend(["action", "new-pane"])
+    if cwd:
+        cmd.extend(["--cwd", str(cwd)])
+    if name:
+        cmd.extend(["--name", name])
+    if direction:
+        cmd.extend(["--direction", direction])
+    if floating:
+        cmd.append("--floating")
+    if close_on_exit:
+        cmd.append("--close-on-exit")
+    if command:
+        cmd.append("--")
+        cmd.extend(str(c) for c in command)
+    return cmd
+
+
+def new_pane(
+    session: str | None,
+    command: Sequence[str] | None = None,
+    *,
+    cwd: str | None = None,
+    name: str | None = None,
+    direction: str | None = None,
+    floating: bool = False,
+    close_on_exit: bool = False,
+) -> tuple[bool, str]:
+    """Open a new Zellij pane via ``zellij action new-pane``.
+
+    Captures stdout (e.g. ``terminal_12``) and returns ``(ok, pane_id_or_err)``.
+    """
+    try:
+        cmd = build_new_pane_cmd(
+            session,
+            command,
+            cwd=cwd,
+            name=name,
+            direction=direction,
+            floating=floating,
+            close_on_exit=close_on_exit,
+        )
+    except RuntimeError as exc:
+        return False, str(exc)
+
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        out = (res.stdout or "").strip()
+        err = (res.stderr or "").strip()
+        if res.returncode != 0:
+            msg = err or out or f"exit code {res.returncode}"
+            log(f"zellij new-pane failed rc={res.returncode}: {msg}")
+            return False, msg
+        return True, out
+    except Exception as exc:
+        log(f"zellij new-pane error: {exc!r}")
+        return False, str(exc)
 
 
 def override_layout(
