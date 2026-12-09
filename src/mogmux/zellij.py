@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from mogmux.config import format_pane_title, get_agent_config
-from mogmux.state import log
+from mogmux.state import log, normalize_pane_id
 
 
 def find_zellij() -> str | None:
@@ -148,11 +148,22 @@ def list_panes(session: str | None) -> list[dict[str, Any]]:
         return []
 
 
-def _normalize_pane_id(pane_id: str | int) -> str:
-    raw = str(pane_id).strip()
-    if raw.startswith("terminal_"):
-        return raw[len("terminal_") :]
-    return raw
+_normalize_pane_id = normalize_pane_id
+
+
+def extract_live_pane_ids(panes: list[dict[str, Any]]) -> set[str]:
+    """Return normalized IDs of non-plugin panes from `list_panes` output."""
+    ids: set[str] = set()
+    for p in panes:
+        if p.get("is_plugin"):
+            continue
+        raw_id = p.get("id")
+        if raw_id is None:
+            continue
+        norm = normalize_pane_id(raw_id)
+        if norm:
+            ids.add(norm)
+    return ids
 
 
 def pane_focus_state(session: str | None, pane_id: str) -> str:

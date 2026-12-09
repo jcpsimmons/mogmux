@@ -68,6 +68,72 @@ def delete_pane_state(session: str, pane_id: str) -> None:
         pass
 
 
+def normalize_pane_id(pane_id: str | int) -> str:
+    """Normalize a Zellij pane ID by stripping an optional ``terminal_`` prefix."""
+    raw = str(pane_id).strip()
+    if raw.startswith("terminal_"):
+        return raw[len("terminal_") :]
+    return raw
+
+
+def _stale_pane_files(
+    session: str, live_pane_ids: set[str] | list[str]
+) -> list[tuple[str, Path]]:
+    """Return ``(pane_id, path)`` pairs for saved state files not in ``live_pane_ids``."""
+    normalized_live = {
+        norm
+        for pid in live_pane_ids
+        if (norm := normalize_pane_id(pid))
+    }
+    if not normalized_live:
+        return []
+
+    session_dir = state_dir() / "panes" / _safe_segment(session or "default")
+    if not session_dir.is_dir():
+        return []
+
+    stale: list[tuple[str, Path]] = []
+    for path in sorted(session_dir.glob("*.json")):
+        raw_id = ""
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                raw_id = str(data.get("pane_id") or "").strip()
+        except (OSError, ValueError):
+            raw_id = ""
+        pane_id = raw_id or path.stem
+        if normalize_pane_id(pane_id) not in normalized_live:
+            stale.append((pane_id, path))
+    return stale
+
+
+def list_stale_pane_states(
+    session: str, live_pane_ids: set[str] | list[str]
+) -> list[str]:
+    """Return pane IDs for orphaned state files not present in ``live_pane_ids``."""
+    return [pane_id for pane_id, _ in _stale_pane_files(session, live_pane_ids)]
+
+
+def prune_stale_pane_states(
+    session: str, live_pane_ids: set[str] | list[str]
+) -> list[str]:
+    """Remove orphaned pane state JSON files not in ``live_pane_ids``.
+
+    Normalizes ``terminal_`` prefixes on both sides and becomes a no-op when
+    ``live_pane_ids`` is empty so a transient empty ``list_panes()`` result
+    never wipes valid pane states.
+    """
+    pruned: list[str] = []
+    for pane_id, path in _stale_pane_files(session, live_pane_ids):
+        try:
+            path.unlink()
+            pruned.append(pane_id)
+            log(f"[{session or 'default'}] pruned stale pane state {pane_id!r}")
+        except OSError:
+            pass
+    return pruned
+
+
 def list_pane_states(session: str | None = None) -> list[dict[str, Any]]:
     """List saved pane state dicts, optionally filtered to one session."""
     root = state_dir() / "panes"
