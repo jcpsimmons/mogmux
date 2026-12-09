@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import tempfile
 import tomllib
 import unittest
@@ -15,10 +16,12 @@ from mogmux.splash import (
     GIGACHAD_PIXELS,
     TAGLINE,
     _PIXEL_ALPHABET,
+    _load_gigachad_png,
     play_splash,
     render_splash_frame,
     should_play_splash,
     splash_seen_path,
+    supports_inline_image,
 )
 
 
@@ -108,6 +111,64 @@ class SplashTests(unittest.TestCase):
         plain = render_splash_frame(23, 24, 120, 40, use_color=False)
         self.assertNotIn("\x1b[", plain)
         self.assertIn(GIGACHAD_ART[5].strip(), plain)
+
+        # Large colored fallback scales beyond 40 cols dynamically
+        hires = render_splash_frame(23, 24, 160, 44, use_color=True)
+        portrait_rows = [ln for ln in hires.splitlines() if "▀" in ln]
+        self.assertGreater(len(portrait_rows), 25)
+
+    def test_inline_image_detection_and_wezterm_osc1337_emission(self) -> None:
+        png = _load_gigachad_png()
+        self.assertIsNotNone(png)
+        assert png is not None
+        self.assertTrue(png.startswith(b"\x89PNG"))
+
+        self.assertTrue(supports_inline_image(use_color=True, env={"TERM_PROGRAM": "WezTerm"}))
+        self.assertFalse(
+            supports_inline_image(use_color=True, env={"TERM_PROGRAM": "WezTerm", "ZELLIJ": "0"})
+        )
+        self.assertFalse(
+            supports_inline_image(use_color=True, env={"TERM_PROGRAM": "WezTerm", "TMUX": "/tmp/tmux"})
+        )
+        self.assertFalse(
+            supports_inline_image(use_color=False, env={"TERM_PROGRAM": "WezTerm"})
+        )
+        self.assertFalse(
+            supports_inline_image(
+                use_color=True,
+                env={"TERM_PROGRAM": "WezTerm", "MOGMUX_SPLASH_IMAGE": "0"},
+            )
+        )
+
+        # Animated inline mode emits OSC 1337 image exactly once (zero flicker).
+        clean_env = {"TERM_PROGRAM": "WezTerm"}
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            out = io.StringIO()
+            ok = play_splash(
+                {"grid": {"splash": "always"}},
+                duration=0.3,
+                use_color=True,
+                sleep_fn=lambda _s: None,
+                stream=out,
+                size=(140, 36),
+            )
+            self.assertTrue(ok)
+            rendered = out.getvalue()
+            self.assertEqual(rendered.count("\x1b]1337;File="), 1)
+            plain_rendered = re.sub(r"\x1b\[[0-9;]*m", "", rendered)
+            self.assertIn(TAGLINE, plain_rendered)
+
+            out_static = io.StringIO()
+            play_splash(
+                {"grid": {"splash": "always"}},
+                static=True,
+                use_color=True,
+                stream=out_static,
+                size=(140, 36),
+            )
+            self.assertEqual(out_static.getvalue().count("\x1b]1337;File="), 1)
+            plain_static = re.sub(r"\x1b\[[0-9;]*m", "", out_static.getvalue())
+            self.assertIn(TAGLINE, plain_static)
 
     def test_play_splash_early_keypress_and_first_run_sentinel(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

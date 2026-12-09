@@ -526,20 +526,64 @@ figure.code .c { color: var(--comment); }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 0.6rem;
+  padding: 0.75rem 1rem;
   overflow: hidden;
   cursor: pointer;
 }
+.zsplash-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.zsplash-portrait {
+  position: relative;
+  width: clamp(9rem, 19vw, 13.5rem);
+  aspect-ratio: 260 / 270;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+.zsplash-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: contrast(1.06) drop-shadow(0 0 18px rgba(178, 206, 255, 0.14));
+  animation: zsplashScan 0.6s steps(14, end) forwards;
+}
+.zsplash-glint {
+  position: absolute;
+  left: 28%;
+  top: 41%;
+  color: #fff096;
+  font-size: 1.05rem;
+  line-height: 1;
+  text-shadow: 0 0 8px #ffde6a, 0 0 14px #fff;
+  opacity: 0;
+  pointer-events: none;
+  animation: zsplashGlint 1.2s ease-in-out 0.6s 1 forwards;
+}
+@keyframes zsplashScan {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes zsplashGlint {
+  0%, 100% { opacity: 0; transform: scale(0.5); }
+  45%, 60% { opacity: 1; transform: scale(1.25); }
+}
 .zsplash pre {
   margin: 0;
-  font-size: clamp(0.35rem, 0.9vw, 0.64rem);
-  line-height: 1.0;
+  font-size: clamp(0.4rem, 0.95vw, 0.68rem);
+  line-height: 1.1;
   color: var(--ident);
   white-space: pre;
   text-align: left;
 }
 .zsplash .glint { color: var(--statement); font-weight: 700; }
 .zsplash .word { color: var(--title); }
+.zsplash .hint { color: var(--type); opacity: 0.78; }
 
 .zgrid-compact {
   display: flex;

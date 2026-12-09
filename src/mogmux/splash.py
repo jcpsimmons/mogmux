@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import functools
+import importlib.resources
 import os
 import select
 import shutil
@@ -10,6 +13,8 @@ import sys
 import termios
 import time
 import tty
+import zlib
+from pathlib import Path
 from typing import Any, Callable, TextIO
 
 from mogmux.config import load_config
@@ -91,6 +96,12 @@ GIGACHAD_PIXELS: tuple[str, ...] = (
     "sqoomifcdhjhfegfc977gmfbaaceffdcaa9aaabc",
 )
 
+# High-res compressed 80x84 master pixel map for dynamic ANSI fallback in Zellij/SSH.
+_MASTER_PIXELS_ZLIB_B64 = (
+    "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"
+)
+_INLINE_IMAGE_TERMS = ("WezTerm", "iTerm.app", "Hyper", "mintty")
+
 # 6-line chiseled block-letter MOGMUX wordmark (48 cols x 6 rows).
 MOGMUX_LOGO: tuple[str, ...] = (
     "███╗   ███╗ ██████╗  ██████╗ ███╗   ███╗██╗   ██╗██╗  ██╗",
@@ -112,6 +123,27 @@ SKIP_HINT = "press any key"
 _DISSOLVE_CHARS = "░▒▓█"
 
 
+@functools.lru_cache(maxsize=1)
+def _master_pixels() -> tuple[str, ...]:
+    raw = zlib.decompress(base64.b64decode(_MASTER_PIXELS_ZLIB_B64)).decode("ascii")
+    return tuple(raw.splitlines())
+
+
+@functools.lru_cache(maxsize=16)
+def _sample_pixels(target_cols: int, target_px_rows: int) -> tuple[str, ...]:
+    """Sample high-res 80x84 master pixel map cleanly to any target resolution."""
+    src = _master_pixels()
+    sh = len(src)
+    sw = len(src[0])
+    out: list[str] = []
+    for r in range(target_px_rows):
+        sy = min(sh - 1, int((r + 0.5) * sh / target_px_rows))
+        srow = src[sy]
+        chars = [srow[min(sw - 1, int((c + 0.5) * sw / target_cols))] for c in range(target_cols)]
+        out.append("".join(chars))
+    return tuple(out)
+
+
 def _pad_center(text: str, width: int) -> str:
     if len(text) >= width:
         return text[:width]
@@ -121,9 +153,9 @@ def _pad_center(text: str, width: int) -> str:
 
 
 def _compose_scene(
-    cols: int, rows: int
-) -> tuple[list[str], str, tuple[int, int] | None, tuple[int, int] | None]:
-    """Compose centered canvas lines, layout mode, optional glint coord, and portrait origin `(row, col)`."""
+    cols: int, rows: int, *, use_color: bool = True
+) -> tuple[list[str], str, tuple[int, int] | None, tuple[int, int] | None, tuple[str, ...] | None]:
+    """Compose centered canvas lines, mode, glint coord, portrait origin, and pixel map."""
     wide_art_w = len(GIGACHAD_ART[0])
     wide_logo_w = len(MOGMUX_LOGO[0])
     gap = 4
@@ -132,16 +164,32 @@ def _compose_scene(
     content_lines: list[str] = []
     glint_local: tuple[int, int] | None = None
     art_origin: tuple[int, int] | None = None
+    art_pixels: tuple[str, ...] | None = None
 
     if cols >= total_wide_w + 4 and rows >= len(GIGACHAD_ART) + 4:
-        # Side-by-side: Gigachad portrait on left, MOGMUX wordmark + tagline on right.
+        # Side-by-side: scale up dynamically inside large color terminals.
+        if use_color and cols >= 120 and rows >= 30:
+            art_h = min(38, rows - 4)
+            art_w = min(76, cols - wide_logo_w - 8, int(round(art_h * 1.92)))
+            art_h = max(21, min(art_h, int(round(art_w / 1.92))))
+            art_pixels = _sample_pixels(art_w, art_h * 2)
+            art_rows: list[str] = []
+            for r in range(art_h):
+                top_s = art_pixels[2 * r]
+                bot_s = art_pixels[2 * r + 1]
+                art_rows.append("".join(" " if (top_s[c] == " " and bot_s[c] == " ") else "█" for c in range(art_w)))
+            glint_local = (int(round(art_h * _GLINT_PORTRAIT_POS[0] / 21)), int(round(art_w * _GLINT_PORTRAIT_POS[1] / 40)))
+        else:
+            art_rows = list(GIGACHAD_ART)
+            art_pixels = GIGACHAD_PIXELS
+            glint_local = _GLINT_PORTRAIT_POS
+
         logo_block = list(MOGMUX_LOGO) + ["", _pad_center(TAGLINE, wide_logo_w), _pad_center(SKIP_HINT, wide_logo_w)]
-        top_pad = max(0, (len(GIGACHAD_ART) - len(logo_block)) // 2)
-        for i, art_line in enumerate(GIGACHAD_ART):
+        top_pad = max(0, (len(art_rows) - len(logo_block)) // 2)
+        for i, art_line in enumerate(art_rows):
             logo_idx = i - top_pad
             right = logo_block[logo_idx] if 0 <= logo_idx < len(logo_block) else (" " * wide_logo_w)
             content_lines.append(f"{art_line}{' ' * gap}{right}")
-        glint_local = _GLINT_PORTRAIT_POS
         art_origin = (0, 0)
         mode = "wide"
     elif cols >= wide_logo_w + 4 and rows >= len(GIGACHAD_ART) + len(MOGMUX_LOGO) + 5:
@@ -158,6 +206,7 @@ def _compose_scene(
         content_lines.append(_pad_center(SKIP_HINT, block_w))
         glint_local = (_GLINT_PORTRAIT_POS[0], art_c0 + _GLINT_PORTRAIT_POS[1])
         art_origin = (0, art_c0)
+        art_pixels = GIGACHAD_PIXELS
         mode = "stacked"
     elif cols >= wide_logo_w + 2 and rows >= len(MOGMUX_LOGO) + 4:
         # Medium-short terminal: wordmark + tagline.
@@ -168,6 +217,7 @@ def _compose_scene(
         content_lines.append(_pad_center(SKIP_HINT, wide_logo_w))
         glint_local = (1, 12)
         art_origin = None
+        art_pixels = None
         mode = "logo"
     else:
         # Compact fallback for tiny panes.
@@ -178,11 +228,12 @@ def _compose_scene(
             content_lines.append(_pad_center(TAGLINE, min(compact_w, max(1, cols - 2))))
         glint_local = None
         art_origin = None
+        art_pixels = None
         mode = "compact"
 
     if len(content_lines) > rows:
         content_lines = content_lines[:rows]
-    return content_lines, mode, glint_local, art_origin
+    return content_lines, mode, glint_local, art_origin, art_pixels
 
 
 def _rgb(r: int, g: int, b: int) -> str:
@@ -249,7 +300,9 @@ def render_splash_frame(
     idx = max(0, min(total - 1, int(frame_idx)))
     progress = 1.0 if total == 1 else idx / (total - 1)
 
-    content, _mode, glint_local, art_origin = _compose_scene(cols, rows)
+    content, _mode, glint_local, art_origin, art_pixels = _compose_scene(
+        cols, rows, use_color=use_color
+    )
     scene_h = len(content)
     scene_w = max((len(line) for line in content), default=0)
     top_margin = max(0, (rows - scene_h) // 2)
@@ -267,8 +320,9 @@ def render_splash_frame(
         shimmer_pos = -6.0 + sweep_t * (span + 12.0)
 
     show_glint = glint_local is not None and 0.50 <= progress <= 0.68
-    art_w = len(GIGACHAD_ART[0])
-    art_h = len(GIGACHAD_ART)
+    px_map = art_pixels if art_pixels is not None else GIGACHAD_PIXELS
+    art_w = len(px_map[0])
+    art_h = len(px_map) // 2
 
     lines_out: list[str] = []
     for r in range(rows):
@@ -333,8 +387,8 @@ def render_splash_frame(
 
             if in_art_row and art_c0 <= c_idx < art_c0 + art_w:
                 pc = c_idx - art_c0
-                top_px = GIGACHAD_PIXELS[2 * pr][pc]
-                bot_px = GIGACHAD_PIXELS[2 * pr + 1][pc]
+                top_px = px_map[2 * pr][pc]
+                bot_px = px_map[2 * pr + 1][pc]
                 if top_px == " " and bot_px == " ":
                     if last_style:
                         buf.append("\x1b[0m")
@@ -469,6 +523,134 @@ def _default_key_ready(stdin_fd: int) -> bool:
     return False
 
 
+def _load_gigachad_png() -> bytes | None:
+    """Load packaged masked Gigachad PNG bytes."""
+    try:
+        data = importlib.resources.files("mogmux").joinpath("assets/gigachad.png").read_bytes()
+        if data:
+            return data
+    except (FileNotFoundError, ModuleNotFoundError, OSError, TypeError):
+        pass
+    fallback = Path(__file__).resolve().parent / "assets" / "gigachad.png"
+    try:
+        return fallback.read_bytes()
+    except OSError:
+        return None
+
+
+def supports_inline_image(
+    *, use_color: bool = True, env: dict[str, str] | None = None
+) -> bool:
+    """Return True when terminal natively supports iTerm2/WezTerm OSC 1337 inline images."""
+    e = os.environ if env is None else env
+    if not use_color or e.get("MOGMUX_SPLASH_IMAGE") == "0":
+        return False
+    if any(e.get(k) for k in ("ZELLIJ", "TMUX", "STY")):
+        return False
+    if e.get("MOGMUX_SPLASH_IMAGE") == "1":
+        return True
+    if e.get("TERM_PROGRAM") in _INLINE_IMAGE_TERMS:
+        return True
+    return any(bool(e.get(k)) for k in ("WEZTERM_PANE", "WEZTERM_EXECUTABLE", "ITERM_SESSION_ID"))
+
+
+def _iterm2_image_seq(png_bytes: bytes, cols: int, rows: int) -> str:
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+    return (
+        f"\x1b]1337;File=name=Z2lnYWNoYWQucG5n;size={len(png_bytes)};"
+        f"width={cols};height={rows};preserveAspectRatio=1;inline=1:{b64}\x07"
+    )
+
+
+def _inline_image_layout(
+    cols: int, rows: int, *, logo_h: int
+) -> tuple[str, int, int, int, int, int, int, int] | None:
+    """Compute 1-based coords `(mode, img_left, img_top, img_cols, img_rows, logo_left, logo_top, total_h)`."""
+    logo_w = len(MOGMUX_LOGO[0])
+    gap = 4
+    if cols >= logo_w + gap + 26 and rows >= 14:
+        img_rows = min(rows - 4, 28)
+        img_cols = min(cols - logo_w - 8, max(20, int(round(img_rows * 1.92))))
+        img_rows = max(12, min(img_rows, int(round(img_cols / 1.92))))
+        total_w = img_cols + gap + logo_w
+        total_h = max(img_rows, logo_h)
+        top_row = max(1, (rows - total_h) // 2 + 1)
+        left_col = max(1, (cols - total_w) // 2 + 1)
+        img_top = top_row + (total_h - img_rows) // 2
+        logo_top = top_row + (total_h - logo_h) // 2
+        return ("wide", left_col, img_top, img_cols, img_rows, left_col + img_cols + gap, logo_top, total_h)
+    if cols >= logo_w + 2 and rows >= 22:
+        img_rows = max(10, min(rows - logo_h - 4, 22))
+        img_cols = min(cols - 4, max(20, int(round(img_rows * 1.92))))
+        img_rows = max(10, min(img_rows, int(round(img_cols / 1.92))))
+        total_h = img_rows + 1 + logo_h
+        top_row = max(1, (rows - total_h) // 2 + 1)
+        img_left = max(1, (cols - img_cols) // 2 + 1)
+        logo_left = max(1, (cols - logo_w) // 2 + 1)
+        return ("stacked", img_left, top_row, img_cols, img_rows, logo_left, top_row + img_rows + 1, total_h)
+    return None
+
+
+def _render_logo_block_row(
+    line: str,
+    r_idx: int,
+    total_rows: int,
+    frame_idx: int,
+    total_frames: int,
+    *,
+    logo_w: int,
+) -> str:
+    progress = 1.0 if total_frames <= 1 else max(0, min(total_frames - 1, frame_idx)) / (total_frames - 1)
+    reveal_frac = min(1.0, progress / 0.35) if progress < 0.35 else 1.0
+    reveal_rows = reveal_frac * total_rows
+    if r_idx > reveal_rows:
+        return ""
+    is_tagline = TAGLINE in line
+    is_hint = SKIP_HINT in line
+    if (is_tagline or is_hint) and progress < 0.30:
+        return ""
+
+    dissolving = reveal_frac < 1.0 and (reveal_rows - r_idx) < 1.15
+    shimmer_pos: float | None = None
+    if 0.35 <= progress <= 0.82:
+        sweep_t = (progress - 0.35) / 0.47
+        shimmer_pos = -6.0 + sweep_t * (logo_w + total_rows * 1.4 + 12.0)
+
+    row_chars = list(line)
+    if 0.50 <= progress <= 0.68 and r_idx == 1 and 12 < len(row_chars):
+        row_chars[12] = "✦"
+
+    buf: list[str] = []
+    last_style = ""
+    for c_idx, ch in enumerate(row_chars):
+        if ch == " ":
+            if last_style:
+                buf.append("\x1b[0m")
+                last_style = ""
+            buf.append(" ")
+            continue
+        out_ch = (
+            _DISSOLVE_CHARS[(c_idx + frame_idx) % len(_DISSOLVE_CHARS)]
+            if dissolving and ((r_idx + c_idx + frame_idx) % 3 != 0)
+            else ch
+        )
+        if out_ch == "✦":
+            style = "\x1b[1;38;2;255;235;140;49m"
+        else:
+            sdist = abs((c_idx + r_idx * 1.4) - shimmer_pos) if shimmer_pos is not None else None
+            style = _color_for_char(out_ch, is_tagline=is_tagline, is_hint=is_hint, shimmer_dist=sdist)
+        if style != last_style:
+            buf.append(style)
+            last_style = style
+        buf.append(out_ch)
+        if out_ch == "✦":
+            buf.append("\x1b[0m")
+            last_style = ""
+    if last_style:
+        buf.append("\x1b[0m")
+    return "".join(buf)
+
+
 def play_splash(
     cfg: dict[str, Any] | None = None,
     *,
@@ -496,10 +678,47 @@ def play_splash(
         tsize = shutil.get_terminal_size((100, 32))
         cols, rows = tsize.columns, tsize.lines
 
+    logo_w = len(MOGMUX_LOGO[0])
+    logo_block = list(MOGMUX_LOGO) + ["", _pad_center(TAGLINE, logo_w)]
+    if not static:
+        logo_block.append(_pad_center(SKIP_HINT, logo_w))
+
+    png_bytes = _load_gigachad_png() if supports_inline_image(use_color=use_color) else None
+    img_layout = (
+        _inline_image_layout(cols, rows, logo_h=len(logo_block))
+        if png_bytes is not None
+        else None
+    )
+
     if static:
-        frame = render_splash_frame(1, 1, cols, rows, use_color=use_color)
-        out.write(frame + "\n")
-        out.flush()
+        if png_bytes is not None and img_layout is not None:
+            _mode, img_left, img_top, img_cols, img_rows, logo_left, logo_top, total_h = img_layout
+            block_top = min(img_top, logo_top)
+            img_rel_row = img_top - block_top
+            logo_rel_row = logo_top - block_top
+            parts = ["\r", "\n" * total_h, f"\x1b[{total_h}A", "\x1b7"]
+            if img_rel_row > 0:
+                parts.append(f"\x1b[{img_rel_row}B")
+            if img_left > 1:
+                parts.append(f"\x1b[{img_left - 1}C")
+            parts.append(_iterm2_image_seq(png_bytes, img_cols, img_rows))
+            for r_idx, row_txt in enumerate(logo_block):
+                parts.append("\x1b8")
+                row_down = logo_rel_row + r_idx
+                if row_down > 0:
+                    parts.append(f"\x1b[{row_down}B")
+                if logo_left > 1:
+                    parts.append(f"\x1b[{logo_left - 1}C")
+                parts.append(
+                    _render_logo_block_row(row_txt, r_idx, len(logo_block), 1, 1, logo_w=logo_w)
+                )
+            parts.append(f"\x1b8\x1b[{total_h}B\r\n")
+            out.write("".join(parts))
+            out.flush()
+        else:
+            frame = render_splash_frame(1, 1, cols, rows, use_color=use_color)
+            out.write(frame + "\n")
+            out.flush()
         if str(grid_cfg.get("splash", "")).strip().lower() == "first_run":
             _mark_splash_seen()
         return True
@@ -520,7 +739,12 @@ def play_splash(
 
     try:
         out.write("\x1b[?1049h\x1b[?25l\x1b[2J")
+        if png_bytes is not None and img_layout is not None:
+            _mode, img_left, img_top, img_cols, img_rows, logo_left, logo_top, _total_h = img_layout
+            # Emit Retina image once so the animated wordmark never causes image flicker.
+            out.write(f"\x1b[{img_top};{img_left}H{_iterm2_image_seq(png_bytes, img_cols, img_rows)}")
         out.flush()
+
         for idx in range(total_frames):
             if key_ready_fn is not None:
                 if key_ready_fn():
@@ -528,11 +752,22 @@ def play_splash(
             elif stdin_fd is not None and _default_key_ready(stdin_fd):
                 break
 
-            frame = render_splash_frame(idx, total_frames, cols, rows, use_color=use_color)
-            # Reposition to home and clear each line cleanly to prevent flicker.
-            cleared_lines = "\x1b[K\n".join(frame.splitlines()) + "\x1b[K\x1b[J"
-            out.write(f"\x1b[H{cleared_lines}")
-            out.flush()
+            if png_bytes is not None and img_layout is not None:
+                _mode, _il, _it, _ic, _ir, logo_left, logo_top, _th = img_layout
+                chunks = [
+                    f"\x1b[{logo_top + r_idx};{logo_left}H"
+                    f"{_render_logo_block_row(row_txt, r_idx, len(logo_block), idx, total_frames, logo_w=logo_w)}\x1b[0m\x1b[K"
+                    for r_idx, row_txt in enumerate(logo_block)
+                ]
+                out.write("".join(chunks))
+                out.flush()
+            else:
+                frame = render_splash_frame(idx, total_frames, cols, rows, use_color=use_color)
+                # Reposition to home and clear each line cleanly to prevent flicker.
+                cleared_lines = "\x1b[K\n".join(frame.splitlines()) + "\x1b[K\x1b[J"
+                out.write(f"\x1b[H{cleared_lines}")
+                out.flush()
+
             if idx < total_frames - 1:
                 sleep_fn(frame_delay)
     except KeyboardInterrupt:

@@ -84,51 +84,6 @@
     };
     var STATUS_GLYPH = { working: '\u25cf', idle: '\u2713', done: '\u2713', waiting: '!', fresh: '\u25cb' };
 
-    var _PIXEL_ALPHABET = '0123456789abcdefghijklmnopqrstuv';
-    var GIGACHAD_PIXELS = [
-      '                                        ',
-      '                 432435                 ',
-      '              20003557545               ',
-      '             10010136965458             ',
-      '            6322258ab975335             ',
-      '            cgbabcehig954545            ',
-      '           9licabdgjjib44642            ',
-      '           ilfa9abfijie85444            ',
-      '           ojeeaa9bhjlhb85226           ',
-      '           qida41259gjli95315           ',
-      '           jd832147bfikmb5525           ',
-      '          823gf30066bijme6bga           ',
-      '          e20gj60259ehkmhcnkd           ',
-      '          957ekd348eikkjfbkde           ',
-      '          jbchlf448dhiji9cmf6           ',
-      '          qheifi639dcggf9alge           ',
-      '          vddc76421cc799b8jk            ',
-      '          ubba424404b25ac8ij            ',
-      '           fdb6ce9045069acgk            ',
-      '           a8nigb8243035ddek            ',
-      '           8anba94032035cbdl            ',
-      '           aae222003203576fl            ',
-      '            8e411104203439ll            ',
-      '           k983000251014elmm            ',
-      '           lb520146501ahklnm            ',
-      '            f71235622cgiilmnl           ',
-      '            e6112213cgghikmnlg          ',
-      '             610124agiiiikmnmhfg        ',
-      '               fui79gjihjlmnmjfedeee    ',
-      '                vtbafjfgjmmnmjhecdcbcd  ',
-      '                vve9eiefjlmmnkkc9aabbbbd',
-      '                vun9cfcfjllmmlid75689abb',
-      '                vspc9dbejkkmllhd6335689a',
-      '              npvsng9a9fihikjigc74345678',
-      '            nppmutmf989fhdeeddca75567775',
-      '           oomjfuvqd88cef8878999abcefc62',
-      '          qqkhfgvvth79iba9decbaaabddd826',
-      '         opmkhfinnvn7flfgcaba9988aba956c',
-      '      mlhegkokifddjm9knnfb89999aabba98be',
-      '     ljfcacnomligeafglkfdc99bccbbaa98acd',
-      ' oonmlifcaekhkjhea9afkfca9addddcbaa99acc',
-      'sqoomifcdhjhfegfc977gmfbaaceffdcaa9aaabc'
-    ];
     var MOGMUX_LOGO = [
       '\u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557\u2588\u2588\u2557   \u2588\u2588\u2557\u2588\u2588\u2557  \u2588\u2588\u2557',
       '\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255d \u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u255a\u2588\u2588\u2557\u2588\u2588\u2554\u255d',
@@ -612,101 +567,63 @@
       else if (kind === 'focus') { focusQuery = ''; setCmdText('mog focus  # fuzzy pane jump + zoom (Alt+Shift+f)'); renderFocusPopup(); }
     }
 
-    function pixelRgb(ch, shimmerDist) {
-      var lvl = _PIXEL_ALPHABET.indexOf(ch);
-      if (lvl < 0) { lvl = 15; }
-      var lum = 30.0 + (lvl / 31.0) * 222.0;
-      var r = Math.floor(lum * 0.96);
-      var g = Math.floor(lum * 0.99);
-      var b = Math.min(255, Math.floor(lum * 1.05));
-      if (shimmerDist !== null) {
-        if (shimmerDist < 2.2) {
-          r = Math.min(255, r + 55);
-          g = Math.min(255, g + 48);
-          b = Math.min(255, b + 20);
-        } else if (shimmerDist < 5.0) {
-          r = Math.min(255, r + 24);
-          g = Math.min(255, g + 26);
-          b = Math.min(255, b + 28);
-        }
-      }
-      return 'rgb(' + r + ',' + g + ',' + b + ')';
-    }
-
     function playSplashIntro() {
       clearTimers(splashTimers);
       closePopup(true);
       activePopup = 'splash';
-      setCmdText('mog splash  # fullscreen Gigachad ANSI boot + Atari 2600 fanfare');
+      setCmdText('mog splash  # Retina Gigachad OSC 1337 boot + Atari 2600 fanfare');
       SFX.splashIntro();
 
-      var textRows = Math.floor(GIGACHAD_PIXELS.length / 2);
-      var artW = GIGACHAD_PIXELS[0].length;
+      var logoRows = MOGMUX_LOGO.concat(['', '                6-UP AGENT GRID   //   v0.4', '               [click or Esc to enter grid]']);
       var totalSteps = 16;
       var dissolveChars = '\u2591\u2592\u2593\u2588';
 
-      overlayEl.innerHTML = '<div class="zsplash" id="zsplash-box" title="Click or press Esc to skip"><pre id="zsplash-pre"></pre></div>';
+      overlayEl.innerHTML =
+        '<div class="zsplash" id="zsplash-box" title="Click or press Esc to skip">' +
+          '<div class="zsplash-inner">' +
+            '<div class="zsplash-portrait">' +
+              '<img src="/gigachad.png" alt="Gigachad" class="zsplash-img">' +
+              '<span class="zsplash-glint" aria-hidden="true">\u2726</span>' +
+            '</div>' +
+            '<pre id="zsplash-pre"></pre>' +
+          '</div>' +
+        '</div>';
       overlayEl.hidden = false;
       var preEl = d.getElementById('zsplash-pre');
       d.getElementById('zsplash-box').addEventListener('click', function () { closePopup(); renderGrid(); });
 
-      function rightPart(r) {
-        if (r >= 6 && r < 6 + MOGMUX_LOGO.length) { return '    ' + MOGMUX_LOGO[r - 6]; }
-        if (r === 13) { return '    6-UP AGENT GRID   //   v0.4'; }
-        if (r === 15) { return '    [click or Esc to enter grid]'; }
-        return '';
-      }
-
-      function renderSplashFrame(step) {
+      function renderLogoFrame(step) {
         if (!preEl || activePopup !== 'splash') { return; }
         var progress = step / totalSteps;
         var revealFrac = progress < 0.45 ? Math.min(1.0, progress / 0.45) : 1.0;
-        var revealRows = revealFrac * textRows;
-        var shimmerPos = (progress >= 0.40 && progress <= 0.95)
-          ? (-6.0 + ((progress - 0.40) / 0.55) * (artW + MOGMUX_LOGO[0].length + 4 + textRows * 1.4 + 12.0))
-          : null;
-        var showGlint = progress >= 0.55 && progress <= 0.85;
+        var revealRows = revealFrac * logoRows.length;
         var out = [];
-
-        for (var r = 0; r < textRows; r++) {
-          if (r > revealRows) { out.push(''); continue; }
-          var dissolving = revealFrac < 1.0 && (revealRows - r) < 1.3;
-          var topRow = GIGACHAD_PIXELS[r * 2];
-          var botRow = GIGACHAD_PIXELS[r * 2 + 1];
+        for (var r = 0; r < logoRows.length; r++) {
+          var line = logoRows[r];
+          if (r > revealRows || ((r >= 6) && progress < 0.32)) {
+            out.push('');
+            continue;
+          }
+          var dissolving = revealFrac < 1.0 && (revealRows - r) < 1.2;
+          var cls = r === 7 ? 'glint' : (r === 8 ? 'hint' : 'word');
+          if (!dissolving) {
+            out.push('<span class="' + cls + '">' + escHtml(line) + '</span>');
+            continue;
+          }
           var rowHtml = '';
-
-          for (var c = 0; c < artW; c++) {
-            var topPx = topRow[c];
-            var botPx = botRow[c];
-            if (topPx === ' ' && botPx === ' ') { rowHtml += ' '; continue; }
-            var sdist = shimmerPos !== null ? Math.abs((c + r * 1.4) - shimmerPos) : null;
-            if (showGlint && r === 9 && c === 13) {
-              var bgAttr = botPx !== ' ' ? ';background:' + pixelRgb(botPx, sdist) : '';
-              rowHtml += '<span class="glint" style="' + bgAttr.replace(/^;/, '') + '">\u2726</span>';
-            } else if (dissolving && ((r + c + step) % 3 !== 0)) {
-              var sample = topPx !== ' ' ? topPx : botPx;
-              rowHtml += '<span style="color:' + pixelRgb(sample, sdist) + '">' + dissolveChars[(c + step) % 4] + '</span>';
-            } else if (topPx !== ' ' && botPx !== ' ') {
-              rowHtml += '<span style="color:' + pixelRgb(topPx, sdist) + ';background:' + pixelRgb(botPx, sdist) + '">\u2580</span>';
-            } else if (topPx !== ' ') {
-              rowHtml += '<span style="color:' + pixelRgb(topPx, sdist) + '">\u2580</span>';
-            } else {
-              rowHtml += '<span style="color:' + pixelRgb(botPx, sdist) + '">\u2584</span>';
-            }
+          for (var c = 0; c < line.length; c++) {
+            var ch = line[c];
+            if (ch === ' ') { rowHtml += ' '; continue; }
+            rowHtml += ((r + c + step) % 3 !== 0) ? dissolveChars[(c + step) % 4] : escHtml(ch);
           }
-
-          var rp = rightPart(r);
-          if (rp && (!dissolving || progress >= 0.45)) {
-            rowHtml += '<span class="' + (r === 13 ? 'glint' : 'word') + '">' + escHtml(rp) + '</span>';
-          }
-          out.push(rowHtml);
+          out.push('<span class="' + cls + '">' + rowHtml + '</span>');
         }
         preEl.innerHTML = out.join('\n');
       }
 
       for (var s = 1; s <= totalSteps; s++) {
         (function (step) {
-          splashTimers.push(setTimeout(function () { renderSplashFrame(step); }, step * 70));
+          splashTimers.push(setTimeout(function () { renderLogoFrame(step); }, step * 65));
         })(s);
       }
       splashTimers.push(setTimeout(function () {
