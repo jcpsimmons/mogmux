@@ -6,12 +6,14 @@ import argparse
 import copy
 import json
 import os
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
 
 from mogmux import codex_hooks, hooks
 from mogmux.config import DEFAULT_CONFIG, config_path, load_config
+from mogmux.mouse_daemon import ensure_mouse_daemon, mouse_daemon_status
 from mogmux.state import (
     list_pane_states,
     list_stale_pane_states,
@@ -472,6 +474,78 @@ def _check_watcher(
     }
 
 
+def _check_mouse(
+    session: str,
+    cfg: dict[str, Any],
+    *,
+    fix: bool = False,
+    config_override: str | None = None,
+) -> dict[str, Any]:
+    if sys.platform != "darwin":
+        return {
+            "name": "mouse",
+            "status": "ok",
+            "detail": "Disabled (macOS only)",
+        }
+
+    status = mouse_daemon_status(session, cfg)
+    hover_on = bool(status.get("hover_focus"))
+    wispr_on = bool(status.get("wispr_auto_enter"))
+    if not hover_on and not wispr_on:
+        return {
+            "name": "mouse",
+            "status": "ok",
+            "detail": f"Disabled for session {session!r}",
+        }
+
+    if status.get("running"):
+        pid = status.get("pid")
+        pid_part = f" (pid {pid})" if pid else ""
+        return {
+            "name": "mouse",
+            "status": "ok",
+            "detail": f"Running for session {session!r}{pid_part}",
+        }
+
+    if fix:
+        try:
+            started = ensure_mouse_daemon(
+                session, config_path=config_override, cfg=cfg
+            )
+        except Exception as exc:
+            return {
+                "name": "mouse",
+                "status": "warn",
+                "detail": f"Failed to start mouse daemon for session {session!r}: {exc}",
+            }
+        if started:
+            return {
+                "name": "mouse",
+                "status": "ok",
+                "detail": f"Started mouse daemon for session {session!r}",
+            }
+        if os.environ.get("MOGMUX_NO_MOUSE_DAEMON"):
+            return {
+                "name": "mouse",
+                "status": "warn",
+                "detail": f"Disabled via MOGMUX_NO_MOUSE_DAEMON for session {session!r}",
+            }
+        return {
+            "name": "mouse",
+            "status": "warn",
+            "detail": f"Not running for session {session!r}; could not start",
+        }
+
+    return {
+        "name": "mouse",
+        "status": "warn",
+        "detail": (
+            f"Not running for session {session!r} "
+            "(Run 'mog mouse start' or 'mog doctor --fix')"
+        ),
+    }
+
+
 def _check_zsh_completion() -> dict[str, Any]:
     found = [str(p) for p in _zsh_completion_paths() if p.is_file()]
     if found:
@@ -515,6 +589,12 @@ def run_doctor(
         config_override=config_override,
         mogmux_bin=mogmux_bin,
     )
+    mouse_res = _check_mouse(
+        session,
+        cfg,
+        fix=fix,
+        config_override=config_override,
+    )
     zsh_res = _check_zsh_completion()
 
     checks = [
@@ -525,6 +605,7 @@ def run_doctor(
         codex_res,
         summarizer_res,
         watcher_res,
+        mouse_res,
         stale_res,
         zsh_res,
     ]

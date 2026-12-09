@@ -49,6 +49,7 @@ from mogmux.layout import (
     parse_terminal_command,
 )
 from mogmux.mouse_clear import cmd_clear_at, cmd_setup_wezterm
+from mogmux.mouse_daemon import cmd__mouse, cmd_mouse, ensure_mouse_daemon
 from mogmux.navigator import VALID_STATUSES, cmd_next
 from mogmux.peek import cmd_digest, cmd_peek
 from mogmux.presets import apply_preset_to_config, cmd_preset, validate_preset_name
@@ -731,13 +732,17 @@ def _cmd_launch(args: argparse.Namespace) -> int:
                 )
             delete_session(session)
         else:
+            ensure_mouse_daemon(session, config_path=args.config, cfg=cfg)
             os.execvp(zellij_bin, [zellij_bin, "attach", session])
+            return 0
 
     layout_dir = state_dir() / "layouts"
     layout_dir.mkdir(parents=True, exist_ok=True)
     safe_name = "".join(c for c in session if c.isalnum() or c in "-_.") or "mogmux"
     layout_path = layout_dir / f"{safe_name}.kdl"
     layout_path.write_text(kdl, encoding="utf-8")
+
+    ensure_mouse_daemon(session, config_path=args.config, cfg=cfg)
 
     os.execvp(
         zellij_bin,
@@ -1537,6 +1542,31 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_setup_wezterm.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_mouse = sub.add_parser(
+        "mouse",
+        help="Manage hover-to-focus and Wispr Flow dictation auto-enter daemon",
+    )
+    p_mouse.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=[
+            "status",
+            "start",
+            "stop",
+            "on",
+            "off",
+            "hover-on",
+            "hover-off",
+            "wispr-on",
+            "wispr-off",
+        ],
+        help="Daemon action (default: status)",
+    )
+    p_mouse.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_mouse.add_argument("--json", action="store_true", help="Output JSON")
+    p_mouse.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_preset = sub.add_parser("preset", help="Save, inspect, delete, or run workspace presets")
     p_preset.set_defaults(_preset_parser=p_preset)
     preset_sub = p_preset.add_subparsers(dest="preset_action")
@@ -1640,6 +1670,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("session")
     p_watch.add_argument("--config")
 
+    p_hidden_mouse = sub.add_parser("_mouse", help=argparse.SUPPRESS)
+    p_hidden_mouse.add_argument("session")
+    p_hidden_mouse.add_argument("--config")
+
     return parser
 
 
@@ -1705,6 +1739,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_clear_at(args)
     if cmd == "setup-wezterm":
         return cmd_setup_wezterm(args)
+    if cmd == "mouse":
+        return cmd_mouse(args)
     if cmd == "preset":
         return cmd_preset(args, launch_fn=_cmd_launch)
     if cmd == "alert":
@@ -1732,5 +1768,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "_watch":
         run_agy_watcher(args.session, config_override=args.config)
         return 0
+    if cmd == "_mouse":
+        return cmd__mouse(args)
     parser.print_help()
     return 2

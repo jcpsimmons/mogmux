@@ -75,6 +75,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "only_when_unfocused": True,
         "respect_dnd": True,
     },
+    "mouse": {
+        "hover_focus": True,
+        "hover_dwell_ms": 60,
+        "wispr_auto_enter": True,
+        "wispr_enter_delay_ms": 200,
+        "wispr_app_bundle": "com.github.wez.wezterm",
+        "wispr_db_path": "~/Library/Application Support/Wispr Flow/flow.sqlite",
+    },
     "agents": {
         "agy": {
             "command": ["agy"],
@@ -178,6 +186,14 @@ speak_rate = 200              # speech rate in words per minute (`say -r`)
 cooldown_seconds = 15         # minimum seconds between alerts per session+mode
 only_when_unfocused = true    # suppress alerts when the pane is already focused
 respect_dnd = true            # suppress alerts while macOS Focus / Do Not Disturb is active
+
+[mouse]
+hover_focus = true            # focus hovered agent pane after dwell on macOS WezTerm
+hover_dwell_ms = 60           # milliseconds cursor must rest on a pane before focusing
+wispr_auto_enter = true       # press Enter automatically after Wispr Flow pastes into an agent pane
+wispr_enter_delay_ms = 200    # settle delay in ms before confirming pasted text and sending Enter
+wispr_app_bundle = "com.github.wez.wezterm"
+wispr_db_path = "~/Library/Application Support/Wispr Flow/flow.sqlite"
 
 [agents.agy]
 command = ["agy"]

@@ -1,0 +1,738 @@
+import fcntl
+import io
+import json
+import os
+import sqlite3
+import subprocess
+import tempfile
+import tomllib
+import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from mogmux.cli import main
+from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
+from mogmux.doctor import run_doctor
+from mogmux.mouse_daemon import (
+    DEFAULT_WISPR_APP_BUNDLE,
+    DEFAULT_WISPR_DB_PATH,
+    HoverFocusTracker,
+    WisprWatcher,
+    _acquire_mouse_lock,
+    _probe_lock,
+    _select_frontmost_owner_window,
+    deliver_wispr_enter,
+    ensure_mouse_daemon,
+    get_frontmost_window_if_owner,
+    get_mouse_location,
+    is_mouse_button_down,
+    load_mouse_flags,
+    mouse_daemon_status,
+    mouse_flags_path,
+    mouse_lock_path,
+    parse_wispr_timestamp,
+    query_wezterm_active_pane,
+    run_mouse_daemon,
+    save_mouse_flags,
+    screen_contains_pasted_tail,
+    stop_mouse_daemon,
+)
+
+
+def _create_wispr_db(db_path: Path, rows: list[tuple] | None = None) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS History (
+            rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            app TEXT,
+            status TEXT,
+            pastedText TEXT,
+            formattedText TEXT,
+            transcriptCommand TEXT
+        )
+        """
+    )
+    if rows:
+        conn.executemany(
+            "INSERT INTO History (timestamp, app, status, pastedText, formattedText, transcriptCommand) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+    conn.commit()
+    return conn
+
+
+class MouseConfigTests(unittest.TestCase):
+    def test_mouse_defaults_and_toml_merge(self) -> None:
+        expected = {
+            "hover_focus": True,
+            "hover_dwell_ms": 60,
+            "wispr_auto_enter": True,
+            "wispr_enter_delay_ms": 200,
+            "wispr_app_bundle": DEFAULT_WISPR_APP_BUNDLE,
+            "wispr_db_path": DEFAULT_WISPR_DB_PATH,
+        }
+        self.assertEqual(DEFAULT_CONFIG["mouse"], expected)
+        parsed = tomllib.loads(DEFAULT_CONFIG_TOML)
+        self.assertEqual(parsed["mouse"], expected)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.toml"
+            cfg_path.write_text(
+                '[mouse]\nhover_dwell_ms = 95\nwispr_auto_enter = false\n',
+                encoding="utf-8",
+            )
+            cfg = load_config(cfg_path)
+        self.assertEqual(cfg["mouse"]["hover_dwell_ms"], 95)
+        self.assertFalse(cfg["mouse"]["wispr_auto_enter"])
+        self.assertTrue(cfg["mouse"]["hover_focus"])
+        self.assertEqual(cfg["mouse"]["wispr_enter_delay_ms"], 200)
+        self.assertEqual(cfg["mouse"]["wispr_app_bundle"], "com.github.wez.wezterm")
+
+
+class HoverFocusTrackerTests(unittest.TestCase):
+    def test_dwell_debounce_and_fast_sweep(self) -> None:
+        tracker = HoverFocusTracker()
+
+        # First sample over pane 1 (already focused) sets anchor.
+        self.assertIsNone(tracker.step(0.00, (50.0, 50.0), "1", "1"))
+
+        # Move into pane 2 -> begins dwell, does not immediately focus.
+        self.assertIsNone(tracker.step(0.05, (200.0, 50.0), "2", "1", dwell_sec=0.06))
+        self.assertEqual(tracker.pending_pane_id, "2")
+
+        # Sweep across into pane 3 after 30ms -> resets pending timer to pane 3; pane 2 never fires.
+        self.assertIsNone(tracker.step(0.08, (400.0, 50.0), "3", "1", dwell_sec=0.06))
+        self.assertEqual(tracker.pending_pane_id, "3")
+
+        # At 50ms on pane 3 -> still pending.
+        self.assertIsNone(tracker.step(0.13, (400.5, 50.5), "3", "1", dwell_sec=0.06))
+
+        # At 60ms on pane 3 (even stationary) -> fires focus to "3".
+        self.assertEqual(tracker.step(0.14, (400.5, 50.5), "3", "1", dwell_sec=0.06), "3")
+        self.assertIsNone(tracker.pending_pane_id)
+        self.assertEqual(tracker.last_focused_pane_id, "3")
+
+    def test_keyboard_focus_preserved_while_mouse_stationary(self) -> None:
+        tracker = HoverFocusTracker()
+        self.assertIsNone(tracker.step(0.0, (50.0, 50.0), "1", "1"))
+
+        # Keyboard jump (`mog next` / Alt+Shift+n) focuses pane 4 while mouse sits still in pane 1.
+        self.assertIsNone(tracker.step(0.1, (50.0, 50.0), "1", "4"))
+        self.assertIsNone(tracker.step(0.5, (51.0, 51.0), "1", "4"))  # < 3px jitter
+        self.assertEqual(tracker.last_focused_pane_id, "4")
+
+        # Once cursor moves >= 3px inside pane 1, dwell starts and returns focus to "1".
+        self.assertIsNone(tracker.step(1.0, (55.0, 50.0), "1", "4", dwell_sec=0.06))
+        self.assertEqual(tracker.step(1.06, (55.0, 50.0), "1", "4", dwell_sec=0.06), "1")
+
+    def test_extra_button_focuses_immediately_without_dwell(self) -> None:
+        tracker = HoverFocusTracker()
+        self.assertIsNone(tracker.step(0.0, (50.0, 50.0), "1", "1"))
+
+        # Stationary cursor over pane 2 with extra mouse button (e.g. Wispr button) pressed -> instant.
+        self.assertEqual(
+            tracker.step(0.02, (200.0, 50.0), "2", "1", extra_button_down=True, dwell_sec=0.06),
+            "2",
+        )
+        # Holding the button on subsequent ticks once pane 2 is focused does not re-fire.
+        self.assertIsNone(
+            tracker.step(0.04, (200.0, 50.0), "2", "2", extra_button_down=True, dwell_sec=0.06)
+        )
+
+    def test_left_drag_and_floating_guards(self) -> None:
+        tracker = HoverFocusTracker()
+        self.assertIsNone(tracker.step(0.0, (50.0, 50.0), "1", "1"))
+
+        # Left mouse button drag into pane 2 must not focus and keeps pending clean.
+        self.assertIsNone(tracker.step(0.1, (200.0, 50.0), "2", "1", left_down=True, dwell_sec=0.06))
+        self.assertIsNone(tracker.step(0.3, (200.0, 50.0), "2", "1", left_down=True, dwell_sec=0.06))
+        self.assertIsNone(tracker.pending_pane_id)
+
+        # Lifting drag starts a fresh dwell timer instead of immediately firing.
+        self.assertIsNone(tracker.step(0.4, (200.0, 50.0), "2", "1", left_down=False, dwell_sec=0.06))
+        self.assertIsNone(tracker.step(0.43, (200.0, 50.0), "2", "1", left_down=False, dwell_sec=0.06))
+        self.assertEqual(tracker.step(0.46, (200.0, 50.0), "2", "1", left_down=False, dwell_sec=0.06), "2")
+
+        # Floating popup visible: moving inside popup updates anchor so closing popup
+        # while keyboard switched focus to pane 3 does not jump back to pane 2.
+        self.assertIsNone(
+            tracker.step(1.0, (400.0, 50.0), "2", "2", floating_visible=True)
+        )
+        self.assertIsNone(
+            tracker.step(1.1, (400.0, 50.0), "2", "3", floating_visible=False)
+        )
+
+        # Dwell <= 0 focuses immediately upon moving to another pane.
+        self.assertEqual(tracker.step(2.0, (100.0, 50.0), "1", "3", dwell_sec=0.0), "1")
+
+
+class WisprTimestampAndWatcherTests(unittest.TestCase):
+    def test_parse_wispr_timestamp_formats(self) -> None:
+        self.assertAlmostEqual(parse_wispr_timestamp(1700000000.5), 1700000000.5)
+        self.assertAlmostEqual(parse_wispr_timestamp(1700000000500), 1700000000.5)
+        self.assertAlmostEqual(parse_wispr_timestamp("1700000000"), 1700000000.0)
+
+        ts1 = parse_wispr_timestamp("2026-12-09 18:10:00.123 +00:00")
+        ts2 = parse_wispr_timestamp("2026-12-09T18:10:00.123Z")
+        ts3 = parse_wispr_timestamp("2026-12-09 18:10:00.123000")
+        self.assertIsNotNone(ts1)
+        self.assertAlmostEqual(ts1, ts2, places=3)
+        self.assertAlmostEqual(ts1, ts3, places=3)
+
+        self.assertIsNone(parse_wispr_timestamp(None))
+        self.assertIsNone(parse_wispr_timestamp(True))
+        self.assertIsNone(parse_wispr_timestamp(""))
+        self.assertIsNone(parse_wispr_timestamp("not-a-timestamp"))
+        self.assertIsNone(parse_wispr_timestamp(float("nan")))
+
+    def test_wispr_watcher_wal_mode_filtering_and_stat_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "Wispr Flow" / "flow.sqlite"
+            now_ts = 1796839800.0  # 2026-12-09 ~18:10 UTC
+            conn = _create_wispr_db(
+                db_path,
+                rows=[
+                    (now_ts - 1.0, "com.github.wez.wezterm", "pasted", "old row", "old row", None),
+                ],
+            )
+            try:
+                watcher = WisprWatcher()
+                self.assertEqual(watcher.init_cursor(db_path), 1)
+
+                # Unchanged stat signature skips opening SQLite completely.
+                with mock.patch("mogmux.mouse_daemon.sqlite3.connect") as mock_connect:
+                    self.assertEqual(
+                        watcher.poll_new_dictations(db_path, now=now_ts),
+                        [],
+                    )
+                mock_connect.assert_not_called()
+
+                # Insert new WAL rows: wrong app, empty pastedText, stale timestamp, and 1 valid row.
+                conn.executemany(
+                    "INSERT INTO History (timestamp, app, status, pastedText, formattedText, transcriptCommand) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    [
+                        (now_ts + 0.1, "com.apple.Safari", "pasted", "ignored safari", "ignored", None),
+                        (now_ts + 0.2, "com.github.wez.wezterm", "failed", "   ", "", None),
+                        (now_ts - 30.0, "com.github.wez.wezterm", "pasted", "stale row", "stale row", None),
+                        (
+                            "2026-12-09 18:10:01.000 +00:00",
+                            "com.github.wez.wezterm",
+                            "pasted",
+                            "run the unit tests now",
+                            "Run the unit tests now.",
+                            None,
+                        ),
+                    ],
+                )
+                conn.commit()
+
+                # Compute `now` matching 2026-12-09 18:10:02 UTC
+                poll_now = parse_wispr_timestamp("2026-12-09 18:10:02.000 +00:00")
+                assert poll_now is not None
+                hits = watcher.poll_new_dictations(db_path, now=poll_now)
+                self.assertEqual(len(hits), 1)
+                self.assertEqual(hits[0]["rowid"], 5)
+                self.assertEqual(hits[0]["pastedText"], "run the unit tests now")
+                self.assertEqual(watcher.last_rowid, 5)
+
+                # Polling again returns empty without opening SQLite.
+                with mock.patch("mogmux.mouse_daemon.sqlite3.connect") as mock_connect2:
+                    self.assertEqual(watcher.poll_new_dictations(db_path, now=poll_now), [])
+                mock_connect2.assert_not_called()
+            finally:
+                conn.close()
+
+            # Missing DB returns empty gracefully.
+            missing_watcher = WisprWatcher()
+            self.assertEqual(missing_watcher.init_cursor(Path(tmp) / "nope.sqlite"), 0)
+            self.assertEqual(missing_watcher.poll_new_dictations(Path(tmp) / "nope.sqlite"), [])
+
+
+class PastedTailAndDeliverEnterTests(unittest.TestCase):
+    def test_screen_contains_pasted_tail_matching(self) -> None:
+        self.assertTrue(
+            screen_contains_pasted_tail(
+                "\x1b[32m> please implement the\n  dark mode toggle\x1b[0m",
+                "Please implement the dark mode toggle.",
+            )
+        )
+        self.assertTrue(
+            screen_contains_pasted_tail("> fix a bug", "please fix a bug")
+        )
+        self.assertTrue(
+            screen_contains_pasted_tail(
+                "> 请帮我检查一下\n这个函数的边界条件测试是否完整",
+                "请帮我检查一下这个函数的边界条件测试是否完整",
+            )
+        )
+        self.assertFalse(screen_contains_pasted_tail("> ", "run tests"))
+        self.assertFalse(screen_contains_pasted_tail("> hello world", ""))
+
+    def test_deliver_wispr_enter_agent_guard_and_delivery(self) -> None:
+        tabs = [{"tab_id": 0, "active": True, "are_floating_panes_visible": False}]
+
+        # Focused plain zsh pane -> MUST reject and never send Enter.
+        shell_panes = [
+            {
+                "id": 2,
+                "is_plugin": False,
+                "is_floating": False,
+                "is_suppressed": False,
+                "is_focused": True,
+                "terminal_command": "/bin/zsh",
+                "tab_id": 0,
+            }
+        ]
+        with (
+            mock.patch("mogmux.mouse_daemon.time.sleep"),
+            mock.patch("mogmux.mouse_daemon.list_panes", return_value=shell_panes),
+            mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
+            mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
+            mock.patch("mogmux.mouse_daemon.write_bytes") as mock_wb,
+        ):
+            ok, msg = deliver_wispr_enter("mogmux", "ls -la", delay_ms=200)
+        self.assertFalse(ok)
+        self.assertEqual(msg, "not an agent pane")
+        mock_wb.assert_not_called()
+
+        # Focused agent pane -> polls dump_screen until pasted tail appears, then sends byte 13.
+        agent_panes = [
+            {
+                "id": 1,
+                "is_plugin": False,
+                "is_floating": False,
+                "is_suppressed": False,
+                "is_focused": True,
+                "terminal_command": "mog _pane --agent claude",
+                "tab_id": 0,
+            }
+        ]
+        screens = iter(["> ", "> check the auth tests"])
+        with (
+            mock.patch("mogmux.mouse_daemon.time.sleep") as mock_sleep,
+            mock.patch("mogmux.mouse_daemon.list_panes", return_value=agent_panes),
+            mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
+            mock.patch(
+                "mogmux.mouse_daemon.list_pane_states",
+                return_value=[{"pane_id": "terminal_1", "agent": "claude"}],
+            ),
+            mock.patch("mogmux.mouse_daemon.dump_screen", side_effect=lambda *a: next(screens, "")) as mock_dump,
+            mock.patch("mogmux.mouse_daemon.write_bytes", return_value=True) as mock_wb,
+        ):
+            ok2, pane_id2 = deliver_wispr_enter(
+                "mogmux",
+                "check the auth tests",
+                delay_ms=200,
+                max_wait_ms=900,
+            )
+        self.assertTrue(ok2)
+        self.assertEqual(pane_id2, "terminal_1")
+        self.assertEqual(mock_dump.call_count, 2)
+        mock_wb.assert_called_once_with("mogmux", "terminal_1", 13)
+        self.assertGreaterEqual(mock_sleep.call_count, 1)
+
+        # Deadline expiry bounded cleanly when dump_screen never matches & sleep is mocked.
+        with (
+            mock.patch("mogmux.mouse_daemon.time.sleep"),
+            mock.patch("mogmux.mouse_daemon.list_panes", return_value=agent_panes),
+            mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
+            mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
+            mock.patch("mogmux.mouse_daemon.dump_screen", return_value="> empty") as mock_dump2,
+            mock.patch("mogmux.mouse_daemon.write_bytes", return_value=True) as mock_wb2,
+        ):
+            ok3, pane_id3 = deliver_wispr_enter("mogmux", "hello world", delay_ms=100, max_wait_ms=300)
+        self.assertTrue(ok3)
+        self.assertEqual(pane_id3, "terminal_1")
+        self.assertLessEqual(mock_dump2.call_count, 10)
+        mock_wb2.assert_called_once_with("mogmux", "terminal_1", 13)
+
+
+class MacosHelpersTests(unittest.TestCase):
+    def test_get_frontmost_window_if_owner_z_order_and_guards(self) -> None:
+        # Skips layer != 0 and hidden 44pt fullscreen titlebar, selects WezTerm when frontmost.
+        windows_wez_front = [
+            (25, "ControlCenter", (0.0, 0.0, 300.0, 300.0)),
+            (0, "WezTerm", (0.0, -44.0, 2560.0, 44.0)),
+            (0, "WezTerm", (0.0, 0.0, 2560.0, 1440.0)),
+            (0, "Safari", (100.0, 100.0, 1000.0, 800.0)),
+        ]
+        self.assertEqual(
+            _select_frontmost_owner_window(windows_wez_front, "WezTerm"),
+            (0.0, 0.0, 2560.0, 1440.0),
+        )
+
+        # Pauses immediately when another app is frontmost, even if WezTerm is behind it.
+        windows_safari_front = [
+            (0, "WezTerm", (0.0, -44.0, 2560.0, 44.0)),
+            (0, "Safari", (100.0, 100.0, 1000.0, 800.0)),
+            (0, "WezTerm", (0.0, 0.0, 2560.0, 1440.0)),
+        ]
+        self.assertIsNone(_select_frontmost_owner_window(windows_safari_front, "WezTerm"))
+
+        with mock.patch("mogmux.mouse_daemon.sys.platform", "linux"):
+            self.assertIsNone(get_frontmost_window_if_owner("WezTerm"))
+            self.assertIsNone(get_mouse_location())
+            self.assertFalse(is_mouse_button_down(0))
+
+        with (
+            mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+            mock.patch(
+                "mogmux.mouse_daemon._query_macos_cg",
+                return_value=((10.0, 20.0), windows_wez_front),
+            ),
+        ):
+            self.assertEqual(
+                get_frontmost_window_if_owner("WezTerm"),
+                (0.0, 0.0, 2560.0, 1440.0),
+            )
+
+        with (
+            mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+            mock.patch(
+                "mogmux.mouse_daemon._query_macos_cg",
+                return_value=((10.0, 20.0), windows_safari_front),
+            ),
+        ):
+            self.assertIsNone(get_frontmost_window_if_owner("WezTerm"))
+
+    def test_mouse_location_and_button_state_mocked_cg(self) -> None:
+        fake_cg = mock.MagicMock()
+        fake_cf = mock.MagicMock()
+        fake_cg.CGEventCreate.return_value = 0x1234
+        fake_cg.CGEventGetLocation.return_value = SimpleNamespace(x=412.5, y=288.25)
+        fake_cg.CGEventSourceButtonState.side_effect = lambda _state, btn: btn == 3
+
+        def _cdll(path: str):
+            return fake_cg if "CoreGraphics" in path else fake_cf
+
+        with (
+            mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+            mock.patch("mogmux.mouse_daemon.ctypes.CDLL", side_effect=_cdll),
+        ):
+            self.assertEqual(get_mouse_location(), (412.5, 288.25))
+            fake_cf.CFRelease.assert_called_once_with(0x1234)
+            self.assertFalse(is_mouse_button_down(0))
+            self.assertTrue(is_mouse_button_down(3))
+
+    def test_query_wezterm_active_pane(self) -> None:
+        sample = [
+            {"pane_id": 0, "is_active": False, "title": "other | zsh"},
+            {
+                "pane_id": 1,
+                "is_active": True,
+                "title": "mogmux | Tab #1",
+                "size": {"cols": 160, "rows": 48, "pixel_width": 1600, "pixel_height": 960, "dpi": 144},
+            },
+        ]
+        ok_res = subprocess.CompletedProcess(args=[], returncode=0, stdout=json.dumps(sample), stderr="")
+        with (
+            mock.patch("mogmux.mouse_daemon.shutil.which", return_value="/usr/local/bin/wezterm"),
+            mock.patch("mogmux.mouse_daemon.subprocess.run", return_value=ok_res) as mock_run,
+        ):
+            pane = query_wezterm_active_pane()
+        self.assertIsNotNone(pane)
+        self.assertEqual(pane["pane_id"], 1)
+        self.assertEqual(
+            mock_run.call_args.args[0],
+            ["/usr/local/bin/wezterm", "cli", "list", "--format", "json"],
+        )
+
+        with (
+            mock.patch("mogmux.mouse_daemon.shutil.which", return_value=None),
+            mock.patch("mogmux.mouse_daemon.os.path.isfile", return_value=False),
+        ):
+            self.assertIsNone(query_wezterm_active_pane())
+
+
+class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
+    def test_flags_and_flock_lifecycle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                cfg = load_config(Path(tmp) / "missing.toml")
+                self.assertEqual(load_mouse_flags("sess-a", cfg), (True, True))
+
+                save_mouse_flags("sess-a", hover_focus=False, cfg=cfg)
+                self.assertEqual(load_mouse_flags("sess-a", cfg), (False, True))
+                self.assertTrue(mouse_flags_path("sess-a").is_file())
+
+                # Real flock acquisition & probe
+                self.assertEqual(_probe_lock("sess-a"), (False, None))
+                lock = _acquire_mouse_lock("sess-a")
+                self.assertIsNotNone(lock)
+                try:
+                    self.assertTrue(mouse_lock_path("sess-a").is_file())
+                    running, pid = _probe_lock("sess-a")
+                    self.assertTrue(running)
+                    self.assertEqual(pid, os.getpid())
+                    self.assertIsNone(_acquire_mouse_lock("sess-a"))
+
+                    # ensure_mouse_daemon returns True without spawning when lock is held
+                    with (
+                        mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+                        mock.patch("mogmux.mouse_daemon.subprocess.Popen") as mock_popen,
+                    ):
+                        self.assertTrue(ensure_mouse_daemon("sess-a", cfg=cfg))
+                    mock_popen.assert_not_called()
+                finally:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+                    lock.close()
+
+                # When unlocked, ensure_mouse_daemon spawns detached `_mouse`
+                with (
+                    mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+                    mock.patch("mogmux.mouse_daemon.subprocess.Popen") as mock_popen,
+                ):
+                    self.assertTrue(ensure_mouse_daemon("sess-a", config_path="/tmp/c.toml", cfg=cfg))
+                cmd = mock_popen.call_args.args[0]
+                self.assertEqual(cmd[-4:], ["_mouse", "sess-a", "--config", "/tmp/c.toml"])
+
+                # Disabled both flags -> ensure_mouse_daemon returns False
+                save_mouse_flags("sess-a", hover_focus=False, wispr_auto_enter=False, cfg=cfg)
+                with (
+                    mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+                    mock.patch("mogmux.mouse_daemon.subprocess.Popen") as mock_popen2,
+                ):
+                    self.assertFalse(ensure_mouse_daemon("sess-a", cfg=cfg))
+                mock_popen2.assert_not_called()
+
+    def test_stop_mouse_daemon_mocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                with (
+                    mock.patch("mogmux.mouse_daemon._probe_lock", side_effect=[(True, 99999), (False, None)]),
+                    mock.patch("mogmux.mouse_daemon.os.kill") as mock_kill,
+                ):
+                    self.assertTrue(stop_mouse_daemon("mogmux"))
+                mock_kill.assert_called_once()
+
+                with mock.patch("mogmux.mouse_daemon._probe_lock", return_value=(False, None)):
+                    self.assertFalse(stop_mouse_daemon("mogmux"))
+
+    def test_run_mouse_daemon_hover_wispr_and_session_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "Wispr Flow" / "flow.sqlite"
+            conn = _create_wispr_db(db_path)
+            try:
+                cfg = load_config(Path(tmp) / "missing.toml")
+                cfg["mouse"]["wispr_db_path"] = str(db_path)
+                cfg["mouse"]["hover_dwell_ms"] = 0
+
+                panes = [
+                    {
+                        "id": 1,
+                        "is_plugin": False,
+                        "is_floating": False,
+                        "is_suppressed": False,
+                        "is_focused": True,
+                        "terminal_command": "mog _pane --agent agy",
+                        "pane_x": 0,
+                        "pane_y": 0,
+                        "pane_columns": 80,
+                        "pane_rows": 40,
+                        "tab_id": 0,
+                    },
+                    {
+                        "id": 2,
+                        "is_plugin": False,
+                        "is_floating": False,
+                        "is_suppressed": False,
+                        "is_focused": False,
+                        "terminal_command": "mog _pane --agent claude",
+                        "pane_x": 80,
+                        "pane_y": 0,
+                        "pane_columns": 80,
+                        "pane_rows": 40,
+                        "tab_id": 0,
+                    },
+                ]
+                tabs = [{"tab_id": 0, "active": True, "are_floating_panes_visible": False}]
+                wt_pane = {
+                    "is_active": True,
+                    "title": "mogmux | Tab #1",
+                    "size": {"cols": 160, "rows": 40, "pixel_width": 1600, "pixel_height": 800, "dpi": 72},
+                }
+
+                focus_calls: list[tuple[str, str]] = []
+                wispr_calls: list[tuple[str, str]] = []
+
+                def _fake_sleep(_sec: float) -> None:
+                    if not wispr_calls:
+                        conn.execute(
+                            "INSERT INTO History (timestamp, app, status, pastedText, formattedText, transcriptCommand) "
+                            "VALUES (?, ?, ?, ?, ?, ?)",
+                            (
+                                9999999999.0,
+                                "com.github.wez.wezterm",
+                                "pasted",
+                                "run tests now",
+                                "Run tests now.",
+                                None,
+                            ),
+                        )
+                        conn.commit()
+
+                with (
+                    mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
+                    mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1600.0, 800.0)),
+                    mock.patch("mogmux.mouse_daemon.get_mouse_location", return_value=(1000.0, 100.0)),
+                    mock.patch("mogmux.mouse_daemon.is_mouse_button_down", return_value=False),
+                    mock.patch("mogmux.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
+                    mock.patch("mogmux.mouse_daemon.list_panes", return_value=panes),
+                    mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
+                    mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.mouse_daemon.list_sessions", return_value=[("mogmux", False)]),
+                    mock.patch(
+                        "mogmux.mouse_daemon.focus_pane_id",
+                        side_effect=lambda s, p: focus_calls.append((s, p)) or True,
+                    ),
+                    mock.patch(
+                        "mogmux.mouse_daemon.deliver_wispr_enter",
+                        side_effect=lambda s, txt, **_kw: wispr_calls.append((s, txt)) or (True, "terminal_2"),
+                    ),
+                    mock.patch("mogmux.mouse_daemon.time.sleep", side_effect=_fake_sleep),
+                ):
+                    rc = run_mouse_daemon("mogmux", cfg, max_iterations=2)
+
+                self.assertEqual(rc, 0)
+                self.assertEqual(focus_calls, [("mogmux", "terminal_2")])
+                self.assertEqual(wispr_calls, [("mogmux", "run tests now")])
+
+                # Session disappearance stops daemon cleanly after 3 consecutive misses.
+                with (
+                    mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
+                    mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", return_value=None),
+                    mock.patch("mogmux.mouse_daemon.list_sessions", return_value=[]),
+                    mock.patch("mogmux.mouse_daemon.time.sleep"),
+                ):
+                    rc_gone = run_mouse_daemon(
+                        "mogmux",
+                        cfg,
+                        max_iterations=10,
+                        session_check_interval=0.0,
+                    )
+                self.assertEqual(rc_gone, 0)
+            finally:
+                conn.close()
+
+    def test_cli_mouse_commands_and_doctor_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "missing.toml"
+            env = {"MOGMUX_STATE_DIR": tmp}
+            with ExitStack() as stack:
+                stack.enter_context(mock.patch.dict(os.environ, env, clear=False))
+                stack.enter_context(mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"))
+                mock_ensure = stack.enter_context(
+                    mock.patch("mogmux.mouse_daemon.ensure_mouse_daemon", return_value=True)
+                )
+                mock_stop = stack.enter_context(
+                    mock.patch("mogmux.mouse_daemon.stop_mouse_daemon", return_value=True)
+                )
+
+                # status --json
+                out_status = io.StringIO()
+                with redirect_stdout(out_status):
+                    rc = main(["mouse", "status", "-s", "work", "--json", "--config", str(cfg_file)])
+                self.assertEqual(rc, 0)
+                st = json.loads(out_status.getvalue())
+                self.assertEqual(st["session"], "work")
+                self.assertFalse(st["running"])
+                self.assertTrue(st["hover_focus"])
+                self.assertTrue(st["wispr_auto_enter"])
+
+                # hover-off preserves wispr_auto_enter=True
+                out_ho = io.StringIO()
+                with redirect_stdout(out_ho):
+                    rc = main(["mouse", "hover-off", "-s", "work", "--json", "--config", str(cfg_file)])
+                self.assertEqual(rc, 0)
+                ho = json.loads(out_ho.getvalue())
+                self.assertFalse(ho["hover_focus"])
+                self.assertTrue(ho["wispr_auto_enter"])
+
+                # wispr-on ensures daemon starts
+                out_wo = io.StringIO()
+                with redirect_stdout(out_wo):
+                    rc = main(["mouse", "wispr-on", "-s", "work", "--json", "--config", str(cfg_file)])
+                self.assertEqual(rc, 0)
+                mock_ensure.assert_called()
+
+                # off disables both & stops daemon
+                out_off = io.StringIO()
+                with redirect_stdout(out_off):
+                    rc = main(["mouse", "off", "-s", "work", "--json", "--config", str(cfg_file)])
+                self.assertEqual(rc, 0)
+                off_payload = json.loads(out_off.getvalue())
+                self.assertFalse(off_payload["hover_focus"])
+                self.assertFalse(off_payload["wispr_auto_enter"])
+                mock_stop.assert_called_once_with("work")
+
+                # start fails cleanly when both flags disabled
+                err_start = io.StringIO()
+                with redirect_stderr(err_start):
+                    rc_fail = main(["mouse", "start", "-s", "work", "--config", str(cfg_file)])
+                self.assertEqual(rc_fail, 1)
+
+                # on enables both and starts daemon
+                with redirect_stdout(io.StringIO()):
+                    rc_on = main(["mouse", "on", "-s", "work", "--config", str(cfg_file)])
+                self.assertEqual(rc_on, 0)
+                self.assertEqual(load_mouse_flags("work"), (True, True))
+
+                # stop & start
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(["mouse", "stop", "-s", "work", "--config", str(cfg_file)]), 0)
+                    self.assertEqual(main(["mouse", "start", "-s", "work", "--config", str(cfg_file)]), 0)
+
+                # _mouse hidden subcommand
+                with mock.patch("mogmux.mouse_daemon.run_mouse_daemon", return_value=0) as mock_run_d:
+                    self.assertEqual(main(["_mouse", "work", "--config", str(cfg_file)]), 0)
+                mock_run_d.assert_called_once()
+
+                # doctor mouse check: warn when stopped -> ok when fix=True -> ok disabled when flags off
+                cfg = load_config(cfg_file)
+                with (
+                    mock.patch("mogmux.doctor.sys.platform", "darwin"),
+                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
+                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
+                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True) as mock_doc_fix,
+                ):
+                    rep_warn = run_doctor(cfg, "work", fix=False, config_override=str(cfg_file))
+                    mouse_warn = {c["name"]: c for c in rep_warn["checks"]}["mouse"]
+                    self.assertEqual(mouse_warn["status"], "warn")
+                    self.assertIn("mog mouse start", mouse_warn["detail"])
+
+                    rep_fix = run_doctor(cfg, "work", fix=True, config_override=str(cfg_file))
+                    mouse_fix = {c["name"]: c for c in rep_fix["checks"]}["mouse"]
+                    self.assertEqual(mouse_fix["status"], "ok")
+                    mock_doc_fix.assert_called_once()
+
+                    save_mouse_flags("work", hover_focus=False, wispr_auto_enter=False, cfg=cfg)
+                    rep_off = run_doctor(cfg, "work", fix=False, config_override=str(cfg_file))
+                    mouse_off = {c["name"]: c for c in rep_off["checks"]}["mouse"]
+                    self.assertEqual(mouse_off["status"], "ok")
+                    self.assertIn("disabled", mouse_off["detail"].lower())
+
+                # _cmd_launch invokes ensure_mouse_daemon for both new session and attach
+                with (
+                    mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    mock.patch("mogmux.cli.list_sessions", side_effect=[[], [("work", False)]]),
+                    mock.patch("mogmux.cli.should_play_splash", return_value=False),
+                    mock.patch("mogmux.cli.ensure_mouse_daemon") as mock_launch_mouse,
+                    mock.patch("os.execvp"),
+                ):
+                    main(["launch", "-s", "work", "--no-splash", "--config", str(cfg_file)])
+                    main(["launch", "-s", "work", "--no-splash", "--config", str(cfg_file)])
+                self.assertEqual(mock_launch_mouse.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
