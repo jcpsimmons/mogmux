@@ -1035,6 +1035,15 @@ def _acknowledge_pane_click(session: str, pane_id: str, cfg: dict[str, Any]) -> 
         play_cue("ack_combo", cfg, combo=combo)
     except Exception:
         pass
+    try:
+        from mogmux.retro_fx import record_streak_clear
+        from mogmux.scores import record_score_event
+
+        streak_info = record_streak_clear(session, cfg, trigger_sfx=False)
+        streak_n = int(streak_info.get("streak") or 0)
+        record_score_event("click_ack", cfg=cfg, session=session, pane_id=pane_id, streak=streak_n)
+    except Exception:
+        pass
     return True
 
 

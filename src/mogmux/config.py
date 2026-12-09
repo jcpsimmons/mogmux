@@ -88,6 +88,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "snapshots": {
         "auto_interval_seconds": 60,
     },
+    "retro": {
+        "crt_clear": True,
+        "glitch_titles": True,
+        "streak_banners": True,
+        "pet_enabled": False,
+        "vibe_volume": 0.20,
+        "vibe_threshold": 4,
+        "arcade_initials": "",
+    },
     "mouse": {
         "hover_focus": True,
         "hover_dwell_ms": 120,
@@ -244,6 +253,15 @@ settle_seconds = 2.5          # wait N seconds after done/idle before dispatchin
 
 [snapshots]
 auto_interval_seconds = 60    # watcher auto-checkpoint interval in seconds (0 disables)
+
+[retro]
+crt_clear = true              # 160ms horizontal CRT beam collapse header FX on /clear
+glitch_titles = true          # scramble-decode animation when 1-3 word titles lock in
+streak_banners = true         # escalating Synthworld streak toast banners on fast acks
+pet_enabled = false           # desktop click-through pixel mascot overlay (`mog pet on`)
+vibe_volume = 0.20            # ambient Synthworld hum volume multiplier (`mog vibe on`)
+vibe_threshold = 4            # working panes count required to swell vibe chill -> hyper
+arcade_initials = ""          # 3-char initials for `mog scores` leaderboard (auto-derived if blank)
 
 [mouse]
 hover_focus = true            # focus hovered agent pane after dwell on macOS WezTerm

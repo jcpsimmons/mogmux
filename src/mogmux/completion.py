@@ -74,6 +74,11 @@ _mog() {
     'serve:Start localhost/Tailscale companion web cockpit'
     'context-inject:Inspect or toggle automatic zero-bloat agent context injection'
     'help:Show CLI help or compact AI cheat sheet (--agent)'
+    'scores:Show retro arcade high-score cabinet and leaderboard'
+    'pet:Toggle click-through pixel cyber-pet overlay'
+    'vibe:Toggle ambient Synthworld hum loop daemon'
+    'konami:Play Synthworld neon wireframe tunnel'
+    'cart:Render shareable Atari cartridge PNG / ANSI card'
     'clear-at:Send /clear + Enter to the Zellij pane at a cell or cursor'
     'zoom-at:Toggle fullscreen zoom on the Zellij pane at a cell or cursor'
     'clone-at:Clone the Zellij pane at a cell or cursor into a new pane'
@@ -565,6 +570,45 @@ _mog() {
             '(-h --help)'{-h,--help}'[Show help]' \
             '--agent[Print compact cheat sheet for AI agents]' \
             '--json[Output JSON]'
+          ;;
+        scores)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--initials[Set 3-char initials]:initials:' \
+            '--today[Highlight today'\''s score]' \
+            '--reset[Clear high scores]' \
+            '(-y --yes)'{-y,--yes}'[Confirm reset]' \
+            '--json[Output JSON]'
+          ;;
+        pet)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '1:action:(status on off toggle once)'
+          ;;
+        vibe)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '1:action:(status on off toggle chill hyper)'
+          ;;
+        konami)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--duration[Tunnel duration in seconds]:seconds:' \
+            '--static[Print single frame and exit]' \
+            '--no-color[Disable ANSI colors]'
+          ;;
+        cart)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-o --output)'{-o,--output}'[Output PNG path]:file:_files' \
+            '--ansi[Render ANSI cartridge card to terminal]' \
+            '--open[Open PNG after saving]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions'
           ;;
         completion)
           _arguments \
