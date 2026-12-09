@@ -44,6 +44,7 @@ from mogmux.layout import (
     parse_terminal_command,
 )
 from mogmux.navigator import VALID_STATUSES, cmd_next
+from mogmux.peek import cmd_digest, cmd_peek
 from mogmux.presets import apply_preset_to_config, cmd_preset, validate_preset_name
 from mogmux.renamer import cmd_rename
 from mogmux.sender import cmd_send
@@ -1075,6 +1076,84 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Path to config.toml",
     )
 
+    p_peek = sub.add_parser(
+        "peek",
+        help="Peek at the trimmed scrollback tail of a pane without switching focus",
+    )
+    p_peek.add_argument(
+        "target",
+        nargs="?",
+        help="Target pane ID (3 or terminal_3) or title substring",
+    )
+    p_peek.add_argument(
+        "-n",
+        "--lines",
+        type=int,
+        default=15,
+        help="Number of trailing lines to show (default: 15)",
+    )
+    p_peek.add_argument(
+        "--full",
+        action="store_true",
+        help="Capture full scrollback instead of viewport only",
+    )
+    p_peek.add_argument(
+        "--ansi",
+        action="store_true",
+        help="Preserve ANSI colors and styling",
+    )
+    p_peek.add_argument("--json", action="store_true", help="Output JSON")
+    p_peek.add_argument(
+        "--wait",
+        action="store_true",
+        help="Wait for q or Enter before closing (for floating popup usage)",
+    )
+    p_peek.add_argument(
+        "-s",
+        "--session",
+        default=argparse.SUPPRESS,
+        help="Zellij session name",
+    )
+    p_peek.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help="Path to config.toml",
+    )
+
+    p_digest = sub.add_parser(
+        "digest",
+        help="Show a compact multi-pane tail digest for waiting, ready, and idle panes",
+    )
+    p_digest.add_argument(
+        "--all",
+        action="store_true",
+        help="Include all non-plugin panes (working, fresh, and untracked)",
+    )
+    p_digest.add_argument(
+        "-n",
+        "--lines",
+        type=int,
+        default=4,
+        help="Number of trailing lines per pane (default: 4)",
+    )
+    p_digest.add_argument(
+        "--summarize",
+        action="store_true",
+        help="Include a concise 1-line summary alongside each pane tail",
+    )
+    p_digest.add_argument("--json", action="store_true", help="Output JSON")
+    p_digest.add_argument(
+        "-s",
+        "--session",
+        default=argparse.SUPPRESS,
+        help="Zellij session name",
+    )
+    p_digest.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help="Path to config.toml",
+    )
+
     p_completion = sub.add_parser("completion", help="Print shell completion script (zsh)")
     p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
 
@@ -1230,6 +1309,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_doctor(args, mogmux_bin=_resolve_mogmux_bin())
     if cmd == "send":
         return cmd_send(args)
+    if cmd == "peek":
+        return cmd_peek(args)
+    if cmd == "digest":
+        return cmd_digest(args)
     if cmd == "completion":
         sys.stdout.write(render_completion(args.shell))
         return 0
