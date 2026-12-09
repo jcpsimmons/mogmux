@@ -333,6 +333,8 @@ def render_dashboard_lines(
     status_msg: str = "",
     sound_on: bool | None = None,
     redacted: bool = False,
+    pet_lines: list[str] | None = None,
+    toast: dict[str, Any] | None = None,
 ) -> list[str]:
     """Render a deterministic plain-text table snapshot of dashboard rows."""
     width = max(1, int(width))
@@ -445,9 +447,21 @@ def render_dashboard_lines(
                 line = f"{line}  {_truncate_display(prompt, prompt_w)}"
             lines.append(_truncate_display(line.rstrip(), width))
 
-    if status_msg:
-        lines.append(_truncate_display(f"  {status_msg}", width))
+    effective_status = status_msg
+    if not effective_status and toast:
+        try:
+            from mogmux.retro_fx import render_toast_banner
+
+            effective_status = render_toast_banner(toast, width=width)
+        except Exception:
+            effective_status = ""
+
+    if effective_status:
+        lines.append(_truncate_display(f"  {effective_status}", width))
     lines.append(_truncate_display(_FOOTER_HINTS, width))
+    if pet_lines:
+        for pline in pet_lines[:3]:
+            lines.append(_truncate_display(f"  {pline}", width))
     return lines
 
 
@@ -517,6 +531,7 @@ def _draw_curses_frame(
     selected: int,
     max_y: int,
     has_status_msg: bool,
+    extra_footer: int = 0,
 ) -> None:
     stdscr.erase()
     if max_y <= 0:
@@ -524,7 +539,7 @@ def _draw_curses_frame(
         return
 
     header_count = 2
-    footer_count = 2 if has_status_msg else 1
+    footer_count = (2 if has_status_msg else 1) + max(0, int(extra_footer))
     body_lines = lines[header_count : len(lines) - footer_count]
     footer_lines = lines[len(lines) - footer_count :]
 
@@ -577,8 +592,17 @@ def _curses_loop(
 
     selected = 0
     status_msg = ""
+    tick = 0
+    konami = None
+    try:
+        from mogmux.konami import KonamiDetector
+
+        konami = KonamiDetector()
+    except Exception:
+        konami = None
 
     while True:
+        tick += 1
         rows = collect_dashboard_rows(session, cfg)
         if rows:
             selected = max(0, min(selected, len(rows) - 1))
@@ -589,6 +613,8 @@ def _curses_loop(
         draw_width = max(1, max_x - 1)
         sound_flag = None
         redact_flag = False
+        pet_lines: list[str] | None = None
+        active_toast: dict[str, Any] | None = None
         try:
             from mogmux.atari_sfx import is_sound_enabled
             from mogmux.redact import is_redacted
@@ -597,6 +623,16 @@ def _curses_loop(
             redact_flag = is_redacted(session)
         except Exception:
             pass
+        try:
+            from mogmux.pet import render_ascii_pet
+            from mogmux.retro_fx import read_active_toast
+
+            active_toast = read_active_toast(session)
+            if max_y >= 10:
+                pet_lines = render_ascii_pet(rows, tick=tick)
+        except Exception:
+            pass
+        has_footer_status = bool(status_msg) or bool(active_toast)
         lines = render_dashboard_lines(
             session,
             rows,
@@ -605,6 +641,8 @@ def _curses_loop(
             status_msg=status_msg,
             sound_on=sound_flag,
             redacted=redact_flag,
+            pet_lines=pet_lines,
+            toast=active_toast,
         )
         _draw_curses_frame(
             stdscr,
@@ -612,10 +650,27 @@ def _curses_loop(
             rows=rows,
             selected=selected,
             max_y=max_y,
-            has_status_msg=bool(status_msg),
+            has_status_msg=has_footer_status,
+            extra_footer=len(pet_lines) if pet_lines else 0,
         )
 
         ch = stdscr.getch()
+        if konami is not None and ch != -1 and ch != curses.KEY_RESIZE:
+            try:
+                if konami.feed(ch):
+                    from mogmux.konami import play_konami_curses
+                    from mogmux.scores import record_score_event
+
+                    play_konami_curses(
+                        stdscr,
+                        cfg=cfg,
+                        restore_timeout_ms=max(50, int(interval * 1000)),
+                    )
+                    record_score_event("overdrive_6up", cfg=cfg, session=session)
+                    status_msg = "SYNTHWORLD OVERDRIVE UNLOCKED!"
+                    continue
+            except Exception:
+                pass
         if ch == -1 or ch == curses.KEY_RESIZE:
             continue
         if ch in (ord("q"), ord("Q"), 27):

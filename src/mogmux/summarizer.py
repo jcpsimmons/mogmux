@@ -395,6 +395,21 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
         save_pane_state(session, pane_id, fresh)
 
         if not fresh.get("flash_token"):
+            try:
+                from mogmux.retro_fx import animate_glitch_title
+
+                animate_glitch_title(
+                    session,
+                    pane_id,
+                    cfg,
+                    agent_name=str(fresh.get("agent") or "claude"),
+                    status=str(fresh.get("status") or "working"),
+                    task_title=new_title,
+                    stalled=is_stalled(cfg, fresh),
+                    cwd=str(fresh.get("cwd") or ""),
+                )
+            except Exception:
+                pass
             apply_pane_appearance(
                 cfg=cfg,
                 session=session,

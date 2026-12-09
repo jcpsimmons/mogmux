@@ -694,6 +694,14 @@ def cmd_clear_at(args: argparse.Namespace) -> int:
         play_cue("clear", cfg)
     except Exception:
         pass
+    try:
+        from mogmux.retro_fx import play_crt_clear_fx
+        from mogmux.scores import record_score_event
+
+        play_crt_clear_fx(session, term_id, cfg)
+        record_score_event("clear_pane", cfg=cfg, session=session, pane_id=term_id)
+    except Exception:
+        pass
 
     _emit_clear_result(
         {

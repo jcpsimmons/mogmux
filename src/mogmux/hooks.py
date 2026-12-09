@@ -499,6 +499,12 @@ def handle_agy_hook(
                 session, pane_id, "agy", "turn_done", state, since=prev_since, now=now, cwd=cwd
             )
             _hook_play_cue("done", cfg, agent="agy")
+            try:
+                from mogmux.scores import record_score_event
+
+                record_score_event("turn_done", cfg=cfg, session=session, pane_id=pane_id)
+            except Exception:
+                pass
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
@@ -799,6 +805,12 @@ def handle_claude_hook(
                 session, pane_id, "claude", "turn_done", state, since=prev_since, now=now, cwd=cwd
             )
             _hook_play_cue("done", cfg, agent="claude")
+            try:
+                from mogmux.scores import record_score_event
+
+                record_score_event("turn_done", cfg=cfg, session=session, pane_id=pane_id)
+            except Exception:
+                pass
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override

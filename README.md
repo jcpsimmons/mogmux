@@ -132,6 +132,13 @@ mog setup-terminal                      # auto-configure WezTerm, Ghostty, Kitty
 mog context-inject status|on|off        # zero-bloat (~55 tok) `mog help --agent` pointer
 mog help --agent                        # token-efficient subcommand cheat sheet for LLMs
 
+# Retro-whimsical extras (Synthworld edition)
+mog pet on                              # click-through pixel mascot dashing to attention panes
+mog vibe on                             # ambient Synthworld hum (swells at 4+ busy panes)
+mog scores                              # retro 3-initial arcade high-score cabinet
+mog cart                                # export shareable Atari cartridge PNG / ANSI flex card
+mog konami                              # Synthworld neon wireframe tunnel (or ↑↑↓↓←→←→BA in mog top)
+
 # Snap open tiled panes in the active tab into balanced equal rows (e.g. 5 -> 2 + 3)
 mog balance
 mog balance --rows 1   # equal-width columns

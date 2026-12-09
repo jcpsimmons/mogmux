@@ -26,6 +26,7 @@ from mogmux.agent_context import (
 from mogmux.alerts import cmd_alert
 from mogmux.atari_sfx import cmd_sound
 from mogmux.blast import cmd_blast
+from mogmux.cartridge import cmd_cart, configure_cart_parser
 from mogmux.clone_swap import cmd_clone, cmd_swap
 from mogmux.closer import cmd_close
 from mogmux.codex_hooks import install_codex_hooks, uninstall_codex_hooks
@@ -54,6 +55,7 @@ from mogmux.hooks import (
     uninstall_claude_hooks,
 )
 from mogmux.inbox import cmd_inbox
+from mogmux.konami import cmd_konami
 from mogmux.layout import (
     balanced_row_counts,
     generate_balance_layout_kdl,
@@ -66,17 +68,20 @@ from mogmux.mouse_daemon import cmd__mouse, cmd_mouse, ensure_mouse_daemon
 from mogmux.navigator import VALID_STATUSES, cmd_next
 from mogmux.onboard import cmd_onboard, configure_onboard_parser
 from mogmux.peek import cmd_digest, cmd_peek
+from mogmux.pet import cmd__pet, cmd_pet, configure_hidden_pet_parser, configure_pet_parser
 from mogmux.presets import apply_preset_to_config, cmd_preset, validate_preset_name
 from mogmux.queue import cmd_queue
 from mogmux.race import cmd_race, configure_race_parser
 from mogmux.redact import cmd_redact
 from mogmux.relay import cmd_relay, configure_relay_parser
 from mogmux.renamer import cmd_rename
+from mogmux.scores import cmd_scores, configure_scores_parser
 from mogmux.sender import cmd_send
 from mogmux.snapshots import cmd_restore, cmd_save
 from mogmux.splash import cmd_splash, play_splash, should_play_splash
 from mogmux.templates import cmd_template, launch_template
 from mogmux.terminals import cmd_setup_terminal
+from mogmux.vibe import cmd__vibe, cmd_vibe, configure_hidden_vibe_parser, configure_vibe_parser
 from mogmux.state import (
     delete_pane_state,
     list_pane_states,
@@ -2012,6 +2017,39 @@ def _build_parser() -> argparse.ArgumentParser:
     p_help.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Session hint")
     p_help.add_argument("--pane", help="Pane ID hint")
 
+    p_scores = sub.add_parser(
+        "scores",
+        help="Retro arcade high-score cabinet and leaderboard",
+    )
+    configure_scores_parser(p_scores)
+
+    p_pet = sub.add_parser(
+        "pet",
+        help="Toggle click-through Synthworld pixel mascot running across your panes",
+    )
+    configure_pet_parser(p_pet)
+
+    p_vibe = sub.add_parser(
+        "vibe",
+        help="Ambient Synthworld modular synth loop daemon (swells on 4+ busy panes)",
+    )
+    configure_vibe_parser(p_vibe)
+
+    p_konami = sub.add_parser(
+        "konami",
+        help="Trigger the Synthworld neon wireframe tunnel Easter egg",
+    )
+    p_konami.add_argument("--duration", type=float, default=None, help="Tunnel duration in seconds")
+    p_konami.add_argument("--static", action="store_true", help="Print single frame and exit")
+    p_konami.add_argument("--no-color", action="store_true", help="Disable ANSI color escapes")
+    p_konami.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_cart = sub.add_parser(
+        "cart",
+        help="Generate a shareable Atari Cartridge PNG / ANSI flex card",
+    )
+    configure_cart_parser(p_cart)
+
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
     p_hook.add_argument("agent", choices=["agy", "claude", "codex"])
     p_hook.add_argument("event", nargs="?")
@@ -2052,6 +2090,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hidden_mouse = sub.add_parser("_mouse", help=argparse.SUPPRESS)
     p_hidden_mouse.add_argument("session")
     p_hidden_mouse.add_argument("--config")
+
+    p_hidden_pet = sub.add_parser("_pet", help=argparse.SUPPRESS)
+    configure_hidden_pet_parser(p_hidden_pet)
+
+    p_hidden_vibe = sub.add_parser("_vibe", help=argparse.SUPPRESS)
+    configure_hidden_vibe_parser(p_hidden_vibe)
 
     return parser
 
@@ -2171,6 +2215,16 @@ def main(argv: list[str] | None = None) -> int:
                 return int(exc.code or 0)
         parser.print_help()
         return 0
+    if cmd == "scores":
+        return cmd_scores(args)
+    if cmd == "pet":
+        return cmd_pet(args)
+    if cmd == "vibe":
+        return cmd_vibe(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "konami":
+        return cmd_konami(args)
+    if cmd == "cart":
+        return cmd_cart(args)
     if cmd == "hook":
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":
@@ -2196,5 +2250,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if cmd == "_mouse":
         return cmd__mouse(args)
+    if cmd == "_pet":
+        return cmd__pet(args)
+    if cmd == "_vibe":
+        return cmd__vibe(args)
     parser.print_help()
     return 2
