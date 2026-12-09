@@ -52,6 +52,9 @@ class _FakeCursesStdscr:
         if self._raise_on_nodelay:
             raise curses.error("nodelay unsupported")
 
+    def keypad(self, enabled: bool) -> None:
+        pass
+
     def timeout(self, ms: int) -> None:
         self.timeout_calls.append(ms)
 
@@ -486,6 +489,43 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         self.assertEqual(stdscr_color.nodelay_calls, [True, False])
         self.assertEqual(mock_init_pair.call_count, 5)
         self.assertEqual(mock_init_pair.call_args_list[0].args[0], 20)
+
+    def test_dashboard_konami_swallows_step9_b_and_unlocks_without_balancing(self) -> None:
+        from mogmux.dashboard import _curses_loop
+
+        # Feed UP UP DOWN DOWN LEFT RIGHT LEFT RIGHT b a then q
+        seq = [
+            curses.KEY_UP,
+            curses.KEY_UP,
+            curses.KEY_DOWN,
+            curses.KEY_DOWN,
+            curses.KEY_LEFT,
+            curses.KEY_RIGHT,
+            curses.KEY_LEFT,
+            curses.KEY_RIGHT,
+            ord("b"),
+            ord("a"),
+            ord("q"),
+        ]
+        scr = _FakeCursesStdscr(keys=seq, max_y=28, max_x=100)
+        balance_cb = mock.Mock(return_value="Balanced")
+        with (
+            mock.patch("mogmux.dashboard.collect_dashboard_rows", return_value=[]),
+            mock.patch("mogmux.dashboard.curses.curs_set"),
+            mock.patch("mogmux.konami.play_konami_curses", return_value=True) as mock_play_k,
+            mock.patch("mogmux.scores.record_score_event"),
+        ):
+            rc = _curses_loop(
+                scr,
+                "mogmux",
+                {"grid": {"session": "mogmux"}},
+                interval=1.0,
+                keep_open=False,
+                actions={"balance": balance_cb},
+            )
+        self.assertEqual(rc, 0)
+        mock_play_k.assert_called_once()
+        balance_cb.assert_not_called()
 
 
 if __name__ == "__main__":

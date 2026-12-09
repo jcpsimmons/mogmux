@@ -765,6 +765,9 @@ def play_konami_tunnel(
             stdin_fd = None
 
     try:
+        if stdin_fd is not None:
+            while _default_key_ready(stdin_fd):
+                pass
         out.write("\x1b[?1049h\x1b[?25l\x1b[2J")
         out.flush()
         _play_konami_audio(cfg)
@@ -773,7 +776,7 @@ def play_konami_tunnel(
             if key_ready_fn is not None:
                 if key_ready_fn():
                     break
-            elif stdin_fd is not None and _default_key_ready(stdin_fd):
+            elif stdin_fd is not None and idx >= 4 and _default_key_ready(stdin_fd):
                 break
 
             frame = render_tunnel_frame(idx, total_frames, cols, rows, use_color=use_color)
@@ -903,6 +906,12 @@ def play_konami_curses(
     if hasattr(stdscr, "nodelay"):
         try:
             stdscr.nodelay(True)
+        except Exception:
+            pass
+    flushinp_fn = getattr(curses, "flushinp", None)
+    if callable(flushinp_fn):
+        try:
+            flushinp_fn()
         except Exception:
             pass
 

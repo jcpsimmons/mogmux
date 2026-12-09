@@ -11,6 +11,12 @@ struct PetCommand: Decodable {
     let hide: Bool?
 }
 
+struct TrailPoint {
+    let x: Double
+    let y: Double
+    let bornAt: Double
+}
+
 enum PetMood: String {
     case alert
     case working
@@ -115,6 +121,21 @@ final class PetCanvasView: NSView {
     var flipSprite: Bool = false
     var isMoving: Bool = false
     var phase: Double = 0.0
+    var petScreenX: Double = 0.0
+    var petScreenY: Double = 0.0
+    var windowOriginTopLeftX: Double = 0.0
+    var windowOriginTopLeftY: Double = 0.0
+    var trail: [TrailPoint] = []
+    let trailTTL: Double = 0.65
+
+    private let rainbowBands: [(CGFloat, CGFloat, CGFloat)] = [
+        (1.00, 0.18, 0.59), // #FF2E97
+        (1.00, 0.48, 0.00), // #FF7A00
+        (1.00, 0.85, 0.40), // #FFD866
+        (0.20, 1.00, 0.53), // #33FF88
+        (0.00, 0.96, 1.00), // #00F5FF
+        (0.61, 0.36, 1.00), // #9B5CFF
+    ]
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -127,7 +148,9 @@ final class PetCanvasView: NSView {
 
         let px: CGFloat = 3.0
         let spriteSize: CGFloat = 16.0 * px
-        let spriteX: CGFloat = (bounds.width - spriteSize) * 0.5
+        let centerX: CGFloat = CGFloat(petScreenX - windowOriginTopLeftX)
+        let centerY: CGFloat = CGFloat(petScreenY - windowOriginTopLeftY)
+        let spriteX: CGFloat = centerX - spriteSize * 0.5
         var bobY: CGFloat = 0.0
 
         switch mood {
@@ -145,11 +168,14 @@ final class PetCanvasView: NSView {
             bobY += (Int(phase * 10.0) % 2 == 0) ? -1.5 : 0.0
         }
 
-        let spriteY: CGFloat = 24.0 + bobY
+        let spriteY: CGFloat = (centerY - spriteSize * 0.5) + bobY
+
+        // Draw 6-band Nyan/Synthworld pixel rainbow ribbon behind sprite
+        drawRainbowTrail(ctx: ctx)
 
         // Soft pixel ground shadow
         ctx.setFillColor(CGColor(srgbRed: 0.04, green: 0.02, blue: 0.12, alpha: 0.42))
-        ctx.fill(CGRect(x: spriteX + 10, y: 71, width: 28, height: 4))
+        ctx.fill(CGRect(x: spriteX + 10, y: spriteY + 47, width: 28, height: 4))
 
         // Select 16x16 frame
         let frame: [String]
@@ -184,7 +210,42 @@ final class PetCanvasView: NSView {
             }
         }
 
-        drawMoodOverlay(ctx: ctx, centerX: bounds.width * 0.5, topY: max(2.0, spriteY - 20.0))
+        drawMoodOverlay(ctx: ctx, centerX: centerX, topY: max(2.0, spriteY - 20.0))
+    }
+
+    private func drawRainbowTrail(ctx: CGContext) {
+        guard !trail.isEmpty else { return }
+        let bandH: CGFloat = 4.0
+        let totalH: CGFloat = bandH * CGFloat(rainbowBands.count)
+        let blockW: CGFloat = 6.0
+
+        for (idx, pt) in trail.enumerated() {
+            let age = phase - pt.bornAt
+            if age >= trailTTL { continue }
+            let life = max(0.0, min(1.0, 1.0 - age / trailTTL))
+            let alpha = CGFloat(0.90 * life)
+            let stepWave: CGFloat = ((idx / 2 + Int(phase * 12.0)) % 2 == 0) ? 0.0 : 2.5
+            let localX = CGFloat(pt.x - windowOriginTopLeftX) - blockW * 0.5
+            let localTopY = CGFloat(pt.y - windowOriginTopLeftY) - totalH * 0.5 + stepWave
+
+            for (bIdx, rgb) in rainbowBands.enumerated() {
+                ctx.setFillColor(CGColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: alpha))
+                ctx.fill(CGRect(x: localX, y: localTopY + CGFloat(bIdx) * bandH, width: blockW, height: bandH))
+            }
+
+            if idx % 5 == 0 {
+                let tw = (idx + Int(phase * 15.0)) % 3
+                let sx = localX + (tw == 0 ? 1.0 : -1.0)
+                let sy = (tw == 1) ? (localTopY - 5.0) : (localTopY + totalH + 3.0)
+                let sColor = tw == 0
+                    ? CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: alpha)
+                    : (tw == 1
+                        ? CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: alpha)
+                        : CGColor(srgbRed: 1.0, green: 0.85, blue: 0.40, alpha: alpha))
+                ctx.setFillColor(sColor)
+                ctx.fill(CGRect(x: sx, y: sy, width: 3.0, height: 3.0))
+            }
+        }
     }
 
     private func drawMoodOverlay(ctx: CGContext, centerX: CGFloat, topY: CGFloat) {
@@ -268,9 +329,10 @@ final class PetCanvasView: NSView {
 }
 
 final class PetOverlayController {
-    private let windowWidth: CGFloat = 96.0
-    private let windowHeight: CGFloat = 76.0
-    private let spriteCenterOffsetY: CGFloat = 48.0
+    private let spritePadX: Double = 48.0
+    private let spritePadY: Double = 46.0
+    private let trailTTL: Double = 0.65
+    private let maxTrailPoints: Int = 45
 
     private let window: OverlayWindow
     private let canvas: PetCanvasView
@@ -283,10 +345,11 @@ final class PetOverlayController {
     private var isHidden: Bool = true
     private var explicitFlip: Bool? = nil
     private var tickCount: Int = 0
+    private var trail: [TrailPoint] = []
     private var timer: Timer?
 
     init() {
-        let rect = NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight)
+        let rect = NSRect(x: 0, y: 0, width: 96.0, height: 92.0)
         window = OverlayWindow(
             contentRect: rect,
             styleMask: .borderless,
@@ -306,7 +369,7 @@ final class PetOverlayController {
         ]
         window.isReleasedWhenClosed = false
 
-        canvas = PetCanvasView(frame: NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight))
+        canvas = PetCanvasView(frame: NSRect(x: 0, y: 0, width: 96.0, height: 92.0))
         window.contentView = canvas
         window.orderOut(nil)
     }
@@ -322,6 +385,8 @@ final class PetOverlayController {
 
     func apply(_ cmd: PetCommand) {
         if cmd.hide == true {
+            trail.removeAll(keepingCapacity: true)
+            canvas.trail = []
             if !isHidden {
                 isHidden = true
                 window.orderOut(nil)
@@ -336,6 +401,7 @@ final class PetOverlayController {
                 currentX = nx
                 currentY = ny
                 hasPosition = true
+                trail.removeAll(keepingCapacity: true)
             }
         }
 
@@ -354,9 +420,27 @@ final class PetOverlayController {
 
         if isHidden && hasPosition {
             isHidden = false
-            positionWindow(x: currentX, y: currentY)
+            updateWindowBounds()
             window.orderFrontRegardless()
             canvas.needsDisplay = true
+        }
+    }
+
+    private func appendTrailSegment(fromX: Double, fromY: Double, toX: Double, toY: Double, bornAt: Double) {
+        let segDist = hypot(toX - fromX, toY - fromY)
+        let steps = max(1, min(12, Int(ceil(segDist / 6.0))))
+        for i in 1...steps {
+            let t = Double(i) / Double(steps)
+            trail.append(
+                TrailPoint(
+                    x: fromX + (toX - fromX) * t,
+                    y: fromY + (toY - fromY) * t,
+                    bornAt: bornAt
+                )
+            )
+        }
+        if trail.count > maxTrailPoints {
+            trail.removeFirst(trail.count - maxTrailPoints)
         }
     }
 
@@ -365,6 +449,8 @@ final class PetOverlayController {
 
         tickCount += 1
         canvas.phase += 1.0 / 45.0
+        let nowPhase = canvas.phase
+        trail.removeAll { (nowPhase - $0.bornAt) >= trailTTL }
 
         let dx = targetX - currentX
         let dy = targetY - currentY
@@ -373,13 +459,16 @@ final class PetOverlayController {
         if dist > 1.0 {
             let speed = max(dist * 0.22, 4.5)
             let move = min(dist, speed)
+            let prevX = currentX
+            let prevY = currentY
             currentX += (dx / dist) * move
             currentY += (dy / dist) * move
+            appendTrailSegment(fromX: prevX, fromY: prevY, toX: currentX, toY: currentY, bornAt: nowPhase)
             canvas.isMoving = dist > 3.5
             if abs(dx) > 3.0 {
                 canvas.flipSprite = dx < 0.0
             }
-            positionWindow(x: currentX, y: currentY)
+            updateWindowBounds()
             canvas.needsDisplay = true
             return
         }
@@ -387,7 +476,6 @@ final class PetOverlayController {
         if dist > 0.0 {
             currentX = targetX
             currentY = targetY
-            positionWindow(x: currentX, y: currentY)
         }
 
         canvas.isMoving = false
@@ -395,18 +483,37 @@ final class PetOverlayController {
             canvas.flipSprite = flip
         }
 
-        // Throttle static idle repaints to save energy; animate active states smoothly.
-        if canvas.mood != .idle || (tickCount % 6 == 0) {
+        updateWindowBounds()
+        if !trail.isEmpty || canvas.mood != .idle || (tickCount % 6 == 0) {
             canvas.needsDisplay = true
         }
     }
 
-    private func positionWindow(x: Double, y: Double) {
+    private func updateWindowBounds() {
+        var minX = currentX - spritePadX
+        var maxX = currentX + spritePadX
+        var minY = currentY - spritePadY
+        var maxY = currentY + spritePadY
+
+        for pt in trail {
+            minX = min(minX, pt.x - 16.0)
+            maxX = max(maxX, pt.x + 16.0)
+            minY = min(minY, pt.y - 24.0)
+            maxY = max(maxY, pt.y + 24.0)
+        }
+
+        let width = max(96.0, ceil(maxX - minX))
+        let height = max(92.0, ceil(maxY - minY))
         let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1080.0)
-        let originX = x - Double(windowWidth) * 0.5
-        let bottomOffset = Double(windowHeight - spriteCenterOffsetY)
-        let originY = primaryHeight - (y + bottomOffset)
-        window.setFrameOrigin(NSPoint(x: originX, y: originY))
+        let nsOriginY = primaryHeight - (minY + height)
+
+        canvas.petScreenX = currentX
+        canvas.petScreenY = currentY
+        canvas.windowOriginTopLeftX = minX
+        canvas.windowOriginTopLeftY = minY
+        canvas.trail = trail
+        window.setFrame(NSRect(x: minX, y: nsOriginY, width: width, height: height), display: false)
+        canvas.frame = NSRect(x: 0.0, y: 0.0, width: width, height: height)
     }
 }
 

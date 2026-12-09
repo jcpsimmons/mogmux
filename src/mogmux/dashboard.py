@@ -669,6 +669,8 @@ def _curses_loop(
                     record_score_event("overdrive_6up", cfg=cfg, session=session)
                     status_msg = "SYNTHWORLD OVERDRIVE UNLOCKED!"
                     continue
+                if konami.progress == 9 and ch in (ord("b"), ord("B")):
+                    continue
             except Exception:
                 pass
         if ch == -1 or ch == curses.KEY_RESIZE:
