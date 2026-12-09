@@ -48,6 +48,7 @@ from mogmux.timing import is_stalled
 from mogmux.zellij import (
     dump_screen,
     focus_pane_id,
+    focused_client_pane_id,
     list_panes,
     list_sessions,
     list_tabs,
@@ -580,14 +581,33 @@ def _build_state_map(states: Sequence[dict[str, Any]]) -> dict[str, dict[str, An
     return state_map
 
 
+def _count_focused_tiled_panes(
+    panes: list[dict[str, Any]],
+    tabs: list[dict[str, Any]],
+) -> int:
+    """Return number of active-tab non-plugin tiled panes marked ``is_focused``."""
+    tab_panes, _floating_visible = _filter_active_tab_panes(panes, tabs)
+    return sum(
+        1
+        for p in tab_panes
+        if not p.get("is_plugin")
+        and not p.get("is_suppressed")
+        and not p.get("is_floating")
+        and p.get("is_focused")
+    )
+
+
 def _find_focused_tiled_pane(
     panes: list[dict[str, Any]],
     tabs: list[dict[str, Any]],
+    *,
+    preferred_pane_id: str | None = None,
+    client_pane_id: str | None = None,
 ) -> dict[str, Any] | None:
     if not panes:
         return None
-    tab_panes, _floating_visible = _filter_active_tab_panes(panes, tabs)
-    if any(
+    tab_panes, floating_visible = _filter_active_tab_panes(panes, tabs)
+    if floating_visible and any(
         not p.get("is_plugin")
         and not p.get("is_suppressed")
         and p.get("is_floating")
@@ -595,15 +615,26 @@ def _find_focused_tiled_pane(
         for p in tab_panes
     ):
         return None
-    for pane in tab_panes:
-        if (
-            not pane.get("is_plugin")
-            and not pane.get("is_suppressed")
-            and not pane.get("is_floating")
-            and pane.get("is_focused")
-        ):
-            return pane
-    return None
+    focused_tiled = [
+        pane
+        for pane in tab_panes
+        if not pane.get("is_plugin")
+        and not pane.get("is_suppressed")
+        and not pane.get("is_floating")
+        and pane.get("is_focused")
+    ]
+    if not focused_tiled:
+        return None
+    if len(focused_tiled) == 1:
+        return focused_tiled[0]
+    for hint in (client_pane_id, preferred_pane_id):
+        norm_hint = normalize_pane_id(hint) if hint is not None else ""
+        if norm_hint:
+            for pane in focused_tiled:
+                raw_id = pane.get("id")
+                if raw_id is not None and normalize_pane_id(raw_id) == norm_hint:
+                    return pane
+    return focused_tiled[0]
 
 
 def deliver_wispr_enter(
@@ -626,7 +657,12 @@ def deliver_wispr_enter(
     tabs = list_tabs(session)
     state_map = _build_state_map(list_pane_states(session))
 
-    focused = _find_focused_tiled_pane(panes, tabs)
+    client_pane_id = (
+        focused_client_pane_id(session)
+        if _count_focused_tiled_panes(panes, tabs) > 1
+        else None
+    )
+    focused = _find_focused_tiled_pane(panes, tabs, client_pane_id=client_pane_id)
     if focused is None:
         return False, "no focused pane"
 
@@ -1046,6 +1082,9 @@ def run_mouse_daemon(
     cached_tabs: list[dict[str, Any]] = []
     cached_states: dict[str, dict[str, Any]] = {}
     cached_wt_pane: dict[str, Any] | None = None
+    cached_client_pane_id: str | None = None
+    last_hover_sound_pane_id: str | None = None
+    last_hover_focus_ts = -1.0
 
     last_flags_ts = -1.0
     last_panes_ts = -1.0
@@ -1112,17 +1151,30 @@ def run_mouse_daemon(
                                 cached_panes = list_panes(session)
                                 cached_tabs = list_tabs(session)
                                 cached_states = _build_state_map(list_pane_states(session))
+                                if _count_focused_tiled_panes(cached_panes, cached_tabs) > 1:
+                                    cached_client_pane_id = focused_client_pane_id(session)
+                                else:
+                                    cached_client_pane_id = None
                                 last_panes_ts = now
 
                             tab_panes, floating_visible = _filter_active_tab_panes(
                                 cached_panes, cached_tabs
                             )
-                            focused_pane = _find_focused_tiled_pane(cached_panes, cached_tabs)
+                            focused_pane = _find_focused_tiled_pane(
+                                cached_panes,
+                                cached_tabs,
+                                preferred_pane_id=tracker.last_focused_pane_id,
+                                client_pane_id=cached_client_pane_id,
+                            )
                             current_focused_id = (
                                 normalize_pane_id(focused_pane.get("id"))
                                 if focused_pane and focused_pane.get("id") is not None
                                 else None
                             )
+                            if current_focused_id is not None and (
+                                last_hover_focus_ts < 0 or (now - last_hover_focus_ts) >= 0.6
+                            ):
+                                last_hover_sound_pane_id = current_focused_id
 
                             target_pane_id: str | None = None
                             if not floating_visible and cached_panes:
@@ -1178,7 +1230,12 @@ def run_mouse_daemon(
                                 _mark_hover_focus(session, next_id)
                                 if term_id and focus_pane_id(session, term_id):
                                     _mark_local_focus(cached_panes, next_id)
-                                    if bool((cfg.get("sound") or {}).get("hover_ticks", False)):
+                                    cached_client_pane_id = next_id
+                                    last_hover_focus_ts = now
+                                    if (
+                                        bool((cfg.get("sound") or {}).get("hover_ticks", True))
+                                        and next_id != last_hover_sound_pane_id
+                                    ):
                                         try:
                                             from mogmux.atari_sfx import play_cue
 
@@ -1197,6 +1254,7 @@ def run_mouse_daemon(
                                             play_cue("hover", cfg, slot=slot)
                                         except Exception:
                                             pass
+                                    last_hover_sound_pane_id = next_id
                 except Exception as exc:
                     log(f"[{session}] hover focus tick error: {exc!r}")
             elif hover_focus and front_rect is None:

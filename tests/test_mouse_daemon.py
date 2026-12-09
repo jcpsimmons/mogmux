@@ -885,5 +885,167 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                 self.assertEqual(exec_args[-2:], ["--session", "mogmux-2"])
 
 
+class FocusDisambiguationAndHoverDedupTests(unittest.TestCase):
+    def test_focused_client_pane_id_parses_list_clients(self) -> None:
+        from mogmux.zellij import focused_client_pane_id
+
+        stdout = (
+            "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n"
+            "1         terminal_16    /bin/zsh\n"
+        )
+        ok_res = mock.Mock(returncode=0, stdout=stdout, stderr="")
+        with (
+            mock.patch("mogmux.zellij._base_cmd", return_value=["zellij", "--session", "mogmux"]),
+            mock.patch("mogmux.zellij.subprocess.run", return_value=ok_res),
+        ):
+            self.assertEqual(focused_client_pane_id("mogmux"), "16")
+
+        fail_res = mock.Mock(returncode=1, stdout="", stderr="err")
+        with (
+            mock.patch("mogmux.zellij._base_cmd", return_value=["zellij", "--session", "mogmux"]),
+            mock.patch("mogmux.zellij.subprocess.run", return_value=fail_res),
+        ):
+            self.assertIsNone(focused_client_pane_id("mogmux"))
+
+    def test_find_focused_tiled_pane_ignores_hidden_floating_and_disambiguates_duplicates(self) -> None:
+        from mogmux.mouse_daemon import _find_focused_tiled_pane
+
+        panes = [
+            {"id": 0, "is_plugin": False, "is_floating": False, "is_suppressed": False, "is_focused": True, "tab_id": 0},
+            {"id": 6, "is_plugin": False, "is_floating": True, "is_suppressed": False, "is_focused": True, "tab_id": 0},
+            {"id": 16, "is_plugin": False, "is_floating": False, "is_suppressed": False, "is_focused": True, "tab_id": 0},
+        ]
+        tabs_hidden_float = [{"tab_id": 0, "active": True, "are_floating_panes_visible": False}]
+        tabs_visible_float = [{"tab_id": 0, "active": True, "are_floating_panes_visible": True}]
+
+        # Visible floating pane still suppresses tiled focus detection.
+        self.assertIsNone(_find_focused_tiled_pane(panes, tabs_visible_float, client_pane_id="16"))
+
+        # Hidden floating pane with stale is_focused=True is ignored; client_pane_id wins over duplicate 0/16.
+        focused = _find_focused_tiled_pane(panes, tabs_hidden_float, client_pane_id="16")
+        self.assertIsNotNone(focused)
+        self.assertEqual(focused["id"], 16)
+
+        # preferred_pane_id fallback works when client_pane_id is unavailable.
+        focused_pref = _find_focused_tiled_pane(panes, tabs_hidden_float, preferred_pane_id="16")
+        self.assertIsNotNone(focused_pref)
+        self.assertEqual(focused_pref["id"], 16)
+
+    def test_run_mouse_daemon_hover_tick_fires_once_per_pane_switch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(Path(tmp) / "missing.toml")
+            cfg["mouse"]["wispr_auto_enter"] = False
+            cfg["mouse"]["hover_dwell_ms"] = 0
+            cfg["sound"]["enabled"] = True
+            cfg["sound"]["hover_ticks"] = True
+
+            # Pane 0 (left) and Pane 16 (right) both report is_focused=True; Pane 6 is a hidden floating pane.
+            def _make_panes():
+                return [
+                    {
+                        "id": 0,
+                        "is_plugin": False,
+                        "is_floating": False,
+                        "is_suppressed": False,
+                        "is_focused": True,
+                        "terminal_command": "mog _pane --agent agy",
+                        "pane_x": 0,
+                        "pane_y": 0,
+                        "pane_columns": 80,
+                        "pane_rows": 40,
+                        "tab_id": 0,
+                    },
+                    {
+                        "id": 6,
+                        "is_plugin": False,
+                        "is_floating": True,
+                        "is_suppressed": False,
+                        "is_focused": True,
+                        "terminal_command": "/bin/zsh",
+                        "pane_x": 10,
+                        "pane_y": 10,
+                        "pane_columns": 60,
+                        "pane_rows": 20,
+                        "tab_id": 0,
+                    },
+                    {
+                        "id": 16,
+                        "is_plugin": False,
+                        "is_floating": False,
+                        "is_suppressed": False,
+                        "is_focused": True,
+                        "terminal_command": "mog _pane --agent claude",
+                        "pane_x": 80,
+                        "pane_y": 0,
+                        "pane_columns": 80,
+                        "pane_rows": 40,
+                        "tab_id": 0,
+                    },
+                ]
+
+            tabs = [{"tab_id": 0, "active": True, "are_floating_panes_visible": False}]
+            wt_pane = {
+                "is_active": True,
+                "title": "mogmux | Tab #1",
+                "size": {"cols": 160, "rows": 40, "pixel_width": 1600, "pixel_height": 800, "dpi": 72},
+            }
+
+            # Move continuously in pane 0 (iters 0-2), move to pane 16 & keep moving (iters 3-6),
+            # then switch back to pane 0 (iter 7) and keep moving in pane 0 (iter 8).
+            mouse_seq = [
+                (100.0, 100.0),
+                (140.0, 110.0),
+                (180.0, 120.0),
+                (1000.0, 100.0),
+                (1050.0, 120.0),
+                (1100.0, 130.0),
+                (1150.0, 140.0),
+                (100.0, 100.0),
+                (140.0, 110.0),
+            ]
+            # Advance monotonic clock cleanly past 0.4s list_panes & 0.6s grace thresholds.
+            mono_seq = [10.0 + i * 0.5 for i in range(40)]
+            client_focus = ["0"]
+
+            def _focus_side_effect(_sess: str, term_id: str) -> bool:
+                client_focus[0] = term_id.removeprefix("terminal_")
+                return True
+
+            hover_calls: list[tuple[str, int | None]] = []
+
+            def _play_side_effect(cue: str, _cfg=None, *, slot=None, **_kw):
+                hover_calls.append((cue, slot))
+                return True
+
+            with (
+                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
+                mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1600.0, 800.0)),
+                mock.patch("mogmux.mouse_daemon.get_mouse_location", side_effect=mouse_seq),
+                mock.patch("mogmux.mouse_daemon.is_mouse_button_down", return_value=False),
+                mock.patch("mogmux.mouse_daemon.get_left_click_count", return_value=0),
+                mock.patch("mogmux.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
+                mock.patch("mogmux.mouse_daemon.list_panes", side_effect=lambda _s: _make_panes()),
+                mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
+                mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
+                mock.patch("mogmux.mouse_daemon.focused_client_pane_id", side_effect=lambda _s: client_focus[0]),
+                mock.patch("mogmux.mouse_daemon.list_sessions", return_value=[("mogmux", False)]),
+                mock.patch("mogmux.mouse_daemon.focus_pane_id", side_effect=_focus_side_effect) as mock_focus,
+                mock.patch("mogmux.atari_sfx.play_cue", side_effect=_play_side_effect),
+                mock.patch("mogmux.mouse_daemon.time.monotonic", side_effect=mono_seq),
+                mock.patch("mogmux.mouse_daemon.time.sleep"),
+            ):
+                rc = run_mouse_daemon("mogmux", cfg, max_iterations=len(mouse_seq))
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                mock_focus.call_args_list,
+                [
+                    mock.call("mogmux", "terminal_16"),
+                    mock.call("mogmux", "terminal_0"),
+                ],
+            )
+            self.assertEqual(hover_calls, [("hover", 2), ("hover", 1)])
+
+
 if __name__ == "__main__":
     unittest.main()

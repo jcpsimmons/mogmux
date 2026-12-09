@@ -222,6 +222,36 @@ def list_tabs(session: str | None) -> list[dict[str, Any]]:
         return []
 
 
+def focused_client_pane_id(session: str | None) -> str | None:
+    """Return normalized pane ID focused by the primary client via `list-clients`."""
+    try:
+        cmd = _base_cmd(session) + ["action", "list-clients"]
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        if res.returncode != 0:
+            return None
+        for line in (res.stdout or "").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("CLIENT_ID"):
+                continue
+            cols = stripped.split()
+            if len(cols) < 2:
+                continue
+            raw_id = cols[1]
+            if raw_id.startswith("terminal_") or raw_id.isdigit():
+                norm = normalize_pane_id(raw_id)
+                if norm:
+                    return norm
+        return None
+    except Exception:
+        return None
+
+
 def close_pane(session: str | None, pane_id: str) -> bool:
     """Close a specific Zellij pane by ID (e.g. ``terminal_8``)."""
     cmd = _base_cmd(session) + ["action", "close-pane", "-p", str(pane_id)]

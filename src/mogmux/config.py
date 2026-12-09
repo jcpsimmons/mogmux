@@ -79,7 +79,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enabled": False,
         "volume": 0.65,
         "respect_dnd": True,
-        "hover_ticks": False,
+        "hover_ticks": True,
     },
     "queue": {
         "settle_seconds": 2.5,
@@ -205,7 +205,7 @@ respect_dnd = true            # suppress alerts while macOS Focus / Do Not Distu
 enabled = false               # maximalist Atari 2600 SFX mode (toggle via `mog sound on|off`)
 volume = 0.65                 # SFX volume multiplier (0.0 - 2.0)
 respect_dnd = true            # suppress Atari SFX while macOS Focus / DND is active
-hover_ticks = false           # play hover_1..6 relay clicks on hover-focus
+hover_ticks = true            # play hover_1..6 relay clicks once per pane switch on hover-focus
 
 [queue]
 settle_seconds = 2.5          # wait N seconds after done/idle before dispatching next queued prompt
