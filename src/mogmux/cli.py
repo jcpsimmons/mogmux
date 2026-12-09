@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from mogmux import __version__
+from mogmux.adder import cmd_add
 from mogmux.codex_hooks import install_codex_hooks, uninstall_codex_hooks
 from mogmux.completion import render_completion
 from mogmux.config import (
@@ -691,6 +692,42 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_balance.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_add = sub.add_parser(
+        "add",
+        help="Spawn a new agent pane in the active tab and auto-balance the grid",
+    )
+    p_add.add_argument(
+        "agent",
+        nargs="?",
+        help="Agent name to launch (default: first agent in config grid.rows)",
+    )
+    p_add.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_add.add_argument("-C", "--cwd", default=argparse.SUPPRESS, help="Working directory for the new pane")
+    p_add.add_argument(
+        "-d",
+        "--direction",
+        choices=["right", "down"],
+        help="Split direction for the new pane",
+    )
+    p_add.add_argument(
+        "-f",
+        "--floating",
+        action="store_true",
+        help="Open as a floating pane (skips grid balance)",
+    )
+    p_add.add_argument(
+        "--no-balance",
+        action="store_true",
+        help="Do not auto-balance the grid after spawning",
+    )
+    p_add.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print the zellij action new-pane command without running",
+    )
+    p_add.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_refresh = sub.add_parser(
         "refresh",
         help="Re-apply titles and color settings (resets tint when pane_tint is off)",
@@ -759,6 +796,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_status(args)
     if cmd == "balance":
         return _cmd_balance(args)
+    if cmd == "add":
+        return cmd_add(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
     if cmd == "refresh":
         return _cmd_refresh(args)
     if cmd == "completion":
