@@ -45,6 +45,7 @@ from mogmux.navigator import VALID_STATUSES, cmd_next
 from mogmux.presets import apply_preset_to_config, cmd_preset, validate_preset_name
 from mogmux.renamer import cmd_rename
 from mogmux.sender import cmd_send
+from mogmux.splash import cmd_splash, play_splash, should_play_splash
 from mogmux.state import (
     delete_pane_state,
     list_pane_states,
@@ -647,6 +648,14 @@ def _cmd_launch(args: argparse.Namespace) -> int:
     zellij_bin, _ = check_zellij()
 
     existing = dict(list_sessions())
+    is_new_session = (session not in existing) or bool(existing[session]) or bool(args.fresh)
+    if should_play_splash(
+        cfg,
+        is_new_session=is_new_session,
+        no_splash=bool(getattr(args, "no_splash", False)),
+    ):
+        play_splash(cfg)
+
     if session in existing:
         is_exited = existing[session]
         if is_exited or args.fresh:
@@ -704,6 +713,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-tint", action="store_true", help="Keep native terminal color scheme (default)")
     parser.add_argument("--config", help="Path to config.toml")
     parser.add_argument("--preset", help="Launch a saved workspace preset by name")
+    parser.add_argument("--no-splash", action="store_true", help="Skip the fullscreen intro splash")
 
     sub = parser.add_subparsers(dest="subcommand")
 
@@ -719,6 +729,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_launch.add_argument("--no-tint", action="store_true")
     p_launch.add_argument("--config")
     p_launch.add_argument("--preset", default=argparse.SUPPRESS, help="Launch a saved workspace preset by name")
+    p_launch.add_argument("--no-splash", action="store_true", default=argparse.SUPPRESS, help="Skip the fullscreen intro splash")
 
     p_init = sub.add_parser("init", help="Write default ~/.config/mogmux/config.toml")
     p_init.add_argument("--force", action="store_true", help="Overwrite existing config.toml")
@@ -974,6 +985,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_completion = sub.add_parser("completion", help="Print shell completion script (zsh)")
     p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
 
+    p_splash = sub.add_parser(
+        "splash",
+        help="Preview the fullscreen animated MOGMUX + Gigachad intro splash",
+    )
+    p_splash.add_argument("--duration", type=float, help="Animation duration in seconds")
+    p_splash.add_argument("--static", action="store_true", help="Print final frame once and exit")
+    p_splash.add_argument("--no-color", action="store_true", help="Disable ANSI color escapes")
+    p_splash.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_setup_zellij = sub.add_parser(
         "setup-zellij",
         help="Configure ~/.config/zellij/config.kdl with mogmux UX defaults and keybinds",
@@ -1116,6 +1136,8 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "completion":
         sys.stdout.write(render_completion(args.shell))
         return 0
+    if cmd == "splash":
+        return cmd_splash(args)
     if cmd == "setup-zellij":
         return cmd_setup_zellij(args, mogmux_bin=_resolve_mogmux_bin())
     if cmd == "preset":

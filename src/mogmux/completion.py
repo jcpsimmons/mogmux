@@ -51,6 +51,7 @@ _mog() {
     'init:Write default ~/.config/mogmux/config.toml'
     'install:Install agent hooks for agy, claude, and codex'
     'uninstall:Remove mogmux hooks'
+    'splash:Preview the fullscreen animated MOGMUX intro splash'
     'completion:Print shell completion script'
   )
 
@@ -67,6 +68,7 @@ _mog() {
     '--dry-run[Print generated KDL layout and exit]' \
     '--tint[Enable subtle pane background tinting]' \
     '--no-tint[Keep native terminal color scheme]' \
+    '--no-splash[Skip the fullscreen intro splash]' \
     '--config[Path to config.toml]:config file:_files' \
     '1:command:->cmd' \
     '*::arg:->args'
@@ -90,6 +92,7 @@ _mog() {
             '--dry-run[Print generated KDL layout and exit]' \
             '--tint[Enable subtle pane background tinting]' \
             '--no-tint[Keep native terminal color scheme]' \
+            '--no-splash[Skip the fullscreen intro splash]' \
             '--config[Path to config.toml]:config file:_files'
           ;;
         next)
@@ -145,6 +148,7 @@ _mog() {
             '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
             '--tint[Enable subtle pane background tinting]' \
             '--no-tint[Keep native terminal color scheme]' \
+            '--no-splash[Skip the fullscreen intro splash]' \
             '--config[Path to config.toml]:config file:_files'
           ;;
         top)
@@ -260,6 +264,14 @@ _mog() {
           _arguments \
             '(-h --help)'{-h,--help}'[Show help]' \
             '--only[Limit to one agent]:agent:(agy claude codex)'
+          ;;
+        splash)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--duration[Animation duration in seconds]:seconds:' \
+            '--static[Print final frame once and exit]' \
+            '--no-color[Disable ANSI color escapes]' \
+            '--config[Path to config.toml]:config file:_files'
           ;;
         completion)
           _arguments \

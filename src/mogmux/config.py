@@ -17,6 +17,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "shell_on_exit": True,
         "pane_tint": False,
         "badge_style": "emoji",
+        "splash": "new_session",
+        "splash_duration": 1.6,
     },
     "summarizer": {
         "providers": [
@@ -112,6 +114,8 @@ compact_bar = true
 shell_on_exit = true     # drop to an interactive shell if an agent exits
 pane_tint = false        # keep your terminal color scheme; set true for subtle bg tinting
 badge_style = "emoji"    # "emoji", "ascii", or "none"
+splash = "new_session"   # "new_session", "first_run", "always", or "off"
+splash_duration = 1.6    # seconds for fullscreen animated MOGMUX intro splash
 
 [summarizer]
 # Tried in order until one succeeds (first provider with valid credentials wins).
