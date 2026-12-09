@@ -55,6 +55,7 @@ from mogmux.zellij import (
     set_pane_color,
     set_pane_frame_style,
 )
+from mogmux.zellij_setup import cmd_setup_zellij
 
 
 def _resolve_mogmux_bin() -> str:
@@ -695,6 +696,36 @@ def _build_parser() -> argparse.ArgumentParser:
     p_completion = sub.add_parser("completion", help="Print shell completion script (zsh)")
     p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
 
+    p_setup_zellij = sub.add_parser(
+        "setup-zellij",
+        help="Configure ~/.config/zellij/config.kdl with mogmux UX defaults and keybinds",
+    )
+    p_setup_zellij.add_argument(
+        "--config-file",
+        help="Path to Zellij config.kdl (default: ~/.config/zellij/config.kdl)",
+    )
+    p_setup_zellij.add_argument(
+        "--no-keys",
+        action="store_true",
+        help="Skip installing Alt+Shift keybindings",
+    )
+    p_setup_zellij.add_argument(
+        "--keep-hover",
+        action="store_true",
+        help="Keep Zellij default mouse_hover_effects instead of setting false",
+    )
+    p_setup_zellij.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print planned config block without modifying config.kdl",
+    )
+    p_setup_zellij.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="Remove the mogmux block from Zellij config.kdl",
+    )
+
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
     p_hook.add_argument("agent", choices=["agy", "claude"])
     p_hook.add_argument("event", nargs="?")
@@ -756,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "completion":
         sys.stdout.write(render_completion(args.shell))
         return 0
+    if cmd == "setup-zellij":
+        return cmd_setup_zellij(args, mogmux_bin=_resolve_mogmux_bin())
     if cmd == "hook":
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":
