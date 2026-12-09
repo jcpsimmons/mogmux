@@ -166,6 +166,9 @@ def extract_live_pane_ids(panes: list[dict[str, Any]]) -> set[str]:
     return ids
 
 
+_normalize_pane_id = normalize_pane_id
+
+
 def pane_focus_state(session: str | None, pane_id: str) -> str:
     """Return ``'focused'``, ``'unfocused'``, ``'missing'``, or ``'unknown'``."""
     panes = list_panes(session)
@@ -310,6 +313,40 @@ def new_pane(
     except Exception as exc:
         log(f"zellij new-pane error: {exc!r}")
         return False, str(exc)
+
+
+def write_chars(session: str | None, pane_id: str, text: str) -> bool:
+    """Write literal characters to a specific Zellij pane."""
+    cmd = _base_cmd(session) + ["action", "write-chars", "-p", str(pane_id), text]
+    return _run_quiet(cmd)
+
+
+def send_keys(session: str | None, pane_id: str, *keys: str) -> bool:
+    """Send key presses to a specific Zellij pane."""
+    if not keys:
+        return True
+    cmd = _base_cmd(session) + [
+        "action",
+        "send-keys",
+        "-p",
+        str(pane_id),
+        *[str(k) for k in keys],
+    ]
+    return _run_quiet(cmd)
+
+
+def write_bytes(session: str | None, pane_id: str, *byte_vals: int) -> bool:
+    """Write raw byte values to a specific Zellij pane."""
+    if not byte_vals:
+        return True
+    cmd = _base_cmd(session) + [
+        "action",
+        "write",
+        "-p",
+        str(pane_id),
+        *[str(int(b)) for b in byte_vals],
+    ]
+    return _run_quiet(cmd)
 
 
 def override_layout(
