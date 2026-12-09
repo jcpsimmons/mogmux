@@ -37,6 +37,7 @@ from mogmux.layout import (
     generate_layout_kdl,
     parse_terminal_command,
 )
+from mogmux.navigator import VALID_STATUSES, cmd_next
 from mogmux.state import delete_pane_state, list_pane_states, save_pane_state, state_dir
 from mogmux.summarizer import run_worker
 from mogmux.watcher import apply_fresh_state, ensure_agy_watcher, run_agy_watcher, sync_agy_clears
@@ -692,6 +693,29 @@ def _build_parser() -> argparse.ArgumentParser:
     p_refresh.add_argument("--no-tint", action="store_true", default=argparse.SUPPRESS)
     p_refresh.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_next = sub.add_parser(
+        "next",
+        help="Jump to the next tracked agent pane needing attention",
+    )
+    p_next.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_next.add_argument(
+        "--status",
+        choices=list(VALID_STATUSES),
+        help="Cycle only panes with this status",
+    )
+    p_next.add_argument(
+        "--all",
+        action="store_true",
+        help="Include working and fresh panes when cycling",
+    )
+    p_next.add_argument(
+        "--list",
+        action="store_true",
+        help="Print ranked candidate panes without focusing",
+    )
+    p_next.add_argument("--json", action="store_true", help="Output JSON")
+    p_next.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_completion = sub.add_parser("completion", help="Print shell completion script (zsh)")
     p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
 
@@ -753,6 +777,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_balance(args)
     if cmd == "refresh":
         return _cmd_refresh(args)
+    if cmd == "next":
+        return cmd_next(args)
     if cmd == "completion":
         sys.stdout.write(render_completion(args.shell))
         return 0
