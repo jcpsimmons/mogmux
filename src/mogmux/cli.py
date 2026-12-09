@@ -37,6 +37,7 @@ from mogmux.layout import (
     generate_layout_kdl,
     parse_terminal_command,
 )
+from mogmux.renamer import cmd_rename
 from mogmux.state import delete_pane_state, list_pane_states, save_pane_state, state_dir
 from mogmux.summarizer import run_worker
 from mogmux.watcher import apply_fresh_state, ensure_agy_watcher, run_agy_watcher, sync_agy_clears
@@ -692,6 +693,39 @@ def _build_parser() -> argparse.ArgumentParser:
     p_refresh.add_argument("--no-tint", action="store_true", default=argparse.SUPPRESS)
     p_refresh.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_rename = sub.add_parser(
+        "rename",
+        aliases=["pin"],
+        help="Lock a manual title on a pane so auto-summarizer won't overwrite it",
+    )
+    p_rename.add_argument("title", nargs="*", help="Manual pane title")
+    p_rename.add_argument(
+        "-u",
+        "--unlock",
+        action="store_true",
+        help="Unlock pane title and resume auto-summarizer",
+    )
+    p_rename.add_argument(
+        "-p",
+        "--pane",
+        help="Target Zellij pane ID (defaults to ZELLIJ_PANE_ID or focused pane)",
+    )
+    p_rename.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_rename.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_unpin = sub.add_parser(
+        "unpin",
+        help="Unlock a pane's manual title so auto-summarizer resumes",
+    )
+    p_unpin.set_defaults(unlock=True, title=[])
+    p_unpin.add_argument(
+        "-p",
+        "--pane",
+        help="Target Zellij pane ID (defaults to ZELLIJ_PANE_ID or focused pane)",
+    )
+    p_unpin.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_unpin.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_completion = sub.add_parser("completion", help="Print shell completion script (zsh)")
     p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
 
@@ -753,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_balance(args)
     if cmd == "refresh":
         return _cmd_refresh(args)
+    if cmd in ("rename", "pin", "unpin"):
+        return cmd_rename(args)
     if cmd == "completion":
         sys.stdout.write(render_completion(args.shell))
         return 0
