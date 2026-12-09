@@ -591,7 +591,7 @@ def handle_claude_hook(
 
 
 def handle_hook(agent: str, event_arg: str | None = None, config_override: str | None = None) -> int:
-    """Entry point for `mogmux hook <agy|claude> [event]`."""
+    """Entry point for `mogmux hook <agy|claude|codex> [event]`."""
     try:
         if os.environ.get("MOGMUX_CHILD"):
             if agent == "agy":
@@ -616,6 +616,18 @@ def handle_hook(agent: str, event_arg: str | None = None, config_override: str |
             _emit_agy_ok()
         elif agent == "claude":
             handle_claude_hook(
+                payload,
+                event_arg,
+                session,
+                pane_id,
+                cfg,
+                mogmux_cmd,
+                config_override=config_override,
+            )
+        elif agent == "codex":
+            from mogmux.codex_hooks import handle_codex_hook
+
+            handle_codex_hook(
                 payload,
                 event_arg,
                 session,

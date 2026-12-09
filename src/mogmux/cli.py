@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from mogmux import __version__
+from mogmux.codex_hooks import install_codex_hooks, uninstall_codex_hooks
 from mogmux.completion import render_completion
 from mogmux.config import (
     DEFAULT_CONFIG_TOML,
@@ -87,24 +88,31 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 def _cmd_install(args: argparse.Namespace) -> int:
     mogmux_bin = _resolve_mogmux_bin()
-    targets = [args.only] if args.only else ["agy", "claude"]
+    targets = [args.only] if args.only else ["agy", "claude", "codex"]
     if "claude" in targets:
         p = install_claude_hooks(mogmux_bin)
         print(f"Installed Claude Code hooks -> {p}")
     if "agy" in targets:
         p = install_agy_hooks(mogmux_bin)
         print(f"Installed Antigravity CLI hooks -> {p}")
+    if "codex" in targets:
+        p = install_codex_hooks(mogmux_bin)
+        print(f"Installed Codex CLI hooks -> {p}")
     return 0
 
 
 def _cmd_uninstall(args: argparse.Namespace) -> int:
-    targets = [args.only] if args.only else ["agy", "claude"]
+    targets = [args.only] if args.only else ["agy", "claude", "codex"]
     if "claude" in targets:
         p = uninstall_claude_hooks()
         if p:
             print(f"Removed mogmux hooks from {p}")
     if "agy" in targets:
         p = uninstall_agy_hooks()
+        if p:
+            print(f"Removed mogmux hooks from {p}")
+    if "codex" in targets:
+        p = uninstall_codex_hooks()
         if p:
             print(f"Removed mogmux hooks from {p}")
     return 0
@@ -657,11 +665,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--force", action="store_true", help="Overwrite existing config.toml")
     p_init.add_argument("--config", help="Target config path")
 
-    p_install = sub.add_parser("install", help="Install agent hooks for agy and claude")
-    p_install.add_argument("--only", choices=["agy", "claude"])
+    p_install = sub.add_parser("install", help="Install agent hooks for agy, claude, and codex")
+    p_install.add_argument("--only", choices=["agy", "claude", "codex"])
 
     p_uninstall = sub.add_parser("uninstall", help="Remove mogmux hooks")
-    p_uninstall.add_argument("--only", choices=["agy", "claude"])
+    p_uninstall.add_argument("--only", choices=["agy", "claude", "codex"])
 
     p_status = sub.add_parser("status", help="Show active grid panes and task titles")
     p_status.add_argument("-s", "--session")
@@ -696,7 +704,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
 
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
-    p_hook.add_argument("agent", choices=["agy", "claude"])
+    p_hook.add_argument("agent", choices=["agy", "claude", "codex"])
     p_hook.add_argument("event", nargs="?")
     p_hook.add_argument("--config")
 
