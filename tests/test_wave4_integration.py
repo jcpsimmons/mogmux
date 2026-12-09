@@ -45,7 +45,7 @@ class Wave4IntegrationTests(unittest.TestCase):
         with mock.patch.dict(os.environ, ghostty_env, clear=True):
             out = io.StringIO()
             ok = play_splash(
-                {"grid": {"splash": "always"}},
+                {"grid": {"splash": "always", "splash_style": "gigachad"}},
                 static=True,
                 use_color=True,
                 stream=out,

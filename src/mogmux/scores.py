@@ -42,6 +42,7 @@ __all__ = [
     "record_score_event",
     "scan_local_token_usage",
     "sync_token_scores",
+    "token_scan_cache_path",
     "set_initials",
     "reset_scores",
     "render_arcade_cabinet",
@@ -115,6 +116,11 @@ _ANSI_SLATE = "\x1b[38;2;130;155;185m"
 def scores_path() -> Path:
     """Return the persistent arcade high-score state JSON file path."""
     return state_dir() / "scores.json"
+
+
+def token_scan_cache_path() -> Path:
+    """Return the incremental per-file token scan cache JSON file path."""
+    return state_dir() / "token_scan_cache.json"
 
 
 def _safe_nonneg_int(value: Any, default: int = 0) -> int:
@@ -598,19 +604,214 @@ def _iso_to_local_day(ts_raw: Any) -> str | None:
         return None
 
 
-def _iter_recent_files(root: Path, *, cutoff_ts: float, filename_pred: Any) -> Iterator[Path]:
+def _iter_recent_files_with_stat(
+    root: Path, *, cutoff_ts: float, filename_pred: Any
+) -> Iterator[tuple[str, int, int, float]]:
     if not root.exists():
         return
-    for dirpath, _dirnames, filenames in os.walk(root):
-        for fname in filenames:
-            if not filename_pred(fname):
-                continue
-            fpath = Path(dirpath) / fname
-            try:
-                if fpath.stat().st_mtime >= cutoff_ts:
-                    yield fpath
-            except OSError:
-                continue
+    stack: list[str] = [str(root)]
+    while stack:
+        cur_dir = stack.pop()
+        try:
+            with os.scandir(cur_dir) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False) and filename_pred(entry.name):
+                            st = entry.stat(follow_symlinks=False)
+                            if st.st_mtime >= cutoff_ts:
+                                yield entry.path, int(st.st_mtime_ns), int(st.st_size), float(st.st_mtime)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+
+
+def _iter_agy_transcripts_with_stat(
+    root: Path, *, cutoff_ts: float
+) -> Iterator[tuple[str, int, int, float]]:
+    if not root.exists():
+        return
+    root_str = str(root)
+    direct = os.path.join(root_str, "transcript.jsonl")
+    try:
+        st = os.stat(direct)
+        if st.st_mtime >= cutoff_ts:
+            yield direct, int(st.st_mtime_ns), int(st.st_size), float(st.st_mtime)
+    except OSError:
+        pass
+    try:
+        with os.scandir(root_str) as it:
+            for entry in it:
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                for rel in ("transcript.jsonl", os.path.join(".system_generated", "logs", "transcript.jsonl")):
+                    cand = os.path.join(entry.path, rel)
+                    try:
+                        st = os.stat(cand)
+                        if st.st_mtime >= cutoff_ts:
+                            yield cand, int(st.st_mtime_ns), int(st.st_size), float(st.st_mtime)
+                    except OSError:
+                        continue
+    except OSError:
+        return
+
+
+def _parse_claude_file_tokens(path_str: str, fallback_mtime: float) -> dict[str, int]:
+    """Parse one Claude JSONL log and return raw tokens per local YYYY-MM-DD."""
+    seen: dict[str, tuple[str, int]] = {}
+    days: dict[str, int] = {}
+    fallback_day = _local_day_key(fallback_mtime)
+    try:
+        with open(path_str, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if '"usage"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, Mapping):
+                    continue
+                msg = rec.get("message")
+                usage = msg.get("usage") if isinstance(msg, Mapping) else None
+                if not isinstance(usage, Mapping):
+                    continue
+                raw_toks = (
+                    _safe_nonneg_int(usage.get("input_tokens"), 0)
+                    + _safe_nonneg_int(usage.get("output_tokens"), 0)
+                    + _safe_nonneg_int(usage.get("cache_read_input_tokens"), 0)
+                    + _safe_nonneg_int(usage.get("cache_creation_input_tokens"), 0)
+                )
+                if raw_toks <= 0:
+                    continue
+                day_key = _iso_to_local_day(rec.get("timestamp") or rec.get("created_at")) or fallback_day
+                mid_raw = msg.get("id") or rec.get("requestId") or rec.get("uuid")
+                if mid_raw:
+                    mid = str(mid_raw)
+                    prev = seen.get(mid)
+                    if prev is None or raw_toks >= prev[1]:
+                        seen[mid] = (day_key, raw_toks)
+                else:
+                    days[day_key] = days.get(day_key, 0) + raw_toks
+    except OSError:
+        return {}
+
+    for day_key, toks in seen.values():
+        days[day_key] = days.get(day_key, 0) + toks
+    return days
+
+
+def _parse_agy_file_tokens(path_str: str) -> dict[str, int]:
+    """Parse one AGY transcript.jsonl and return raw tokens per local YYYY-MM-DD."""
+    days: dict[str, int] = {}
+    try:
+        with open(path_str, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if '"input_tokens"' not in line and '"output_tokens"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, Mapping):
+                    continue
+                day_key = _iso_to_local_day(rec.get("created_at") or rec.get("timestamp"))
+                if day_key is None:
+                    continue
+                raw_toks = (
+                    _safe_nonneg_int(rec.get("input_tokens"), 0)
+                    + _safe_nonneg_int(rec.get("output_tokens"), 0)
+                    + _safe_nonneg_int(rec.get("cache_read_tokens"), 0)
+                    + _safe_nonneg_int(rec.get("cache_creation_tokens"), 0)
+                )
+                if raw_toks > 0:
+                    days[day_key] = days.get(day_key, 0) + raw_toks
+    except OSError:
+        return {}
+    return days
+
+
+def _parse_codex_file_tokens(path_str: str, fallback_mtime: float) -> dict[str, int]:
+    """Parse one Codex JSONL log and return cumulative max tokens on its local day."""
+    best_tokens = 0
+    best_day: str | None = None
+    try:
+        with open(path_str, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if "total_token_usage" not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, Mapping):
+                    continue
+                payload = rec.get("payload")
+                info = payload.get("info") if isinstance(payload, Mapping) else None
+                tu = info.get("total_token_usage") if isinstance(info, Mapping) else None
+                if not isinstance(tu, Mapping):
+                    continue
+                toks = _safe_nonneg_int(tu.get("total_tokens"), 0)
+                if toks == 0:
+                    toks = (
+                        _safe_nonneg_int(tu.get("input_tokens"), 0)
+                        + _safe_nonneg_int(tu.get("cached_input_tokens"), 0)
+                        + _safe_nonneg_int(tu.get("output_tokens"), 0)
+                        + _safe_nonneg_int(tu.get("reasoning_output_tokens"), 0)
+                    )
+                if toks >= best_tokens:
+                    best_tokens = toks
+                    cand_day = _iso_to_local_day(rec.get("timestamp"))
+                    if cand_day is not None:
+                        best_day = cand_day
+    except OSError:
+        return {}
+    if best_tokens <= 0:
+        return {}
+    if best_day is None:
+        best_day = _local_day_key(fallback_mtime)
+    return {best_day: best_tokens}
+
+
+@contextmanager
+def _token_scan_cache_lock() -> Iterator[None]:
+    root = state_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    lock_path = root / ".token_scan_cache.lock"
+    if fcntl is None:
+        yield
+        return
+    with lock_path.open("a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def _load_token_scan_cache_unlocked() -> dict[str, dict[str, Any]]:
+    path = token_scan_cache_path()
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return {}
+        files = raw.get("files")
+        if not isinstance(files, dict):
+            return {}
+        return {
+            str(k): v
+            for k, v in files.items()
+            if isinstance(v, dict) and isinstance(v.get("days"), dict)
+        }
+    except (OSError, ValueError):
+        return {}
 
 
 def scan_local_token_usage(
@@ -620,6 +821,7 @@ def scan_local_token_usage(
     agy_dir: Path | None = None,
     codex_dir: Path | None = None,
     now: float | None = None,
+    use_cache: bool = True,
 ) -> dict[str, dict[str, int]]:
     """Scan local Claude, AGY, and Codex logs for raw token totals grouped by local day."""
     now_ts = time.time() if now is None else float(now)
@@ -648,140 +850,78 @@ def scan_local_token_usage(
 
     per_day: dict[str, dict[str, int]] = {}
 
-    def _add_day(day_key: str | None, source: str, tokens: int) -> None:
-        if not day_key or day_key < cutoff_day or tokens <= 0:
-            return
-        bucket = per_day.get(day_key)
-        if bucket is None:
-            bucket = {"total": 0, "claude": 0, "agy": 0, "codex": 0}
-            per_day[day_key] = bucket
-        bucket[source] += tokens
-        bucket["total"] += tokens
+    def _add_file_days(file_days: Mapping[str, Any], source: str) -> None:
+        for day_key, raw_val in file_days.items():
+            toks = _safe_nonneg_int(raw_val, 0)
+            if not day_key or day_key < cutoff_day or toks <= 0:
+                continue
+            bucket = per_day.get(day_key)
+            if bucket is None:
+                bucket = {"total": 0, "claude": 0, "agy": 0, "codex": 0}
+                per_day[day_key] = bucket
+            bucket[source] += toks
+            bucket["total"] += toks
 
-    # 1. Claude logs (~/.claude/projects/**/*.jsonl) - dedup streamed chunks by message id
-    claude_seen: dict[str, tuple[str, int]] = {}
-    for fpath in _iter_recent_files(
-        claude_root, cutoff_ts=cutoff_ts, filename_pred=lambda n: n.endswith(".jsonl")
-    ):
-        try:
-            with fpath.open("r", encoding="utf-8", errors="ignore") as f:
-                for line in f:
-                    if '"usage"' not in line:
-                        continue
-                    try:
-                        rec = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(rec, Mapping):
-                        continue
-                    msg = rec.get("message")
-                    usage = msg.get("usage") if isinstance(msg, Mapping) else None
-                    if not isinstance(usage, Mapping):
-                        continue
-                    raw_toks = (
-                        _safe_nonneg_int(usage.get("input_tokens"), 0)
-                        + _safe_nonneg_int(usage.get("output_tokens"), 0)
-                        + _safe_nonneg_int(usage.get("cache_read_input_tokens"), 0)
-                        + _safe_nonneg_int(usage.get("cache_creation_input_tokens"), 0)
-                    )
-                    if raw_toks <= 0:
-                        continue
-                    day_key = _iso_to_local_day(rec.get("timestamp") or rec.get("created_at"))
-                    if day_key is None:
-                        try:
-                            day_key = _local_day_key(fpath.stat().st_mtime)
-                        except OSError:
-                            continue
-                    mid_raw = (
-                        msg.get("id")
-                        or rec.get("requestId")
-                        or rec.get("uuid")
-                    )
-                    if mid_raw:
-                        mid = str(mid_raw)
-                        prev = claude_seen.get(mid)
-                        if prev is None or raw_toks >= prev[1]:
-                            claude_seen[mid] = (day_key, raw_toks)
-                    else:
-                        _add_day(day_key, "claude", raw_toks)
-        except OSError:
-            continue
+    cached_files: dict[str, dict[str, Any]] = {}
+    if use_cache:
+        with _token_scan_cache_lock():
+            cached_files = _load_token_scan_cache_unlocked()
 
-    for day_key, toks in claude_seen.values():
-        _add_day(day_key, "claude", toks)
+    updated_files = dict(cached_files)
+    dirty = False
 
-    # 2. AGY logs (~/.gemini/antigravity-cli/brain/**/transcript.jsonl ONLY)
-    for fpath in _iter_recent_files(
-        agy_root, cutoff_ts=cutoff_ts, filename_pred=lambda n: n == "transcript.jsonl"
-    ):
-        try:
-            with fpath.open("r", encoding="utf-8", errors="ignore") as f:
-                for line in f:
-                    if '"input_tokens"' not in line and '"output_tokens"' not in line:
-                        continue
-                    try:
-                        rec = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(rec, Mapping):
-                        continue
-                    day_key = _iso_to_local_day(rec.get("created_at") or rec.get("timestamp"))
-                    if day_key is None or day_key < cutoff_day:
-                        continue
-                    raw_toks = (
-                        _safe_nonneg_int(rec.get("input_tokens"), 0)
-                        + _safe_nonneg_int(rec.get("output_tokens"), 0)
-                        + _safe_nonneg_int(rec.get("cache_read_tokens"), 0)
-                        + _safe_nonneg_int(rec.get("cache_creation_tokens"), 0)
-                    )
-                    _add_day(day_key, "agy", raw_toks)
-        except OSError:
-            continue
+    source_specs = (
+        ("claude", claude_root, lambda n: n.endswith(".jsonl")),
+        ("agy", agy_root, None),
+        ("codex", codex_root, lambda n: n.endswith(".jsonl")),
+    )
+    for source, root, pred in source_specs:
+        file_iter = (
+            _iter_agy_transcripts_with_stat(root, cutoff_ts=cutoff_ts)
+            if source == "agy"
+            else _iter_recent_files_with_stat(root, cutoff_ts=cutoff_ts, filename_pred=pred)
+        )
+        for fpath, mtime_ns, size, mtime in file_iter:
+            cached = cached_files.get(fpath) if use_cache else None
+            if (
+                cached is not None
+                and cached.get("source") == source
+                and cached.get("mtime_ns") == mtime_ns
+                and cached.get("size") == size
+                and isinstance(cached.get("days"), dict)
+            ):
+                _add_file_days(cached["days"], source)
+                continue
 
-    # 3. Codex logs (~/.codex/sessions/**/*.jsonl) - cumulative total_token_usage max per session
-    for fpath in _iter_recent_files(
-        codex_root, cutoff_ts=cutoff_ts, filename_pred=lambda n: n.endswith(".jsonl")
-    ):
-        best_tokens = 0
-        best_day: str | None = None
-        try:
-            with fpath.open("r", encoding="utf-8", errors="ignore") as f:
-                for line in f:
-                    if "total_token_usage" not in line:
-                        continue
-                    try:
-                        rec = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(rec, Mapping):
-                        continue
-                    payload = rec.get("payload")
-                    info = payload.get("info") if isinstance(payload, Mapping) else None
-                    tu = info.get("total_token_usage") if isinstance(info, Mapping) else None
-                    if not isinstance(tu, Mapping):
-                        continue
-                    toks = _safe_nonneg_int(tu.get("total_tokens"), 0)
-                    if toks == 0:
-                        toks = (
-                            _safe_nonneg_int(tu.get("input_tokens"), 0)
-                            + _safe_nonneg_int(tu.get("cached_input_tokens"), 0)
-                            + _safe_nonneg_int(tu.get("output_tokens"), 0)
-                            + _safe_nonneg_int(tu.get("reasoning_output_tokens"), 0)
-                        )
-                    if toks >= best_tokens:
-                        best_tokens = toks
-                        cand_day = _iso_to_local_day(rec.get("timestamp"))
-                        if cand_day is not None:
-                            best_day = cand_day
-        except OSError:
-            continue
-        if best_tokens > 0:
-            if best_day is None:
-                try:
-                    best_day = _local_day_key(fpath.stat().st_mtime)
-                except OSError:
-                    best_day = None
-            _add_day(best_day, "codex", best_tokens)
+            if source == "claude":
+                file_days = _parse_claude_file_tokens(fpath, mtime)
+            elif source == "agy":
+                file_days = _parse_agy_file_tokens(fpath)
+            else:
+                file_days = _parse_codex_file_tokens(fpath, mtime)
+
+            _add_file_days(file_days, source)
+            if use_cache:
+                updated_files[fpath] = {
+                    "source": source,
+                    "mtime_ns": mtime_ns,
+                    "size": size,
+                    "days": file_days,
+                }
+                dirty = True
+
+    if use_cache and dirty:
+        payload = json.dumps(
+            {"version": 1, "files": updated_files},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        with _token_scan_cache_lock():
+            _atomic_write_text(
+                token_scan_cache_path(),
+                payload,
+                prefix=".tmp-tokcache-",
+            )
 
     return per_day
 
@@ -794,6 +934,7 @@ def sync_token_scores(
     agy_dir: Path | None = None,
     codex_dir: Path | None = None,
     now: float | None = None,
+    use_cache: bool = True,
 ) -> dict[str, Any]:
     """Scan local agent token usage and sync 1 raw token = 1 arcade point."""
     usage = scan_local_token_usage(
@@ -802,6 +943,7 @@ def sync_token_scores(
         agy_dir=agy_dir,
         codex_dir=codex_dir,
         now=now,
+        use_cache=use_cache,
     )
     sync_ts = int(time.time() if now is None else float(now))
 
@@ -1041,14 +1183,25 @@ def _pad_box_line(inner: str, width: int) -> str:
     return inner + (" " * (width - len(inner)))
 
 
+def _format_compact_tokens(n: int) -> str:
+    val = _safe_nonneg_int(n, 0)
+    if val >= 1_000_000_000:
+        return f"{val / 1_000_000_000:.2f}B"
+    if val >= 1_000_000:
+        return f"{val / 1_000_000:.1f}M"
+    if val >= 1_000:
+        return f"{val / 1_000:.1f}K"
+    return str(val)
+
+
 def _format_counters_row(label: str, counters: Mapping[str, Any]) -> str:
     return (
-        f"  {label:<12} "
-        f"PRM:{_safe_nonneg_int(counters.get('prompts'), 0):<4} "
-        f"DON:{_safe_nonneg_int(counters.get('done'), 0):<4} "
-        f"ACK:{_safe_nonneg_int(counters.get('acks'), 0):<4} "
-        f"WIN:{_safe_nonneg_int(counters.get('races_won'), 0):<3} "
-        f"OVR:{_safe_nonneg_int(counters.get('overdrives'), 0):<3} "
+        f"  {label:<11} "
+        f"PRM:{_safe_nonneg_int(counters.get('prompts'), 0):<3} "
+        f"DON:{_safe_nonneg_int(counters.get('done'), 0):<3} "
+        f"ACK:{_safe_nonneg_int(counters.get('acks'), 0):<3} "
+        f"WIN:{_safe_nonneg_int(counters.get('races_won'), 0):<2} "
+        f"OVR:{_safe_nonneg_int(counters.get('overdrives'), 0):<2} "
         f"CLR:{_safe_nonneg_int(counters.get('clears'), 0)}"
     )
 
@@ -1056,13 +1209,13 @@ def _format_counters_row(label: str, counters: Mapping[str, Any]) -> str:
 def _format_progress_bar(points: int) -> str:
     nxt, floor, target = next_rank_info(points)
     if nxt is None:
-        return "  MAX RANK ACHIEVED: [████████████] 100%  ALL SYSTEMS OVERDRIVE"
+        return "  MAX RANK ACHIEVED: [██████████] 100%  OVERDRIVE"
     span = max(1, target - floor)
-    filled = max(0, min(12, int(((points - floor) / span) * 12)))
+    filled = max(0, min(10, int(((points - floor) / span) * 10)))
     pct = max(0, min(99, int(((points - floor) / span) * 100)))
-    bar = ("█" * filled) + ("░" * (12 - filled))
+    bar = ("█" * filled) + ("░" * (10 - filled))
     return (
-        f"  NEXT: {nxt} ({format_arcade_score(points)} / {format_arcade_score(target)}) "
+        f"  NEXT: {nxt} ({_format_compact_tokens(points)}/{_format_compact_tokens(target)}) "
         f"[{bar}] {pct:>2}%"
     )
 
@@ -1071,7 +1224,7 @@ def _build_cabinet_frame(
     rows: list[tuple[str, str]],
     *,
     use_color: bool,
-    min_width: int = 72,
+    min_width: int = 64,
 ) -> str:
     content_width = max(min_width, *(len(text) for kind, text in rows if kind != "sep"))
     border_top = f"╔{'═' * content_width}╗"
@@ -1116,10 +1269,9 @@ def _format_token_sources_line(sources: Mapping[str, Any]) -> str | None:
     if sum(norm.values()) <= 0:
         return None
     return (
-        f"  TOKENS (1 TOK = 1 PT): "
-        f"AGY {norm['agy']:,}   "
-        f"CLAUDE {norm['claude']:,}   "
-        f"CODEX {norm['codex']:,}"
+        f"  TOKENS: AGY {_format_compact_tokens(norm['agy'])}  "
+        f"CLAUDE {_format_compact_tokens(norm['claude'])}  "
+        f"CODEX {_format_compact_tokens(norm['codex'])}"
     )
 
 
@@ -1152,18 +1304,18 @@ def render_arcade_cabinet(
         display_entries = _sort_and_cap_leaderboard(display_entries)
 
     rows: list[tuple[str, str]] = [
-        ("title", "  MOGMUX ARCADE // HIGH SCORES          [1 RAW TOKEN = 1 PT]"),
+        ("title", "  MOGMUX ARCADE // HIGH SCORES         [1 RAW TOKEN = 1 PT]"),
         ("sep", ""),
         (
             "player",
-            f"  PLAYER: {initials}   RANK: [{overall_rank}]"
-            f"   TOTAL: {format_arcade_score(total_points)}",
+            f"  PLAYER: {initials}  [{overall_rank}]"
+            f"  TOTAL: {format_arcade_score(total_points)}",
         ),
         (
             "meta",
-            f"  TODAY ({today_key}): {format_arcade_score(today_points)}"
-            f"   BEST DAY: {format_arcade_score(best_daily)}"
-            f"   MAX STREAK: {best_streak}x",
+            f"  TODAY: {format_arcade_score(today_points)}"
+            f"  BEST: {format_arcade_score(best_daily)}"
+            f"  MAX STREAK: {best_streak}x",
         ),
     ]
     tok_line = _format_token_sources_line(profile.get("token_sources") or {})
@@ -1173,14 +1325,14 @@ def render_arcade_cabinet(
         [
             ("progress", _format_progress_bar(total_points)),
             ("sep", ""),
-            ("colhdr", "  POS  PLY  SCORE          DATE        STRK  PRM  RANK"),
-            ("colhdr", "  ───  ───  ─────────────  ──────────  ────  ───  ─────────────────"),
+            ("colhdr", "  POS  PLY  SCORE          DATE        STRK  RANK"),
+            ("colhdr", "  ───  ───  ─────────────  ──────────  ────  ─────────────────"),
         ]
     )
 
     if not display_entries:
         rows.append(
-            ("cpu", "       ---  NO RUNS RECORDED YET — RUN AGENTS OR DISPATCH PROMPTS")
+            ("cpu", "       ---  NO RUNS RECORDED YET — RUN AGENTS TO SCORE")
         )
     else:
         for idx, entry in enumerate(display_entries, start=1):
@@ -1189,11 +1341,10 @@ def render_arcade_cabinet(
             e_init = sanitize_initials(entry.get("initials"), fallback=initials)
             e_score = format_arcade_score(_safe_nonneg_int(entry.get("points"), 0))
             e_streak = f"{_safe_nonneg_int(entry.get('best_streak'), 0)}x"
-            e_prompts = _safe_nonneg_int(entry.get("prompts"), 0)
             e_rank = str(entry.get("rank") or rank_for_points(entry.get("points", 0)))
             line = (
                 f"  #{idx:02d}  {e_init}  {e_score:>13}  {date_col:<10}"
-                f"  {e_streak:>4}  {e_prompts:>3}  {e_rank}"
+                f"  {e_streak:>4}  {e_rank}"
             )
             if idx == 1 and not is_cpu:
                 kind = "top1"
@@ -1210,7 +1361,7 @@ def render_arcade_cabinet(
             ("stats", _format_counters_row("ALL-TIME", profile["counters"])),
         ]
     )
-    return _build_cabinet_frame(rows, use_color=use_color, min_width=76)
+    return _build_cabinet_frame(rows, use_color=use_color, min_width=64)
 
 
 def _render_today_cabinet(
@@ -1229,17 +1380,17 @@ def _render_today_cabinet(
     day_rank = rank_for_points(day_pts)
 
     rows: list[tuple[str, str]] = [
-        ("title", f"  MOGMUX ARCADE // TODAY ({today})               [1 RAW TOKEN = 1 PT]"),
+        ("title", f"  MOGMUX ARCADE // TODAY ({today})      [1 RAW TOKEN = 1 PT]"),
         ("sep", ""),
         (
             "player",
-            f"  {initials}  {format_arcade_score(day_pts)}   DAILY RANK: [{day_rank}]",
+            f"  {initials}  {format_arcade_score(day_pts)}  DAILY RANK: [{day_rank}]",
         ),
         (
             "meta",
             f"  LIFETIME: {format_arcade_score(profile['total_points'])}"
             f" [{rank_for_points(profile['total_points'])}]"
-            f"   TODAY STREAK: {day_entry['best_streak']}x",
+            f"  STREAK: {day_entry['best_streak']}x",
         ),
     ]
     tok_line = _format_token_sources_line(day_entry.get("token_sources") or {})
@@ -1252,7 +1403,7 @@ def _render_today_cabinet(
             ("stats", _format_counters_row("ALL-TIME", profile["counters"])),
         ]
     )
-    return _build_cabinet_frame(rows, use_color=use_color, min_width=76)
+    return _build_cabinet_frame(rows, use_color=use_color, min_width=64)
 
 
 def _should_use_color(args: argparse.Namespace) -> bool:

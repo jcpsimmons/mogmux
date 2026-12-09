@@ -7,8 +7,10 @@ import base64
 import functools
 import importlib.resources
 import os
+import re
 import select
 import shutil
+import subprocess
 import sys
 import termios
 import time
@@ -121,6 +123,155 @@ COMPACT_LOGO: tuple[str, ...] = (
 TAGLINE = "6-UP AGENT GRID"
 SKIP_HINT = "press any key"
 _DISSOLVE_CHARS = "░▒▓█"
+PONYSAY_MESSAGE = "welcome to mogmux. i love you."
+_ANSI_ESC_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_ANSI_TOKEN_RE = re.compile(r"(\x1b\[[0-9;?]*[ -/]*[@-~])")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_ESC_RE.sub("", text)
+
+
+def _trim_ansi_trailing_spaces(line: str) -> str:
+    parts = [p for p in _ANSI_TOKEN_RE.split(line.rstrip("\r\n")) if p]
+    while parts:
+        tail = parts[-1]
+        if _ANSI_ESC_RE.fullmatch(tail):
+            parts.pop()
+            continue
+        stripped = tail.rstrip(" ")
+        if stripped:
+            parts[-1] = stripped
+            break
+        parts.pop()
+    return "".join(parts)
+
+
+def _trim_ansi_leading_spaces(line: str, count: int) -> str:
+    if count <= 0:
+        return line
+    rem = count
+    out: list[str] = []
+    for part in _ANSI_TOKEN_RE.split(line):
+        if not part:
+            continue
+        if _ANSI_ESC_RE.fullmatch(part) or rem == 0:
+            out.append(part)
+            continue
+        i = 0
+        while i < len(part) and rem > 0 and part[i] == " ":
+            i += 1
+            rem -= 1
+        if i < len(part):
+            out.append(part[i:])
+    return "".join(out)
+
+
+def _truncate_ansi_visible(line: str, max_cols: int) -> str:
+    if max_cols <= 0:
+        return ""
+    vis = 0
+    out: list[str] = []
+    has_ansi = False
+    for part in _ANSI_TOKEN_RE.split(line):
+        if not part:
+            continue
+        if _ANSI_ESC_RE.fullmatch(part):
+            out.append(part)
+            has_ansi = True
+            continue
+        take = max(0, min(len(part), max_cols - vis))
+        if take > 0:
+            out.append(part[:take])
+            vis += take
+        if vis >= max_cols:
+            break
+    joined = "".join(out)
+    return f"{joined}\x1b[0m" if has_ansi else joined
+
+
+def _find_ponysay() -> str | None:
+    found = shutil.which("ponysay")
+    if found:
+        return found
+    cand = Path.home() / ".local" / "bin" / "ponysay"
+    if cand.is_file() and os.access(cand, os.X_OK):
+        return str(cand)
+    return None
+
+
+def _use_ponysay_splash(cfg: dict[str, Any] | None) -> bool:
+    env_style = os.environ.get("MOGMUX_SPLASH_STYLE")
+    if env_style is not None:
+        norm = env_style.strip().lower()
+        if norm in ("gigachad", "logo", "ascii", "off"):
+            return False
+        if norm in ("ponysay", "pony"):
+            return True
+    grid_cfg = (cfg or {}).get("grid", {})
+    if isinstance(grid_cfg, dict):
+        cfg_style = str(grid_cfg.get("splash_style", "ponysay")).strip().lower()
+        if cfg_style in ("gigachad", "logo", "ascii"):
+            return False
+    return True
+
+
+def _capture_ponysay(
+    message: str = PONYSAY_MESSAGE,
+    *,
+    use_color: bool = True,
+    max_cols: int | None = None,
+    max_rows: int | None = None,
+) -> list[str] | None:
+    ponysay_bin = _find_ponysay()
+    if not ponysay_bin:
+        return None
+    cmd = [ponysay_bin]
+    if not use_color:
+        cmd.append("--no-color")
+    cmd.extend(["--", message])
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+
+    trimmed = [_trim_ansi_trailing_spaces(ln) for ln in proc.stdout.splitlines()]
+    while trimmed and not _strip_ansi(trimmed[0]).strip():
+        trimmed.pop(0)
+    while trimmed and not _strip_ansi(trimmed[-1]).strip():
+        trimmed.pop()
+    if not trimmed:
+        return None
+
+    indents = [
+        len(vis) - len(vis.lstrip(" "))
+        for ln in trimmed
+        for vis in (_strip_ansi(ln),)
+        if vis.strip()
+    ]
+    min_indent = min(indents) if indents else 0
+    if min_indent > 0:
+        trimmed = [_trim_ansi_leading_spaces(ln, min_indent) for ln in trimmed]
+
+    if max_rows is not None and max_rows > 0 and len(trimmed) > max_rows:
+        trimmed = trimmed[:max_rows]
+
+    out: list[str] = []
+    for ln in trimmed:
+        if max_cols is not None and max_cols > 0 and len(_strip_ansi(ln)) > max_cols:
+            ln = _truncate_ansi_visible(ln, max_cols)
+        elif use_color and "\x1b[" in ln and not ln.endswith("\x1b[0m"):
+            ln = f"{ln}\x1b[0m"
+        out.append(ln)
+    return out
 
 
 @functools.lru_cache(maxsize=1)
@@ -705,6 +856,95 @@ def play_splash(
     else:
         tsize = shutil.get_terminal_size((100, 32))
         cols, rows = tsize.columns, tsize.lines
+
+    grid_cfg_dict = (cfg or {}).get("grid", {})
+    pony_lines = (
+        _capture_ponysay(
+            PONYSAY_MESSAGE,
+            use_color=use_color,
+            max_cols=max(20, cols),
+            max_rows=max(8, rows - (2 if not static else 0)),
+        )
+        if _use_ponysay_splash(cfg)
+        else None
+    )
+    if pony_lines is not None:
+        block_w = max((len(_strip_ansi(ln)) for ln in pony_lines), default=0)
+        left_pad = max(0, (cols - block_w) // 2)
+        prefix = " " * left_pad
+        display_lines = [f"{prefix}{ln}" for ln in pony_lines]
+        if not static and len(display_lines) + 2 <= rows:
+            hint_pad = max(0, (cols - len(SKIP_HINT)) // 2)
+            hint_str = (
+                f"\x1b[38;2;120;135;165m{SKIP_HINT}\x1b[0m"
+                if use_color
+                else SKIP_HINT
+            )
+            display_lines.extend(["", f"{' ' * hint_pad}{hint_str}"])
+
+        if static:
+            out.write("\n".join(display_lines) + "\n")
+            out.flush()
+            if str(grid_cfg_dict.get("splash", "")).strip().lower() == "first_run":
+                _mark_splash_seen()
+            return True
+
+        total_frames = max(6, int(round(dur * FPS)))
+        frame_delay = dur / total_frames
+        stdin_fd: int | None = None
+        orig_termios = None
+        if key_ready_fn is None and sys.stdin.isatty():
+            try:
+                stdin_fd = sys.stdin.fileno()
+                orig_termios = termios.tcgetattr(stdin_fd)
+                tty.setcbreak(stdin_fd)
+            except (OSError, termios.error):
+                orig_termios = None
+                stdin_fd = None
+
+        top_pad = max(0, (rows - len(display_lines)) // 2)
+        try:
+            out.write("\x1b[?1049h\x1b[?25l\x1b[2J")
+            try:
+                from mogmux.atari_sfx import play_cue
+
+                play_cue("boot", cfg)
+            except Exception:
+                pass
+            out.flush()
+
+            total_lines = len(display_lines)
+            for idx in range(total_frames):
+                if key_ready_fn is not None:
+                    if key_ready_fn():
+                        break
+                elif stdin_fd is not None and _default_key_ready(stdin_fd):
+                    break
+
+                progress = 1.0 if total_frames <= 1 else idx / (total_frames - 1)
+                reveal_n = max(1, min(total_lines, int(round(total_lines * min(1.0, progress / 0.40)))))
+                frame_rows = ([""] * top_pad) + display_lines[:reveal_n]
+                cleared = "\x1b[K\n".join(frame_rows) + "\x1b[K\x1b[J"
+                out.write(f"\x1b[H{cleared}")
+                out.flush()
+                if idx < total_frames - 1:
+                    sleep_fn(frame_delay)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if orig_termios is not None and stdin_fd is not None:
+                try:
+                    termios.tcsetattr(stdin_fd, termios.TCSADRAIN, orig_termios)
+                except (OSError, termios.error):
+                    pass
+            try:
+                out.write("\x1b[0m\x1b[?25h\x1b[?1049l")
+                out.flush()
+            except OSError:
+                pass
+            if str(grid_cfg_dict.get("splash", "")).strip().lower() == "first_run":
+                _mark_splash_seen()
+        return True
 
     logo_w = len(MOGMUX_LOGO[0])
     logo_block = list(MOGMUX_LOGO) + ["", _pad_center(TAGLINE, logo_w)]

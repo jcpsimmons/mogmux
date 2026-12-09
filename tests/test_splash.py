@@ -14,6 +14,7 @@ from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
 from mogmux.splash import (
     GIGACHAD_ART,
     GIGACHAD_PIXELS,
+    PONYSAY_MESSAGE,
     TAGLINE,
     _PIXEL_ALPHABET,
     _load_gigachad_png,
@@ -140,12 +141,12 @@ class SplashTests(unittest.TestCase):
             )
         )
 
-        # Animated inline mode emits OSC 1337 image exactly once (zero flicker).
+        # Animated inline Gigachad mode emits OSC 1337 image exactly once (zero flicker).
         clean_env = {"TERM_PROGRAM": "WezTerm"}
         with mock.patch.dict(os.environ, clean_env, clear=True):
             out = io.StringIO()
             ok = play_splash(
-                {"grid": {"splash": "always"}},
+                {"grid": {"splash": "always", "splash_style": "gigachad"}},
                 duration=0.3,
                 use_color=True,
                 sleep_fn=lambda _s: None,
@@ -160,7 +161,7 @@ class SplashTests(unittest.TestCase):
 
             out_static = io.StringIO()
             play_splash(
-                {"grid": {"splash": "always"}},
+                {"grid": {"splash": "always", "splash_style": "gigachad"}},
                 static=True,
                 use_color=True,
                 stream=out_static,
@@ -172,7 +173,10 @@ class SplashTests(unittest.TestCase):
 
     def test_play_splash_early_keypress_and_first_run_sentinel(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with (
+                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
+                mock.patch("mogmux.splash._capture_ponysay", return_value=None),
+            ):
                 cfg = load_config(Path(tmp) / "missing.toml")
                 cfg["grid"]["splash"] = "first_run"
 
@@ -201,6 +205,7 @@ class SplashTests(unittest.TestCase):
         buf = io.StringIO()
         with (
             mock.patch("shutil.get_terminal_size", return_value=SimpleNamespace(columns=110, lines=26)),
+            mock.patch("mogmux.splash._capture_ponysay", return_value=None),
             redirect_stdout(buf),
         ):
             rc = main(["splash", "--static", "--no-color", "--config", "/nonexistent.toml"])
@@ -238,6 +243,83 @@ class SplashTests(unittest.TestCase):
                 self.assertFalse(mock_should_re.call_args.kwargs["is_new_session"])
                 self.assertTrue(mock_should_re.call_args.kwargs["no_splash"])
                 mock_play_re.assert_not_called()
+
+    def test_ponysay_splash_default_animated_static_and_fallback(self) -> None:
+        fake_pony_color = (
+            "\x1b[0m ________________________________ \x1b[0m\n"
+            "\x1b[0m< welcome to mogmux. i love you. >\x1b[0m\n"
+            "\x1b[0m -------------------------------- \x1b[0m        \n"
+            "  \x1b[38;5;97m▄▄██▄▄\x1b[0m   \n"
+        )
+        fake_pony_plain = (
+            " ________________________________ \n"
+            "< welcome to mogmux. i love you. >\n"
+            " -------------------------------- \n"
+            "  ▄▄██▄▄   \n"
+        )
+
+        # Static no-color passes --no-color to ponysay and strips ANSI
+        with (
+            mock.patch("mogmux.splash._find_ponysay", return_value="/usr/local/bin/ponysay"),
+            mock.patch(
+                "mogmux.splash.subprocess.run",
+                return_value=SimpleNamespace(returncode=0, stdout=fake_pony_plain, stderr=""),
+            ) as mock_run,
+        ):
+            out = io.StringIO()
+            ok = play_splash(
+                {"grid": {"splash": "always"}},
+                static=True,
+                use_color=False,
+                stream=out,
+                size=(80, 24),
+            )
+            self.assertTrue(ok)
+            cmd = mock_run.call_args.args[0]
+            self.assertEqual(cmd, ["/usr/local/bin/ponysay", "--no-color", "--", PONYSAY_MESSAGE])
+            rendered = out.getvalue()
+            self.assertIn(PONYSAY_MESSAGE, rendered)
+            self.assertNotIn("\x1b[", rendered)
+
+        # Animated color calls ponysay with color, enters alt-screen, reveals pony
+        with (
+            mock.patch("mogmux.splash._find_ponysay", return_value="/usr/local/bin/ponysay"),
+            mock.patch(
+                "mogmux.splash.subprocess.run",
+                return_value=SimpleNamespace(returncode=0, stdout=fake_pony_color, stderr=""),
+            ) as mock_run_c,
+        ):
+            out_anim = io.StringIO()
+            ok_anim = play_splash(
+                {"grid": {"splash": "always"}},
+                duration=0.25,
+                use_color=True,
+                sleep_fn=lambda _s: None,
+                stream=out_anim,
+                size=(80, 24),
+            )
+            self.assertTrue(ok_anim)
+            self.assertEqual(mock_run_c.call_args.args[0], ["/usr/local/bin/ponysay", "--", PONYSAY_MESSAGE])
+            anim_txt = out_anim.getvalue()
+            self.assertIn("\x1b[?1049h", anim_txt)
+            self.assertIn("\x1b[?1049l", anim_txt)
+            self.assertIn(PONYSAY_MESSAGE, re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", anim_txt))
+
+        # Missing ponysay binary falls back cleanly to Gigachad/MOGMUX wordmark
+        with (
+            mock.patch("mogmux.splash._find_ponysay", return_value=None),
+            mock.patch("mogmux.splash._inline_image_protocol", return_value=None),
+        ):
+            out_fb = io.StringIO()
+            ok_fb = play_splash(
+                {"grid": {"splash": "always"}},
+                static=True,
+                use_color=False,
+                stream=out_fb,
+                size=(100, 28),
+            )
+            self.assertTrue(ok_fb)
+            self.assertIn(TAGLINE, out_fb.getvalue())
 
 
 if __name__ == "__main__":

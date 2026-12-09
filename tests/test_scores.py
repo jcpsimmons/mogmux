@@ -767,6 +767,7 @@ class TokenScoringSyncTests(unittest.TestCase):
         self.assertIn("1 RAW TOKEN = 1 PT", rendered)
         widths = {len(line) for line in rendered.splitlines()}
         self.assertEqual(len(widths), 1)
+        self.assertLessEqual(next(iter(widths)), 72)
 
     def test_cmd_scores_sync_action_json(self) -> None:
         parser = configure_scores_parser(argparse.ArgumentParser(prog="mog scores"))
@@ -797,6 +798,85 @@ class TokenScoringSyncTests(unittest.TestCase):
                 self.assertEqual(payload["total_tokens"], 12_500_000)
                 self.assertEqual(payload["today_tokens"], 12_500_000)
                 self.assertEqual(payload["rank"], "CYBER ACE")
+
+    def test_scan_local_token_usage_uses_mtime_size_cache_and_invalidates_on_edit(self) -> None:
+        now_ts = _ts(2026, 12, 9, 20, 0)
+        ts_iso = datetime(2026, 12, 9, 15, 0).astimezone().isoformat()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_root = root / "state"
+            claude_dir = root / "claude" / "proj"
+            agy_dir = root / "agy" / "conv1"
+            codex_dir = root / "codex" / "2026" / "12" / "09"
+            claude_dir.mkdir(parents=True)
+            agy_dir.mkdir(parents=True)
+            codex_dir.mkdir(parents=True)
+
+            (claude_dir / "s.jsonl").write_text(
+                json.dumps(
+                    {
+                        "timestamp": ts_iso,
+                        "message": {"id": "m1", "usage": {"input_tokens": 300, "output_tokens": 50}},
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            agy_file = agy_dir / "transcript.jsonl"
+            agy_file.write_text(
+                json.dumps({"created_at": ts_iso, "input_tokens": 1000, "output_tokens": 200}) + "\n",
+                encoding="utf-8",
+            )
+            (codex_dir / "r.jsonl").write_text(
+                json.dumps({"timestamp": ts_iso, "payload": {"info": {"total_token_usage": {"total_tokens": 500}}}})
+                + "\n",
+                encoding="utf-8",
+            )
+
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(state_root)}, clear=False):
+                first = scan_local_token_usage(
+                    since_days=1,
+                    claude_dir=root / "claude",
+                    agy_dir=root / "agy",
+                    codex_dir=root / "codex",
+                    now=now_ts,
+                )
+                self.assertEqual(first["2026-12-09"]["total"], 2050)
+                self.assertTrue((state_root / "token_scan_cache.json").is_file())
+
+                # Second call hits cache with zero file reparses
+                with (
+                    mock.patch("mogmux.scores._parse_claude_file_tokens", side_effect=AssertionError("reparse claude")),
+                    mock.patch("mogmux.scores._parse_agy_file_tokens", side_effect=AssertionError("reparse agy")),
+                    mock.patch("mogmux.scores._parse_codex_file_tokens", side_effect=AssertionError("reparse codex")),
+                ):
+                    second = scan_local_token_usage(
+                        since_days=1,
+                        claude_dir=root / "claude",
+                        agy_dir=root / "agy",
+                        codex_dir=root / "codex",
+                        now=now_ts,
+                    )
+                self.assertEqual(second, first)
+
+                # Modifying only AGY reparses only AGY, keeping Claude & Codex cached
+                with agy_file.open("a", encoding="utf-8") as f:
+                    f.write(
+                        json.dumps({"created_at": ts_iso, "input_tokens": 400, "output_tokens": 100}) + "\n"
+                    )
+                with (
+                    mock.patch("mogmux.scores._parse_claude_file_tokens", side_effect=AssertionError("reparse claude")),
+                    mock.patch("mogmux.scores._parse_codex_file_tokens", side_effect=AssertionError("reparse codex")),
+                ):
+                    third = scan_local_token_usage(
+                        since_days=1,
+                        claude_dir=root / "claude",
+                        agy_dir=root / "agy",
+                        codex_dir=root / "codex",
+                        now=now_ts,
+                    )
+                self.assertEqual(third["2026-12-09"]["agy"], 1700)
+                self.assertEqual(third["2026-12-09"]["total"], 2550)
 
 
 if __name__ == "__main__":
