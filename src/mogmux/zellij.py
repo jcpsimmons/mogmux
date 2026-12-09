@@ -242,6 +242,9 @@ def build_new_pane_cmd(
     direction: str | None = None,
     floating: bool = False,
     close_on_exit: bool = False,
+    in_place: bool = False,
+    close_replaced_pane: bool = False,
+    pane_id: str | None = None,
     binary: str | None = None,
 ) -> list[str]:
     """Build the ``zellij action new-pane`` command list."""
@@ -262,6 +265,12 @@ def build_new_pane_cmd(
         cmd.append("--floating")
     if close_on_exit:
         cmd.append("--close-on-exit")
+    if in_place:
+        cmd.append("--in-place")
+    if close_replaced_pane:
+        cmd.append("--close-replaced-pane")
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["--pane-id", str(pane_id).strip()])
     if command:
         cmd.append("--")
         cmd.extend(str(c) for c in command)
@@ -277,6 +286,9 @@ def new_pane(
     direction: str | None = None,
     floating: bool = False,
     close_on_exit: bool = False,
+    in_place: bool = False,
+    close_replaced_pane: bool = False,
+    pane_id: str | None = None,
 ) -> tuple[bool, str]:
     """Open a new Zellij pane via ``zellij action new-pane``.
 
@@ -291,6 +303,9 @@ def new_pane(
             direction=direction,
             floating=floating,
             close_on_exit=close_on_exit,
+            in_place=in_place,
+            close_replaced_pane=close_replaced_pane,
+            pane_id=pane_id,
         )
     except RuntimeError as exc:
         return False, str(exc)
