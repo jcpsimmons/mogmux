@@ -17,6 +17,7 @@ from typing import Any
 from mogmux import __version__
 from mogmux.adder import cmd_add
 from mogmux.clone_swap import cmd_clone, cmd_swap
+from mogmux.closer import cmd_close
 from mogmux.codex_hooks import install_codex_hooks, uninstall_codex_hooks
 from mogmux.completion import render_completion
 from mogmux.config import (
@@ -1031,6 +1032,65 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_swap.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_close = sub.add_parser(
+        "close",
+        help="Close fresh or targeted panes cleanly and rebalance the grid",
+    )
+    p_close.add_argument(
+        "target",
+        nargs="?",
+        help="Target pane ID (3 or terminal_3) or title substring",
+    )
+    p_close.add_argument(
+        "--fresh",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Sweep all fresh (○ new session) panes",
+    )
+    p_close.add_argument(
+        "--current",
+        action="store_true",
+        help="Close the currently focused non-plugin pane",
+    )
+    p_close.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow closing active working or waiting panes",
+    )
+    p_close.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="Confirm closing multiple non-fresh panes",
+    )
+    p_close.add_argument(
+        "--no-balance",
+        action="store_true",
+        help="Do not auto-balance remaining tiled panes after closing",
+    )
+    p_close.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Preview matched panes without closing",
+    )
+    p_close.add_argument(
+        "--json",
+        action="store_true",
+        help="Output results as JSON",
+    )
+    p_close.add_argument(
+        "-s",
+        "--session",
+        default=argparse.SUPPRESS,
+        help="Zellij session name",
+    )
+    p_close.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help="Path to config.toml",
+    )
+
     p_refresh = sub.add_parser(
         "refresh",
         help="Re-apply titles and color settings (resets tint when pane_tint is off)",
@@ -1515,6 +1575,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_clone(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
     if cmd == "swap":
         return cmd_swap(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "close":
+        return cmd_close(args, balance_fn=_cmd_balance)
     if cmd == "refresh":
         return _cmd_refresh(args)
     if cmd == "next":
