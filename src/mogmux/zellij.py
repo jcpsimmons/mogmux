@@ -204,8 +204,8 @@ def current_tab_info(session: str | None) -> dict[str, Any] | None:
 
 def list_tabs(session: str | None) -> list[dict[str, Any]]:
     """Query `zellij action list-tabs -j` and return parsed tab objects."""
-    cmd = _base_cmd(session) + ["action", "list-tabs", "-j"]
     try:
+        cmd = _base_cmd(session) + ["action", "list-tabs", "-j"]
         res = subprocess.run(
             cmd,
             stdin=subprocess.DEVNULL,
