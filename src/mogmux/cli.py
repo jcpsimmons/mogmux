@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from mogmux import __version__
+from mogmux.completion import render_completion
 from mogmux.config import (
     DEFAULT_CONFIG_TOML,
     config_path,
@@ -567,6 +568,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_refresh.add_argument("--no-tint", action="store_true", default=argparse.SUPPRESS)
     p_refresh.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_completion = sub.add_parser("completion", help="Print shell completion script (zsh)")
+    p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
+
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
     p_hook.add_argument("agent", choices=["agy", "claude"])
     p_hook.add_argument("event", nargs="?")
@@ -613,6 +617,9 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_balance(args)
     if cmd == "refresh":
         return _cmd_refresh(args)
+    if cmd == "completion":
+        sys.stdout.write(render_completion(args.shell))
+        return 0
     if cmd == "hook":
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":

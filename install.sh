@@ -23,7 +23,10 @@ if [ "${1:-}" = "--uninstall" ]; then
     PYTHONPATH="$REPO/src" "$PYTHON_BIN" -m mogmux uninstall || true
   fi
   rm -f "$BIN" "$ALIAS_BIN"
-  echo "Removed $BIN, $ALIAS_BIN, and mogmux hooks."
+  rm -f /opt/homebrew/share/zsh/site-functions/_mog \
+        /usr/local/share/zsh/site-functions/_mog \
+        "$HOME/.zsh/completions/_mog" 2>/dev/null || true
+  echo "Removed $BIN, $ALIAS_BIN, zsh completions, and mogmux hooks."
   exit 0
 fi
 
@@ -39,8 +42,26 @@ ln -sf "mog" "$ALIAS_BIN"
 "$BIN" init
 "$BIN" install
 
+ZSH_COMP_INSTALLED=""
+for comp_dir in /opt/homebrew/share/zsh/site-functions /usr/local/share/zsh/site-functions; do
+  if [ -d "$comp_dir" ] && [ -w "$comp_dir" ]; then
+    "$BIN" completion zsh > "$comp_dir/_mog"
+    ZSH_COMP_INSTALLED="$comp_dir/_mog"
+    break
+  fi
+done
+if [ -z "$ZSH_COMP_INSTALLED" ]; then
+  mkdir -p "$HOME/.zsh/completions"
+  "$BIN" completion zsh > "$HOME/.zsh/completions/_mog"
+  ZSH_COMP_INSTALLED="$HOME/.zsh/completions/_mog"
+fi
+
 echo
 echo "Installed mog -> $BIN (alias: $ALIAS_BIN)"
+echo "Installed zsh completions -> $ZSH_COMP_INSTALLED"
+if [ "$ZSH_COMP_INSTALLED" = "$HOME/.zsh/completions/_mog" ]; then
+  echo "Ensure fpath=(~/.zsh/completions \$fpath) is in your ~/.zshrc before compinit."
+fi
 if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
   echo "Add $BIN_DIR to your PATH if it isn't already."
 fi

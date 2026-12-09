@@ -69,6 +69,9 @@ mog balance --cols 1   # equal-height rows
 # Re-apply titles and color settings to all open panes (resets tint when pane_tint = false)
 mog refresh
 
+# Print zsh autocompletion script (installed automatically by ./install.sh)
+mog completion zsh
+
 # Preview the generated Zellij KDL layout without launching
 mog --dry-run
 ```

@@ -232,6 +232,17 @@ class FlasherAndColorTests(unittest.TestCase):
         self.assertTrue(mock_apply.call_args.kwargs["reset_if_untinted"])
         mock_color.assert_called_once_with("mogmux", "terminal_1", reset=True)
 
+    def test_cmd_completion_zsh(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["completion", "zsh"])
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        self.assertIn("#compdef mog mogmux", out)
+        self.assertIn("balance:", out)
+        self.assertIn("refresh:", out)
+        self.assertIn("_mog_sessions", out)
+
 
 if __name__ == "__main__":
     unittest.main()
