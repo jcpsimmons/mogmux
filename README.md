@@ -2,26 +2,23 @@
 
 Docs and live preview: [mogmux.pdl.wtf](https://mogmux.pdl.wtf)
 
-A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `codex`, or custom CLIs) where every pane color-codes itself by agent and status and automatically updates its pane title with a 1-3 word task summary.
+A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `codex`, or custom CLIs) with clean header color-coding, live 1-3 word task titles, flashing pane headers when an agent is waiting on you, and one-command grid balancing.
 
 ```text
 +-----------------------+-----------------------+-----------------------+
 | 🔵 ● wezterm tab ui   | 🔵 ✓ stripe webhook   | 🔵 ✓ auth refactor    |
 +-----------------------+-----------------------+-----------------------+
-| 🟠 ✓ pharmacist mvp   | 🟠 ! approve bash     | 🟠 ● zellij layout    |
+| 🟠 ✓ pharmacist mvp   | 🔴 WAIT ! approve sh  | 🟡 READY · zellij kdl |
 +-----------------------+-----------------------+-----------------------+
 ```
 
 ## Features
 
-- **Instant 3×2 grid** (3 `agy` panes on top, 3 `claude` panes on bottom, or any custom N×M layout).
-- **Live 1-3 word pane titles** summarized in the background without adding turn latency.
-- **Color-coded by agent + state:**
-  - **AGY**: cool cyan/teal tint (`🔵`)
-  - **Claude**: warm terracotta tint (`🟠`)
-  - **Codex** (optional): emerald tint (`🟢`)
-  - **Working (`●`)** / **Idle (`✓`)** / **Needs input (`!`)** (shifts background to amber when waiting for permission).
-- **Zero third-party Python dependencies** (Python 3.11+ stdlib only).
+- **Instant 3×2 grid + `mog balance`:** launch 3 `agy` panes on top and 3 `claude` panes on bottom (or any N×M layout), and run `mog balance` anytime to snap any number of open panes into balanced rows (4→2+2, 5→2+3, 6→3+3) without killing running agents.
+- **Native terminal color scheme by default:** keeps your regular terminal theme untouched for chat readability (`pane_tint = false`), using clean header badges (`🔵` AGY, `🟠` Claude, `🟢` Codex, or ASCII `[AGY]`/`[CC]`/`[CDX]`). Subtle opt-in background tints are still available via `pane_tint = true` or `mog --tint`.
+- **Flashing pane titles when waiting on you:** pane headers flash `🔴 WAIT !` on permission prompts and `ask_question` dialogs, and flash `🟡 READY ·` on unfocused panes when a turn finishes (stopping automatically the moment you focus that pane or send a prompt).
+- **Live 1-3 word pane titles:** summarized in the background without adding turn latency.
+- **Zero third-party Python dependencies:** Python 3.11+ stdlib only.
 - **Flexible summarizer fallback chain:** OpenRouter, Vercel AI Gateway, OpenAI, Anthropic, `claude -p --model haiku`, custom OpenAI-compatible local/hosted endpoints, or an offline keyword heuristic.
 
 ## Requirements
@@ -64,6 +61,14 @@ mog -C ~/code/my-app --fresh
 # Inspect live pane titles and states
 mog status
 
+# Snap open tiled panes in the active tab into balanced equal rows (e.g. 5 -> 2 + 3)
+mog balance
+mog balance --rows 1   # equal-width columns
+mog balance --cols 1   # equal-height rows
+
+# Re-apply titles and color settings to all open panes (resets tint when pane_tint = false)
+mog refresh
+
 # Preview the generated Zellij KDL layout without launching
 mog --dry-run
 ```
@@ -74,7 +79,8 @@ mog --dry-run
 
 Run `mog init` to generate `~/.config/mogmux/config.toml`. Highlights:
 
-- **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `pane_tint`, and `shell_on_exit`.
+- **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `pane_tint` (`false` by default to preserve your terminal theme), and `shell_on_exit`.
+- **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
 - **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM / Ollama / LM Studio server.
 - **`[agents.<name>]`**: override `command`, `args` (for example `args = ["--dangerously-skip-permissions"]`), `emoji`, `ascii_badge`, `idle_bg`, `working_bg`, and `fg`, or add your own custom agent sections.
 

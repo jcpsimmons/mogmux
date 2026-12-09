@@ -15,7 +15,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "frame_style": "full",
         "compact_bar": True,
         "shell_on_exit": True,
-        "pane_tint": True,
+        "pane_tint": False,
         "badge_style": "emoji",
     },
     "summarizer": {
@@ -41,7 +41,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "working_glyph": "●",
         "idle_glyph": "✓",
         "waiting_glyph": "!",
-        "waiting_bg": "#2A1B06",
+        "flash_on_waiting": True,
+        "flash_on_done": True,
+        "flash_interval": 0.7,
+        "flash_max_seconds": 300,
+        "waiting_bg": "#241C08",
         "waiting_fg": "",
     },
     "agents": {
@@ -51,8 +55,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "label": "agy",
             "emoji": "🔵",
             "ascii_badge": "AGY",
-            "idle_bg": "#06141B",
-            "working_bg": "#0A2230",
+            "idle_bg": "#0B1117",
+            "working_bg": "#101A24",
             "fg": "",
         },
         "claude": {
@@ -61,8 +65,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "label": "claude",
             "emoji": "🟠",
             "ascii_badge": "CC",
-            "idle_bg": "#170C08",
-            "working_bg": "#25130C",
+            "idle_bg": "#121018",
+            "working_bg": "#1B1626",
             "fg": "",
         },
         "codex": {
@@ -71,8 +75,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "label": "codex",
             "emoji": "🟢",
             "ascii_badge": "CDX",
-            "idle_bg": "#08170E",
-            "working_bg": "#0E2818",
+            "idle_bg": "#0B1510",
+            "working_bg": "#102018",
             "fg": "",
         },
     },
@@ -92,7 +96,7 @@ rows = [
 frame_style = "full"     # "full", "titles", or "none"
 compact_bar = true
 shell_on_exit = true     # drop to an interactive shell if an agent exits
-pane_tint = true         # tint each pane background by agent + status
+pane_tint = false        # keep your terminal color scheme; set true for subtle bg tinting
 badge_style = "emoji"    # "emoji", "ascii", or "none"
 
 [summarizer]
@@ -113,7 +117,11 @@ custom_api_key_env = ""
 working_glyph = "●"
 idle_glyph = "✓"
 waiting_glyph = "!"
-waiting_bg = "#2A1B06"
+flash_on_waiting = true       # flash pane title on permission or question prompts
+flash_on_done = true          # flash unfocused pane title when a turn finishes
+flash_interval = 0.7          # seconds between flash frames
+flash_max_seconds = 300       # stop flashing automatically after N seconds
+waiting_bg = "#241C08"
 waiting_fg = ""
 
 [agents.agy]
@@ -122,8 +130,8 @@ args = []
 label = "agy"
 emoji = "🔵"
 ascii_badge = "AGY"
-idle_bg = "#06141B"
-working_bg = "#0A2230"
+idle_bg = "#0B1117"
+working_bg = "#101A24"
 fg = ""
 
 [agents.claude]
@@ -132,8 +140,8 @@ args = []
 label = "claude"
 emoji = "🟠"
 ascii_badge = "CC"
-idle_bg = "#170C08"
-working_bg = "#25130C"
+idle_bg = "#121018"
+working_bg = "#1B1626"
 fg = ""
 
 [agents.codex]
@@ -142,8 +150,8 @@ args = []
 label = "codex"
 emoji = "🟢"
 ascii_badge = "CDX"
-idle_bg = "#08170E"
-working_bg = "#0E2818"
+idle_bg = "#0B1510"
+working_bg = "#102018"
 fg = ""
 """
 
@@ -263,3 +271,28 @@ def format_pane_title(
     if task_title:
         parts.append(task_title)
     return " ".join(parts)
+
+
+def format_flash_title(
+    cfg: dict[str, Any],
+    agent_name: str,
+    mode: str,
+    task_title: str,
+) -> str:
+    """Build the alternate alert frame shown when flashing a pane title."""
+    badge_style = cfg.get("grid", {}).get("badge_style", "emoji")
+    status_cfg = cfg.get("status", {})
+    waiting_glyph = status_cfg.get("waiting_glyph", "!")
+
+    if mode == "done":
+        prefix = "🟡 READY ·" if badge_style == "emoji" else "[**] READY"
+    else:
+        prefix = (
+            f"🔴 WAIT {waiting_glyph}"
+            if badge_style == "emoji"
+            else f"[!!] WAIT {waiting_glyph}"
+        )
+
+    if task_title:
+        return f"{prefix} {task_title}"
+    return prefix.rstrip(" ·")

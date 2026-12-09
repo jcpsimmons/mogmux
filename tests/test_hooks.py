@@ -59,8 +59,12 @@ class HooksTests(unittest.TestCase):
             adata = json.loads(agy_hooks.read_text(encoding="utf-8"))
             self.assertIn("existing", adata)
             self.assertIn("mogmux", adata)
-            self.assertEqual(set(adata["mogmux"].keys()), {"SessionStart", "PreInvocation", "Stop"})
+            self.assertEqual(
+                set(adata["mogmux"].keys()),
+                {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"},
+            )
             self.assertEqual(adata["mogmux"]["PreInvocation"][0]["type"], "command")
+            self.assertEqual(adata["mogmux"]["PreToolUse"][0]["matcher"], "ask_question")
 
             uninstall_agy_hooks(gemini_dir=gemini_dir)
             adata = json.loads(agy_hooks.read_text(encoding="utf-8"))
@@ -111,6 +115,8 @@ class HooksTests(unittest.TestCase):
                 mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
                 mock.patch("mogmux.hooks.set_pane_color") as mock_color,
                 mock.patch("mogmux.hooks._spawn_worker"),
+                mock.patch("mogmux.hooks._spawn_flasher") as mock_flash,
+                mock.patch("mogmux.hooks.pane_focus_state", return_value="unfocused"),
             ):
                 with mock.patch(
                     "sys.stdin",
@@ -129,7 +135,11 @@ class HooksTests(unittest.TestCase):
 
                 with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
                     handle_hook("claude", "PermissionRequest")
-                self.assertEqual(load_pane_state("test-grid", "12")["status"], "waiting")
+                st = load_pane_state("test-grid", "12")
+                self.assertEqual(st["status"], "waiting")
+                self.assertTrue(st.get("flash_token"))
+                self.assertEqual(st.get("flash_mode"), "waiting")
+                mock_flash.assert_called()
 
                 # idle_prompt notifications must not flip status to waiting
                 with mock.patch(
@@ -142,12 +152,16 @@ class HooksTests(unittest.TestCase):
                 self.assertEqual(load_pane_state("test-grid", "12")["status"], "waiting")
 
                 with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
-                    handle_hook("claude", "PostToolUse")
-                self.assertEqual(load_pane_state("test-grid", "12")["status"], "working")
+                    handle_hook("claude", "PreToolUse")
+                st = load_pane_state("test-grid", "12")
+                self.assertEqual(st["status"], "working")
+                self.assertNotIn("flash_token", st)
 
                 with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
                     handle_hook("claude", "Stop")
-                self.assertEqual(load_pane_state("test-grid", "12")["status"], "idle")
+                st = load_pane_state("test-grid", "12")
+                self.assertEqual(st["status"], "idle")
+                self.assertEqual(st.get("flash_mode"), "done")
 
                 with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
                     handle_hook("claude", "SessionEnd")

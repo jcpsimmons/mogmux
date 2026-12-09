@@ -236,10 +236,16 @@ figure.code .c { color: var(--comment); }
 }
 .zgrid-frame.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .zgrid-frame.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.zgrid-frame.rows-mode { display: flex; flex-direction: column; gap: 0.5rem; }
+.zgrid-row { display: grid; gap: 0.5rem; }
+.zgrid-row.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.zgrid-row.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 @media (max-width: 44rem) {
   .zgrid-frame.cols-2,
-  .zgrid-frame.cols-3 {
+  .zgrid-frame.cols-3,
+  .zgrid-row.cols-2,
+  .zgrid-row.cols-3 {
     grid-template-columns: 1fr;
   }
 }
@@ -282,6 +288,8 @@ figure.code .c { color: var(--comment); }
 .zpane[data-status="working"] .zpane-glyph { color: var(--statement); }
 .zpane[data-status="idle"] .zpane-glyph { color: var(--normal); }
 .zpane[data-status="waiting"] .zpane-glyph { color: var(--title); }
+.zpane.flashing .zpane-head { background: #2a0c0c; color: var(--statement); border-bottom-color: #ff4d4d; }
+.zpane.flashing[data-status="waiting"] { border-color: #ff4d4d; }
 
 .zpane-title { overflow: hidden; text-overflow: ellipsis; }
 
@@ -297,14 +305,14 @@ figure.code .c { color: var(--comment); }
 .zpane-body .detail { color: var(--type); }
 .zpane-body .state-tag { margin-top: auto; padding-top: 0.35rem; font-size: 0.72rem; color: var(--preproc); opacity: 0.85; }
 
-/* Tint rules matching mogmux/config.py */
-.zgrid-frame[data-tint="on"] .zpane[data-agent="agy"][data-status="idle"] { background: #06141B; border-color: #164e63; }
-.zgrid-frame[data-tint="on"] .zpane[data-agent="agy"][data-status="working"] { background: #0A2230; border-color: #00ffff; }
-.zgrid-frame[data-tint="on"] .zpane[data-agent="claude"][data-status="idle"] { background: #170C08; border-color: #7c2d12; }
-.zgrid-frame[data-tint="on"] .zpane[data-agent="claude"][data-status="working"] { background: #25130C; border-color: #ffa700; }
-.zgrid-frame[data-tint="on"] .zpane[data-agent="codex"][data-status="idle"] { background: #08170E; border-color: #14532d; }
-.zgrid-frame[data-tint="on"] .zpane[data-agent="codex"][data-status="working"] { background: #0E2818; border-color: #87ff87; }
-.zgrid-frame[data-tint="on"] .zpane[data-status="waiting"] { background: #2A1B06; border-color: #ffff00; }
+/* Optional tint rules matching mogmux/config.py (off by default) */
+.zgrid-frame[data-tint="on"] .zpane[data-agent="agy"][data-status="idle"] { background: #0B1117; border-color: #164e63; }
+.zgrid-frame[data-tint="on"] .zpane[data-agent="agy"][data-status="working"] { background: #101A24; border-color: #00ffff; }
+.zgrid-frame[data-tint="on"] .zpane[data-agent="claude"][data-status="idle"] { background: #121018; border-color: #4c3575; }
+.zgrid-frame[data-tint="on"] .zpane[data-agent="claude"][data-status="working"] { background: #1B1626; border-color: #c084fc; }
+.zgrid-frame[data-tint="on"] .zpane[data-agent="codex"][data-status="idle"] { background: #0B1510; border-color: #14532d; }
+.zgrid-frame[data-tint="on"] .zpane[data-agent="codex"][data-status="working"] { background: #102018; border-color: #87ff87; }
+.zgrid-frame[data-tint="on"] .zpane[data-status="waiting"] { background: #241C08; border-color: #ffff00; }
 
 .zgrid-compact {
   display: flex;

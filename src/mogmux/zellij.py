@@ -147,6 +147,112 @@ def list_panes(session: str | None) -> list[dict[str, Any]]:
         return []
 
 
+def _normalize_pane_id(pane_id: str | int) -> str:
+    raw = str(pane_id).strip()
+    if raw.startswith("terminal_"):
+        return raw[len("terminal_") :]
+    return raw
+
+
+def pane_focus_state(session: str | None, pane_id: str) -> str:
+    """Return ``'focused'``, ``'unfocused'``, ``'missing'``, or ``'unknown'``."""
+    panes = list_panes(session)
+    if not panes:
+        return "unknown"
+    target = _normalize_pane_id(pane_id)
+    for p in panes:
+        if p.get("is_plugin"):
+            continue
+        if _normalize_pane_id(p.get("id", "")) == target:
+            return "focused" if p.get("is_focused") else "unfocused"
+    return "missing"
+
+
+def current_tab_info(session: str | None) -> dict[str, Any] | None:
+    """Query `zellij action current-tab-info -j` and return the active tab object."""
+    cmd = _base_cmd(session) + ["action", "current-tab-info", "-j"]
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return None
+        data = json.loads(res.stdout or "{}")
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def list_tabs(session: str | None) -> list[dict[str, Any]]:
+    """Query `zellij action list-tabs -j` and return parsed tab objects."""
+    cmd = _base_cmd(session) + ["action", "list-tabs", "-j"]
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return []
+        data = json.loads(res.stdout or "[]")
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def close_pane(session: str | None, pane_id: str) -> bool:
+    """Close a specific Zellij pane by ID (e.g. ``terminal_8``)."""
+    cmd = _base_cmd(session) + ["action", "close-pane", "-p", str(pane_id)]
+    return _run_quiet(cmd)
+
+
+def focus_pane_id(session: str | None, pane_id: str) -> bool:
+    """Focus a specific Zellij pane by ID (e.g. ``terminal_0``)."""
+    cmd = _base_cmd(session) + ["action", "focus-pane-id", str(pane_id)]
+    return _run_quiet(cmd)
+
+
+def override_layout(
+    session: str | None,
+    layout_kdl: str,
+    *,
+    apply_only_to_active_tab: bool = True,
+    retain_existing_terminal_panes: bool = True,
+    retain_existing_plugin_panes: bool = False,
+) -> tuple[bool, str]:
+    """Apply a KDL layout string to a running Zellij session via `override-layout`."""
+    cmd = _base_cmd(session) + ["action", "override-layout"]
+    if apply_only_to_active_tab:
+        cmd.append("--apply-only-to-active-tab")
+    if retain_existing_terminal_panes:
+        cmd.append("--retain-existing-terminal-panes")
+    if retain_existing_plugin_panes:
+        cmd.append("--retain-existing-plugin-panes")
+    cmd.extend(["--layout-string", layout_kdl])
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        err = (res.stderr or "").strip()
+        if res.returncode != 0:
+            log(f"zellij override-layout failed rc={res.returncode}: {err}")
+            return False, err
+        return True, err
+    except Exception as exc:
+        log(f"zellij override-layout error: {exc!r}")
+        return False, str(exc)
+
+
 def apply_pane_appearance(
     cfg: dict[str, Any],
     session: str | None,
@@ -154,14 +260,18 @@ def apply_pane_appearance(
     agent_name: str,
     status: str,
     task_title: str,
+    *,
+    reset_if_untinted: bool = False,
 ) -> None:
-    """Update both the Zellij pane title and color tint for the given pane."""
+    """Update both the Zellij pane title and optional color tint for the given pane."""
     if not pane_id:
         return
     formatted = format_pane_title(cfg, agent_name, status, task_title)
     rename_pane(session, pane_id, formatted)
 
-    if not cfg.get("grid", {}).get("pane_tint", True):
+    if not cfg.get("grid", {}).get("pane_tint", False):
+        if reset_if_untinted:
+            set_pane_color(session, pane_id, reset=True)
         return
 
     agent_cfg = get_agent_config(cfg, agent_name)

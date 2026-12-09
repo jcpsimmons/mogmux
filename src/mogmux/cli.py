@@ -20,6 +20,7 @@ from mogmux.config import (
     load_config,
     parse_agents_spec,
 )
+from mogmux.flasher import run_flasher
 from mogmux.hooks import (
     handle_hook,
     install_agy_hooks,
@@ -27,15 +28,25 @@ from mogmux.hooks import (
     uninstall_agy_hooks,
     uninstall_claude_hooks,
 )
-from mogmux.layout import generate_layout_kdl
+from mogmux.layout import (
+    balanced_row_counts,
+    generate_balance_layout_kdl,
+    generate_layout_kdl,
+    parse_terminal_command,
+)
 from mogmux.state import delete_pane_state, list_pane_states, save_pane_state, state_dir
 from mogmux.summarizer import run_worker
 from mogmux.zellij import (
     apply_pane_appearance,
     check_zellij,
+    close_pane,
+    current_tab_info,
     delete_session,
+    focus_pane_id,
     list_panes,
     list_sessions,
+    list_tabs,
+    override_layout,
     rename_pane,
     set_pane_color,
     set_pane_frame_style,
@@ -147,6 +158,211 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _inspect_active_tab(
+    session: str | None,
+) -> tuple[
+    list[dict[str, Any]],
+    int,
+    list[tuple[str, int]],
+    list[tuple[str, int]],
+    int | None,
+]:
+    """Return ``(tiled_terminals, pane_count, top_bars, bottom_bars, tab_id)``."""
+    tab = current_tab_info(session)
+    if tab is None:
+        tabs = list_tabs(session)
+        tab = next((t for t in tabs if t.get("active")), tabs[0] if tabs else None)
+
+    tab_id = tab.get("tab_id") if tab is not None else None
+    panes = list_panes(session)
+    if tab_id is not None:
+        tab_panes = [p for p in panes if p.get("tab_id") == tab_id]
+    elif tab is not None and tab.get("position") is not None:
+        pos = tab["position"]
+        tab_panes = [p for p in panes if p.get("tab_position") == pos]
+    else:
+        tab_panes = panes
+
+    tiled_terminals = [
+        p
+        for p in tab_panes
+        if not p.get("is_plugin")
+        and not p.get("is_floating")
+        and not p.get("is_suppressed")
+    ]
+    # Keep reading order (top-to-bottom, left-to-right) so panes stay put visually.
+    tiled_terminals.sort(
+        key=lambda p: (
+            int(p.get("pane_y") or 0),
+            int(p.get("pane_x") or 0),
+            int(p.get("id") or 0),
+        )
+    )
+    pane_count = len(tiled_terminals)
+    if pane_count == 0 and tab is not None:
+        pane_count = int(tab.get("selectable_tiled_panes_count") or 0)
+
+    min_term_y = min((int(p.get("pane_y") or 0) for p in tiled_terminals), default=0)
+    bar_plugins = [
+        p
+        for p in tab_panes
+        if p.get("is_plugin")
+        and not p.get("is_floating")
+        and not p.get("is_suppressed")
+        and p.get("plugin_url")
+        and (
+            p.get("is_selectable") is False
+            or (
+                int(p.get("pane_rows") or 0) <= 2
+                and str(p.get("plugin_url")).endswith(
+                    ("tab-bar", "status-bar", "compact-bar")
+                )
+            )
+        )
+    ]
+    bar_plugins.sort(key=lambda p: int(p.get("pane_y") or 0))
+
+    top_bars: list[tuple[str, int]] = []
+    bottom_bars: list[tuple[str, int]] = []
+    for p in bar_plugins:
+        url = str(p["plugin_url"])
+        size = max(1, int(p.get("pane_rows") or 1))
+        pane_y = int(p.get("pane_y") or 0)
+        if pane_y == 0 or (tiled_terminals and pane_y < min_term_y):
+            top_bars.append((url, size))
+        else:
+            bottom_bars.append((url, size))
+
+    return tiled_terminals, pane_count, top_bars, bottom_bars, tab_id
+
+
+def _cmd_balance(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    session = args.session or os.environ.get("ZELLIJ_SESSION_NAME") or cfg["grid"]["session"]
+    check_zellij()
+
+    tiled_terminals, pane_count, top_bars, bottom_bars, tab_id = _inspect_active_tab(session)
+    if pane_count < 1:
+        print(f"No tiled panes found in active tab for session {session!r}.", file=sys.stderr)
+        return 1
+
+    try:
+        row_counts = balanced_row_counts(pane_count, rows=args.rows, cols=args.cols)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    pane_commands = (
+        [parse_terminal_command(p.get("terminal_command")) for p in tiled_terminals]
+        if tiled_terminals
+        else None
+    )
+    kdl = generate_balance_layout_kdl(
+        row_counts,
+        pane_commands=pane_commands,
+        top_bars=top_bars,
+        bottom_bars=bottom_bars,
+    )
+    if args.dry_run:
+        sys.stdout.write(kdl)
+        return 0
+
+    before_ids = {p.get("id") for p in tiled_terminals if p.get("id") is not None}
+    focused_id = next(
+        (p.get("id") for p in tiled_terminals if p.get("is_focused") and p.get("id") is not None),
+        None,
+    )
+
+    ok, err = override_layout(
+        session,
+        kdl,
+        apply_only_to_active_tab=True,
+        retain_existing_terminal_panes=True,
+        retain_existing_plugin_panes=False,
+    )
+    if not ok:
+        print(
+            f"Failed to balance session {session!r}: {err or 'override-layout failed'}",
+            file=sys.stderr,
+        )
+        return 1
+
+    # Safety cleanup: if any command pane had non-default run flags and Zellij
+    # spawned an unmatched duplicate slot, close only the newly created IDs.
+    if before_ids:
+        after_panes = list_panes(session)
+        stray_ids = [
+            p.get("id")
+            for p in after_panes
+            if (tab_id is None or p.get("tab_id") == tab_id)
+            and not p.get("is_plugin")
+            and not p.get("is_floating")
+            and not p.get("is_suppressed")
+            and p.get("id") is not None
+            and p.get("id") not in before_ids
+        ]
+        for pid in stray_ids:
+            close_pane(session, f"terminal_{pid}")
+
+    if focused_id is not None:
+        focus_pane_id(session, f"terminal_{focused_id}")
+
+    shape = " + ".join(str(c) for c in row_counts)
+    noun = "pane" if pane_count == 1 else "panes"
+    print(f"Balanced {pane_count} {noun} -> {shape}")
+    return 0
+
+
+def _cmd_refresh(args: argparse.Namespace) -> int:
+    """Re-apply current config titles and color/tint settings to all open panes."""
+    cfg = load_config(args.config)
+    if args.tint:
+        cfg["grid"]["pane_tint"] = True
+    elif args.no_tint:
+        cfg["grid"]["pane_tint"] = False
+
+    session = args.session or os.environ.get("ZELLIJ_SESSION_NAME") or cfg["grid"]["session"]
+    check_zellij()
+
+    panes = list_panes(session)
+    if not panes:
+        print(f"No open panes found for session {session!r}.", file=sys.stderr)
+        return 1
+
+    states = {str(s.get("pane_id")): s for s in list_pane_states(session)}
+    pane_tint = bool(cfg.get("grid", {}).get("pane_tint", False))
+    updated = 0
+
+    for p in panes:
+        if p.get("is_plugin") or p.get("is_suppressed"):
+            continue
+        raw_id = p.get("id")
+        if raw_id is None:
+            continue
+        pid_str = str(raw_id)
+        term_id = f"terminal_{pid_str}"
+        st = states.get(pid_str) or states.get(term_id)
+        if st:
+            apply_pane_appearance(
+                cfg,
+                session,
+                term_id,
+                str(st.get("agent") or "claude"),
+                str(st.get("status") or "idle"),
+                str(st.get("title") or ""),
+                reset_if_untinted=True,
+            )
+            updated += 1
+        elif not pane_tint:
+            set_pane_color(session, term_id, reset=True)
+            updated += 1
+
+    mode_desc = "tinted" if pane_tint else "native terminal colors"
+    noun = "pane" if updated == 1 else "panes"
+    print(f"Refreshed {updated} {noun} ({mode_desc})")
+    return 0
+
+
 def _cmd_pane(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     agent_name = args.agent
@@ -177,7 +393,15 @@ def _cmd_pane(args: argparse.Namespace) -> int:
                 "updated": time.time(),
             },
         )
-        apply_pane_appearance(cfg, session, pane_id, agent_name, "idle", initial_title)
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            agent_name,
+            "idle",
+            initial_title,
+            reset_if_untinted=True,
+        )
 
     cmd_list = list(agent_cfg.get("command") or [agent_name]) + list(
         agent_cfg.get("args") or []
@@ -216,7 +440,9 @@ def _cmd_launch(args: argparse.Namespace) -> int:
         cfg["grid"]["rows"] = [
             flat[i : i + args.cols] for i in range(0, len(flat), args.cols)
         ]
-    if args.no_tint:
+    if args.tint:
+        cfg["grid"]["pane_tint"] = True
+    elif args.no_tint:
         cfg["grid"]["pane_tint"] = False
 
     session = args.session or cfg["grid"]["session"]
@@ -284,7 +510,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--fresh", action="store_true", help="Replace any existing session")
     parser.add_argument("--dry-run", action="store_true", help="Print generated KDL layout and exit")
-    parser.add_argument("--no-tint", action="store_true", help="Disable pane background tinting")
+    parser.add_argument("--tint", action="store_true", help="Enable subtle pane background tinting")
+    parser.add_argument("--no-tint", action="store_true", help="Keep native terminal color scheme (default)")
     parser.add_argument("--config", help="Path to config.toml")
 
     sub = parser.add_subparsers(dest="subcommand")
@@ -297,6 +524,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_launch.add_argument("--slot-cwd", action="append")
     p_launch.add_argument("--fresh", action="store_true")
     p_launch.add_argument("--dry-run", action="store_true")
+    p_launch.add_argument("--tint", action="store_true")
     p_launch.add_argument("--no-tint", action="store_true")
     p_launch.add_argument("--config")
 
@@ -315,6 +543,30 @@ def _build_parser() -> argparse.ArgumentParser:
     p_status.add_argument("--json", action="store_true")
     p_status.add_argument("--config")
 
+    p_balance = sub.add_parser(
+        "balance",
+        help="Snap tiled panes in the active tab into balanced equal-size rows",
+    )
+    p_balance.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_balance.add_argument("--rows", type=int, help="Force number of balanced rows")
+    p_balance.add_argument("--cols", type=int, default=argparse.SUPPRESS, help="Max columns per row")
+    p_balance.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print generated KDL layout without applying",
+    )
+    p_balance.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_refresh = sub.add_parser(
+        "refresh",
+        help="Re-apply titles and color settings (resets tint when pane_tint is off)",
+    )
+    p_refresh.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_refresh.add_argument("--tint", action="store_true", default=argparse.SUPPRESS)
+    p_refresh.add_argument("--no-tint", action="store_true", default=argparse.SUPPRESS)
+    p_refresh.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
     p_hook.add_argument("agent", choices=["agy", "claude"])
     p_hook.add_argument("event", nargs="?")
@@ -331,6 +583,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_worker.add_argument("session")
     p_worker.add_argument("pane_id")
     p_worker.add_argument("--config")
+
+    p_flash = sub.add_parser("_flash", help=argparse.SUPPRESS)
+    p_flash.add_argument("session")
+    p_flash.add_argument("pane_id")
+    p_flash.add_argument("token")
+    p_flash.add_argument("--mode", choices=["waiting", "done"], default="waiting")
+    p_flash.add_argument("--config")
 
     return parser
 
@@ -350,12 +609,25 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_uninstall(args)
     if cmd == "status":
         return _cmd_status(args)
+    if cmd == "balance":
+        return _cmd_balance(args)
+    if cmd == "refresh":
+        return _cmd_refresh(args)
     if cmd == "hook":
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":
         return _cmd_pane(args)
     if cmd == "_worker":
         run_worker(args.session, args.pane_id, config_override=args.config)
+        return 0
+    if cmd == "_flash":
+        run_flasher(
+            args.session,
+            args.pane_id,
+            args.token,
+            mode=args.mode,
+            config_override=args.config,
+        )
         return 0
     parser.print_help()
     return 2

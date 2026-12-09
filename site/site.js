@@ -66,8 +66,19 @@
           { agent: 'agy', status: 'idle', title: 'oauth token cache', prompt: '> tests passed (14/14)', detail: 'awaiting prompt' },
           { agent: 'agy', status: 'working', title: 'sql index audit', prompt: '> EXPLAIN ANALYZE', detail: 'scanning orders_idx' },
           { agent: 'claude', status: 'idle', title: 'pharmacist call mvp', prompt: '> bridge verified', detail: 'awaiting prompt' },
-          { agent: 'claude', status: 'waiting', title: 'approve bash', prompt: '? run pytest -q', detail: 'waiting for permission' },
+          { agent: 'claude', status: 'waiting', title: 'approve bash', prompt: '? run pytest -q', detail: 'waiting on you (header flashes)' },
           { agent: 'claude', status: 'working', title: 'zellij layout kdl', prompt: '> updating layout.py', detail: 'running unit tests' }
+        ]
+      },
+      '5up': {
+        rows: [2, 3],
+        cmd: 'mog balance  # 5 panes -> 2 + 3',
+        panes: [
+          { agent: 'agy', status: 'working', title: 'stripe webhook fix', prompt: '> retry idempotency key', detail: 'top row (50% / 50%)' },
+          { agent: 'agy', status: 'idle', title: 'oauth token cache', prompt: '> tests passed (14/14)', detail: 'top row (50% / 50%)' },
+          { agent: 'claude', status: 'idle', title: 'pharmacist call mvp', prompt: '> bridge verified', detail: 'bottom row (33%)' },
+          { agent: 'claude', status: 'waiting', title: 'approve bash', prompt: '? run pytest -q', detail: 'waiting on you (header flashes)' },
+          { agent: 'claude', status: 'working', title: 'zellij layout kdl', prompt: '> updating layout.py', detail: 'bottom row (33%)' }
         ]
       },
       '2x2': {
@@ -102,13 +113,19 @@
     ];
 
     var currentLayout = '3x2';
-    var badgeStyle = 'ascii';
-    var tintOn = true;
+    var badgeStyle = 'emoji';
+    var tintOn = false;
+    var flashOn = false;
     var panesState = PRESETS['3x2'].panes.map(function (p) { return Object.assign({}, p); });
     var promptCursor = 0;
     var promptTimer = null;
 
-    function formatTitle(pane) {
+    function formatTitle(pane, isFlashFrame) {
+      if (pane.status === 'waiting' && isFlashFrame) {
+        var alertPrefix = badgeStyle === 'emoji' ? '\ud83d\udd34 WAIT !' : '[!!] WAIT !';
+        return '<span class="zpane-glyph">' + alertPrefix + '</span>' +
+          '<span class="zpane-title">' + pane.title + '</span>';
+      }
       var meta = AGENT_META[pane.agent] || AGENT_META.claude;
       var glyph = STATUS_GLYPH[pane.status] || '\u25cf';
       var badgeHtml = '';
@@ -122,48 +139,84 @@
         '<span class="zpane-title">' + pane.title + '</span>';
     }
 
+    function makePaneEl(pane, idx) {
+      var btn = d.createElement('button');
+      btn.type = 'button';
+      var isFlashing = pane.status === 'waiting' && flashOn;
+      btn.className = 'zpane' + (isFlashing ? ' flashing' : '');
+      btn.setAttribute('data-agent', pane.agent);
+      btn.setAttribute('data-status', pane.status);
+      btn.setAttribute('data-pane-idx', String(idx));
+      btn.setAttribute('aria-label', pane.agent + ' pane ' + (idx + 1) + ', ' + pane.status + ', ' + pane.title + '. Click to cycle status.');
+      btn.innerHTML =
+        '<div class="zpane-head">' + formatTitle(pane, isFlashing) + '</div>' +
+        '<div class="zpane-body">' +
+          '<div class="prompt">' + pane.prompt + '</div>' +
+          '<div class="detail">' + pane.detail + '</div>' +
+          '<div class="state-tag">state: ' + pane.status + ' (click to cycle)</div>' +
+        '</div>';
+      btn.addEventListener('click', function () {
+        var nextIdx = (STATUS_ORDER.indexOf(pane.status) + 1) % STATUS_ORDER.length;
+        pane.status = STATUS_ORDER[nextIdx];
+        if (pane.status === 'waiting') {
+          pane.detail = 'waiting on you (header flashes)';
+        } else if (pane.status === 'working') {
+          pane.detail = 'running background turn';
+        } else {
+          pane.detail = 'awaiting prompt';
+        }
+        renderGrid();
+      });
+      return btn;
+    }
+
     function renderGrid() {
       var preset = PRESETS[currentLayout];
-      gridEl.className = 'zgrid-frame cols-' + preset.cols;
       gridEl.setAttribute('data-tint', tintOn ? 'on' : 'off');
       if (cmdEl) { cmdEl.textContent = '$ ' + preset.cmd; }
 
       var counts = { working: 0, idle: 0, waiting: 0 };
       gridEl.innerHTML = '';
-      panesState.forEach(function (pane, idx) {
-        counts[pane.status] = (counts[pane.status] || 0) + 1;
-        var btn = d.createElement('button');
-        btn.type = 'button';
-        btn.className = 'zpane';
-        btn.setAttribute('data-agent', pane.agent);
-        btn.setAttribute('data-status', pane.status);
-        btn.setAttribute('aria-label', pane.agent + ' pane ' + (idx + 1) + ', ' + pane.status + ', ' + pane.title + '. Click to cycle status.');
-        btn.innerHTML =
-          '<div class="zpane-head">' + formatTitle(pane) + '</div>' +
-          '<div class="zpane-body">' +
-            '<div class="prompt">' + pane.prompt + '</div>' +
-            '<div class="detail">' + pane.detail + '</div>' +
-            '<div class="state-tag">state: ' + pane.status + ' (click to cycle)</div>' +
-          '</div>';
-        btn.addEventListener('click', function () {
-          var nextIdx = (STATUS_ORDER.indexOf(pane.status) + 1) % STATUS_ORDER.length;
-          pane.status = STATUS_ORDER[nextIdx];
-          if (pane.status === 'waiting') {
-            pane.detail = 'waiting for permission';
-          } else if (pane.status === 'working') {
-            pane.detail = 'running background turn';
-          } else {
-            pane.detail = 'awaiting prompt';
+
+      if (preset.rows) {
+        gridEl.className = 'zgrid-frame rows-mode';
+        var cursor = 0;
+        preset.rows.forEach(function (rowCols) {
+          var rowEl = d.createElement('div');
+          rowEl.className = 'zgrid-row cols-' + rowCols;
+          for (var i = 0; i < rowCols && cursor < panesState.length; i++) {
+            var pane = panesState[cursor];
+            counts[pane.status] = (counts[pane.status] || 0) + 1;
+            rowEl.appendChild(makePaneEl(pane, cursor));
+            cursor += 1;
           }
-          renderGrid();
+          gridEl.appendChild(rowEl);
         });
-        gridEl.appendChild(btn);
-      });
+      } else {
+        gridEl.className = 'zgrid-frame cols-' + preset.cols;
+        panesState.forEach(function (pane, idx) {
+          counts[pane.status] = (counts[pane.status] || 0) + 1;
+          gridEl.appendChild(makePaneEl(pane, idx));
+        });
+      }
 
       if (compactEl) {
         compactEl.textContent = counts.working + ' working | ' + counts.waiting + ' waiting | ' + counts.idle + ' idle';
       }
     }
+
+    function tickFlash() {
+      flashOn = !flashOn;
+      Array.prototype.forEach.call(gridEl.querySelectorAll('.zpane[data-status="waiting"]'), function (el) {
+        var idx = parseInt(el.getAttribute('data-pane-idx'), 10);
+        var pane = panesState[idx];
+        if (!pane) { return; }
+        el.classList.toggle('flashing', flashOn);
+        var head = el.querySelector('.zpane-head');
+        if (head) { head.innerHTML = formatTitle(pane, flashOn); }
+      });
+    }
+    setInterval(tickFlash, 700);
 
     Array.prototype.forEach.call(d.querySelectorAll('[data-sim-layout]'), function (btn) {
       btn.addEventListener('click', function () {
