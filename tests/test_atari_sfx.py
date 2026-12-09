@@ -15,14 +15,18 @@ from unittest import mock
 from mogmux import atari_sfx
 from mogmux.atari_sfx import (
     SFX_DIR,
+    SFX_VARIANTS_DIR,
     check_and_update_cue_cooldown,
     cmd_sound,
     is_sound_enabled,
+    list_cue_variants,
     list_cues,
     play_cue,
     record_ack_combo,
     resolve_cue_path,
+    select_cue_variant,
     set_sound_enabled,
+    sfx_variants_dir,
     sound_enabled_path,
 )
 
@@ -243,7 +247,7 @@ class PlayCueTests(unittest.TestCase):
                 # force=True bypasses disabled + DND
                 set_sound_enabled(False)
                 with mock.patch("mogmux.alerts.is_dnd_active", return_value=True):
-                    self.assertTrue(play_cue("boot", force=True, volume=0.75))
+                    self.assertTrue(play_cue("boot", force=True, volume=0.75, vary=False))
                     mock_popen.assert_called_once_with(
                         ["/usr/bin/afplay", "-v", "0.75", str(SFX_DIR / "boot_fanfare.wav")],
                         stdin=subprocess.DEVNULL,
@@ -440,6 +444,143 @@ class CmdSoundTests(unittest.TestCase):
                     rc_boot = cmd_sound(Namespace(action="test"))
                 self.assertEqual(rc_boot, 0)
                 self.assertIn("boot_fanfare.wav", mock_popen_boot.call_args.args[0][-1])
+
+
+class SynthworldVariantsTests(unittest.TestCase):
+    def _clean_env(self, state_dir_path: str) -> dict[str, str]:
+        env = {k: v for k, v in os.environ.items() if k not in ("MOGMUX_SOUND", "MOGMUX_SOUND_VARY")}
+        env["MOGMUX_STATE_DIR"] = state_dir_path
+        return env
+
+    def test_variant_wavs_exist_valid_pcm_and_distinct(self) -> None:
+        vdir = sfx_variants_dir()
+        self.assertEqual(vdir, SFX_VARIANTS_DIR)
+        self.assertTrue(vdir.is_dir(), f"Missing SFX variants dir: {vdir}")
+        variant_files = sorted(p for p in vdir.glob("*.wav") if p.is_file())
+        self.assertEqual(len(variant_files), 69)
+
+        for path in variant_files:
+            raw = path.read_bytes()
+            self.assertEqual(raw[:4], b"RIFF", f"{path.name} missing RIFF header")
+            with wave.open(str(path), "rb") as w:
+                self.assertEqual(w.getnchannels(), 1, f"{path.name} must be mono")
+                self.assertEqual(w.getsampwidth(), 2, f"{path.name} must be 16-bit PCM")
+                self.assertEqual(w.getframerate(), 22050, f"{path.name} must be 22050 Hz")
+                nframes = w.getnframes()
+                self.assertGreater(nframes, 0)
+                samples = struct.unpack(f"<{nframes}h", w.readframes(nframes))
+            peak = max(abs(s) for s in samples)
+            peak_dbfs = 20.0 * math.log10(peak / 32768.0)
+            self.assertGreaterEqual(peak_dbfs, -4.0, f"{path.name} peak {peak_dbfs:.2f}")
+            self.assertLessEqual(peak_dbfs, -2.0, f"{path.name} peak {peak_dbfs:.2f}")
+            self.assertEqual(samples[0], 0, f"{path.name} should start at zero")
+            self.assertEqual(samples[-1], 0, f"{path.name} should end at zero")
+
+        # Variants are distinct compositions (unique payloads)
+        for base_stem in ("done_agy", "working_rev", "waiting_boss"):
+            variants = list_cue_variants(SFX_DIR / f"{base_stem}.wav")
+            self.assertEqual(len(variants), 6)
+            payloads = [p.read_bytes() for p in variants]
+            self.assertEqual(len(set(payloads)), 6, f"{base_stem} variants collided")
+
+    def test_shuffle_bag_non_repeating_and_first_play_deterministic(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
+                mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
+                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+            ):
+                set_sound_enabled(True)
+                cmds: list[list[str]] = []
+                for _ in range(12):
+                    self.assertTrue(play_cue("done", agent="agy"))
+                    cmds.append(list(mock_popen.call_args.args[0]))
+
+                # Play #1 in fresh state dir is deterministic base WAV with no -r
+                self.assertEqual(Path(cmds[0][-1]).name, "done_agy.wav")
+                self.assertNotIn("-r", cmds[0])
+
+                # First 6 plays cover all 6 unique takes without repeating
+                first_six = [Path(c[-1]).name for c in cmds[:6]]
+                self.assertEqual(len(set(first_six)), 6)
+
+                # No consecutive repeats across all 12 plays
+                names = [Path(c[-1]).name for c in cmds]
+                for i in range(1, len(names)):
+                    self.assertNotEqual(names[i], names[i - 1])
+
+                # When rate != 1.0, afplay receives -r <rate> -q 1
+                with mock.patch("mogmux.atari_sfx.random.choice", return_value=1.0595):
+                    chosen, rate = select_cue_variant(SFX_DIR / "done_claude.wav", "done")
+                    # First play returns 1.0; second triggers random.choice -> 1.0595
+                    self.assertEqual(rate, 1.0)
+                    chosen2, rate2 = select_cue_variant(SFX_DIR / "done_claude.wav", "done")
+                    self.assertAlmostEqual(rate2, 1.0595, places=4)
+                    self.assertNotEqual(chosen, chosen2)
+
+    def test_hover_varies_timbre_without_rate_shift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            now_val = [1000.0]
+            with (
+                mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
+                mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
+                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+                mock.patch("mogmux.atari_sfx.time.time", side_effect=lambda: now_val[0]),
+            ):
+                set_sound_enabled(True)
+                played: list[str] = []
+                for idx in range(3):
+                    now_val[0] = 1000.0 + idx
+                    self.assertTrue(play_cue("hover", slot=2))
+                    cmd = list(mock_popen.call_args.args[0])
+                    self.assertNotIn("-r", cmd)
+                    played.append(Path(cmd[-1]).name)
+                self.assertEqual(set(played), {"hover_2.wav", "hover_2_v2.wav", "hover_2_v3.wav"})
+
+    def test_vary_false_and_env_override_pin_base_wav(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
+                mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
+                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+            ):
+                set_sound_enabled(True)
+                for _ in range(3):
+                    self.assertTrue(play_cue("waiting", vary=False))
+                    self.assertEqual(Path(mock_popen.call_args.args[0][-1]).name, "waiting_boss.wav")
+                    self.assertNotIn("-r", mock_popen.call_args.args[0])
+
+                with mock.patch.dict(os.environ, {"MOGMUX_SOUND_VARY": "0"}, clear=False):
+                    for _ in range(3):
+                        self.assertTrue(play_cue("working", force=True))
+                        self.assertEqual(Path(mock_popen.call_args.args[0][-1]).name, "working_rev.wav")
+
+    def test_status_reports_variant_count_and_direct_variant_resolve(self) -> None:
+        vpath = resolve_cue_path("done_agy_v3")
+        self.assertIsNotNone(vpath)
+        self.assertEqual(vpath.name, "done_agy_v3.wav")  # type: ignore[union-attr]
+        self.assertEqual(vpath.parent, SFX_VARIANTS_DIR)  # type: ignore[union-attr]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
+                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+            ):
+                json_out = io.StringIO()
+                with redirect_stdout(json_out):
+                    rc = cmd_sound(Namespace(sound_action="status", json=True))
+                self.assertEqual(rc, 0)
+                payload = json.loads(json_out.getvalue())
+                self.assertTrue(payload["vary_enabled"])
+                self.assertEqual(payload["cue_count"], 24)
+                self.assertEqual(payload["variant_count"], 69)
+                self.assertEqual(payload["total_cue_files"], 93)
 
 
 if __name__ == "__main__":

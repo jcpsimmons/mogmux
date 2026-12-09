@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import math
 import os
@@ -40,6 +40,8 @@ __all__ = [
     "load_scores",
     "save_scores",
     "record_score_event",
+    "scan_local_token_usage",
+    "sync_token_scores",
     "set_initials",
     "reset_scores",
     "render_arcade_cabinet",
@@ -60,14 +62,16 @@ SCORE_EVENTS: dict[str, int] = {
 
 RANK_THRESHOLDS: tuple[tuple[int, str], ...] = (
     (0, "SYNTH NOVICE"),
-    (2_500, "NEON OPERATIVE"),
-    (10_000, "CYBER ACE"),
-    (25_000, "GRID WARLORD"),
-    (50_000, "ATARI GRANDMASTER"),
-    (100_000, "GIGACHAD OVERLORD"),
+    (1_000_000, "NEON OPERATIVE"),
+    (10_000_000, "CYBER ACE"),
+    (100_000_000, "GRID WARLORD"),
+    (500_000_000, "ATARI GRANDMASTER"),
+    (1_000_000_000, "GIGACHAD OVERLORD"),
 )
 
 RANK_TITLES: tuple[str, ...] = tuple(title for _, title in RANK_THRESHOLDS)
+
+TOKEN_SOURCES: tuple[str, ...] = ("claude", "agy", "codex")
 
 COUNTER_KEYS: tuple[str, ...] = (
     "prompts",
@@ -211,6 +215,19 @@ def _empty_counters() -> dict[str, int]:
     return {key: 0 for key in COUNTER_KEYS}
 
 
+def _empty_token_sources() -> dict[str, int]:
+    return {key: 0 for key in TOKEN_SOURCES}
+
+
+def _normalize_token_sources(raw: Any) -> dict[str, int]:
+    sources = _empty_token_sources()
+    if not isinstance(raw, Mapping):
+        return sources
+    for key in TOKEN_SOURCES:
+        sources[key] = _safe_nonneg_int(raw.get(key), 0)
+    return sources
+
+
 def _normalize_counters(raw: Any) -> dict[str, int]:
     counters = _empty_counters()
     if not isinstance(raw, Mapping):
@@ -224,6 +241,8 @@ def _normalize_daily_entry(raw: Any, *, fallback_initials: str) -> dict[str, Any
     mapping = raw if isinstance(raw, Mapping) else {}
     entry: dict[str, Any] = {
         "points": _safe_nonneg_int(mapping.get("points"), 0),
+        "tokens": _safe_nonneg_int(mapping.get("tokens"), 0),
+        "token_sources": _normalize_token_sources(mapping.get("token_sources")),
         "initials": sanitize_initials(mapping.get("initials"), fallback=fallback_initials),
         "best_streak": _safe_nonneg_int(mapping.get("best_streak"), 0),
     }
@@ -290,8 +309,13 @@ def _normalize_scores_data(
 
     counters = _normalize_counters(profile_map.get("counters"))
     total_points = _safe_nonneg_int(profile_map.get("total_points"), 0)
+    total_tokens = _safe_nonneg_int(profile_map.get("total_tokens"), 0)
     best_daily = _safe_nonneg_int(profile_map.get("best_daily"), 0)
     best_streak = _safe_nonneg_int(profile_map.get("best_streak"), 0)
+    raw_mode = str(profile_map.get("score_mode") or "tokens").strip().lower()
+    score_mode = raw_mode if raw_mode in ("tokens", "events") else "tokens"
+    token_synced_at = _safe_nonneg_int(profile_map.get("token_synced_at"), 0)
+    token_sources = _normalize_token_sources(profile_map.get("token_sources"))
 
     daily: dict[str, dict[str, Any]] = {}
     raw_daily = mapping.get("daily")
@@ -319,6 +343,10 @@ def _normalize_scores_data(
         "profile": {
             "initials": initials,
             "total_points": total_points,
+            "total_tokens": total_tokens,
+            "score_mode": score_mode,
+            "token_synced_at": token_synced_at,
+            "token_sources": token_sources,
             "best_daily": best_daily,
             "best_streak": best_streak,
             "counters": counters,
@@ -331,9 +359,9 @@ def _normalize_scores_data(
 def default_arcade_rivals() -> list[dict[str, Any]]:
     """Return classic 1983 Atari CPU rival high-score entries for display only."""
     rivals = [
-        ("ATR", 10_000, 6, 42, 28, 16, 2, 1, 5),
-        ("SID", 5_000, 4, 24, 14, 8, 1, 0, 3),
-        ("MOG", 2_500, 2, 12, 6, 4, 0, 0, 2),
+        ("ATR", 50_000_000, 6, 42, 28, 16, 2, 1, 5),
+        ("SID", 10_000_000, 4, 24, 14, 8, 1, 0, 3),
+        ("MOG", 1_000_000, 2, 12, 6, 4, 0, 0, 2),
     ]
     return [
         {
@@ -551,6 +579,294 @@ def record_score_event(
     if pane_id:
         result["pane_id"] = str(pane_id)
     return result
+
+
+def _iso_to_local_day(ts_raw: Any) -> str | None:
+    if not ts_raw or not isinstance(ts_raw, str):
+        return None
+    ts_str = ts_raw.strip()
+    if not ts_str:
+        return None
+    try:
+        if ts_str.endswith("Z"):
+            ts_str = ts_str[:-1] + "+00:00"
+        dt = datetime.fromisoformat(ts_str)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone()
+        return dt.strftime("%Y-%m-%d")
+    except ValueError:
+        return None
+
+
+def _iter_recent_files(root: Path, *, cutoff_ts: float, filename_pred: Any) -> Iterator[Path]:
+    if not root.exists():
+        return
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for fname in filenames:
+            if not filename_pred(fname):
+                continue
+            fpath = Path(dirpath) / fname
+            try:
+                if fpath.stat().st_mtime >= cutoff_ts:
+                    yield fpath
+            except OSError:
+                continue
+
+
+def scan_local_token_usage(
+    *,
+    since_days: int = 30,
+    claude_dir: Path | None = None,
+    agy_dir: Path | None = None,
+    codex_dir: Path | None = None,
+    now: float | None = None,
+) -> dict[str, dict[str, int]]:
+    """Scan local Claude, AGY, and Codex logs for raw token totals grouped by local day."""
+    now_ts = time.time() if now is None else float(now)
+    days = max(1, int(since_days))
+    start_dt = datetime.fromtimestamp(now_ts).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    ) - timedelta(days=days - 1)
+    cutoff_ts = start_dt.timestamp()
+    cutoff_day = start_dt.strftime("%Y-%m-%d")
+
+    claude_root = (
+        Path(claude_dir).expanduser()
+        if claude_dir is not None
+        else Path("~/.claude/projects").expanduser()
+    )
+    agy_root = (
+        Path(agy_dir).expanduser()
+        if agy_dir is not None
+        else Path("~/.gemini/antigravity-cli/brain").expanduser()
+    )
+    codex_root = (
+        Path(codex_dir).expanduser()
+        if codex_dir is not None
+        else Path("~/.codex/sessions").expanduser()
+    )
+
+    per_day: dict[str, dict[str, int]] = {}
+
+    def _add_day(day_key: str | None, source: str, tokens: int) -> None:
+        if not day_key or day_key < cutoff_day or tokens <= 0:
+            return
+        bucket = per_day.get(day_key)
+        if bucket is None:
+            bucket = {"total": 0, "claude": 0, "agy": 0, "codex": 0}
+            per_day[day_key] = bucket
+        bucket[source] += tokens
+        bucket["total"] += tokens
+
+    # 1. Claude logs (~/.claude/projects/**/*.jsonl) - dedup streamed chunks by message id
+    claude_seen: dict[str, tuple[str, int]] = {}
+    for fpath in _iter_recent_files(
+        claude_root, cutoff_ts=cutoff_ts, filename_pred=lambda n: n.endswith(".jsonl")
+    ):
+        try:
+            with fpath.open("r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if '"usage"' not in line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(rec, Mapping):
+                        continue
+                    msg = rec.get("message")
+                    usage = msg.get("usage") if isinstance(msg, Mapping) else None
+                    if not isinstance(usage, Mapping):
+                        continue
+                    raw_toks = (
+                        _safe_nonneg_int(usage.get("input_tokens"), 0)
+                        + _safe_nonneg_int(usage.get("output_tokens"), 0)
+                        + _safe_nonneg_int(usage.get("cache_read_input_tokens"), 0)
+                        + _safe_nonneg_int(usage.get("cache_creation_input_tokens"), 0)
+                    )
+                    if raw_toks <= 0:
+                        continue
+                    day_key = _iso_to_local_day(rec.get("timestamp") or rec.get("created_at"))
+                    if day_key is None:
+                        try:
+                            day_key = _local_day_key(fpath.stat().st_mtime)
+                        except OSError:
+                            continue
+                    mid_raw = (
+                        msg.get("id")
+                        or rec.get("requestId")
+                        or rec.get("uuid")
+                    )
+                    if mid_raw:
+                        mid = str(mid_raw)
+                        prev = claude_seen.get(mid)
+                        if prev is None or raw_toks >= prev[1]:
+                            claude_seen[mid] = (day_key, raw_toks)
+                    else:
+                        _add_day(day_key, "claude", raw_toks)
+        except OSError:
+            continue
+
+    for day_key, toks in claude_seen.values():
+        _add_day(day_key, "claude", toks)
+
+    # 2. AGY logs (~/.gemini/antigravity-cli/brain/**/transcript.jsonl ONLY)
+    for fpath in _iter_recent_files(
+        agy_root, cutoff_ts=cutoff_ts, filename_pred=lambda n: n == "transcript.jsonl"
+    ):
+        try:
+            with fpath.open("r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if '"input_tokens"' not in line and '"output_tokens"' not in line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(rec, Mapping):
+                        continue
+                    day_key = _iso_to_local_day(rec.get("created_at") or rec.get("timestamp"))
+                    if day_key is None or day_key < cutoff_day:
+                        continue
+                    raw_toks = (
+                        _safe_nonneg_int(rec.get("input_tokens"), 0)
+                        + _safe_nonneg_int(rec.get("output_tokens"), 0)
+                        + _safe_nonneg_int(rec.get("cache_read_tokens"), 0)
+                        + _safe_nonneg_int(rec.get("cache_creation_tokens"), 0)
+                    )
+                    _add_day(day_key, "agy", raw_toks)
+        except OSError:
+            continue
+
+    # 3. Codex logs (~/.codex/sessions/**/*.jsonl) - cumulative total_token_usage max per session
+    for fpath in _iter_recent_files(
+        codex_root, cutoff_ts=cutoff_ts, filename_pred=lambda n: n.endswith(".jsonl")
+    ):
+        best_tokens = 0
+        best_day: str | None = None
+        try:
+            with fpath.open("r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if "total_token_usage" not in line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(rec, Mapping):
+                        continue
+                    payload = rec.get("payload")
+                    info = payload.get("info") if isinstance(payload, Mapping) else None
+                    tu = info.get("total_token_usage") if isinstance(info, Mapping) else None
+                    if not isinstance(tu, Mapping):
+                        continue
+                    toks = _safe_nonneg_int(tu.get("total_tokens"), 0)
+                    if toks == 0:
+                        toks = (
+                            _safe_nonneg_int(tu.get("input_tokens"), 0)
+                            + _safe_nonneg_int(tu.get("cached_input_tokens"), 0)
+                            + _safe_nonneg_int(tu.get("output_tokens"), 0)
+                            + _safe_nonneg_int(tu.get("reasoning_output_tokens"), 0)
+                        )
+                    if toks >= best_tokens:
+                        best_tokens = toks
+                        cand_day = _iso_to_local_day(rec.get("timestamp"))
+                        if cand_day is not None:
+                            best_day = cand_day
+        except OSError:
+            continue
+        if best_tokens > 0:
+            if best_day is None:
+                try:
+                    best_day = _local_day_key(fpath.stat().st_mtime)
+                except OSError:
+                    best_day = None
+            _add_day(best_day, "codex", best_tokens)
+
+    return per_day
+
+
+def sync_token_scores(
+    *,
+    cfg: Mapping[str, Any] | None = None,
+    since_days: int = 30,
+    claude_dir: Path | None = None,
+    agy_dir: Path | None = None,
+    codex_dir: Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Scan local agent token usage and sync 1 raw token = 1 arcade point."""
+    usage = scan_local_token_usage(
+        since_days=since_days,
+        claude_dir=claude_dir,
+        agy_dir=agy_dir,
+        codex_dir=codex_dir,
+        now=now,
+    )
+    sync_ts = int(time.time() if now is None else float(now))
+
+    with _scores_lock():
+        data = _load_scores_unlocked(cfg=cfg)
+        profile = data["profile"]
+        initials = _explicit_cfg_initials(cfg)
+        if initials is None:
+            if scores_path().is_file() and _clean_alnum_upper(str(profile.get("initials") or "")):
+                initials = sanitize_initials(profile["initials"])
+            else:
+                initials = resolve_initials(cfg)
+        profile["initials"] = initials
+
+        daily = data["daily"]
+        for day_key, breakdown in usage.items():
+            day_entry = daily.get(day_key)
+            if not isinstance(day_entry, dict):
+                day_entry = _normalize_daily_entry({}, fallback_initials=initials)
+                daily[day_key] = day_entry
+            day_entry["initials"] = initials
+            day_entry["tokens"] = breakdown["total"]
+            day_entry["token_sources"] = {
+                "claude": breakdown["claude"],
+                "agy": breakdown["agy"],
+                "codex": breakdown["codex"],
+            }
+            day_entry["points"] = breakdown["total"]
+
+        agg_sources = _empty_token_sources()
+        total_pts = 0
+        total_toks = 0
+        best_daily = 0
+        lb: list[dict[str, Any]] = []
+        for day_key, day_entry in daily.items():
+            pts = _safe_nonneg_int(day_entry.get("points"), 0)
+            toks = _safe_nonneg_int(day_entry.get("tokens"), 0)
+            src = _normalize_token_sources(day_entry.get("token_sources"))
+            for key in TOKEN_SOURCES:
+                agg_sources[key] += src[key]
+            total_pts += pts
+            total_toks += toks
+            if pts > best_daily:
+                best_daily = pts
+            if pts > 0:
+                lb_entry: dict[str, Any] = {
+                    "initials": sanitize_initials(day_entry.get("initials"), fallback=initials),
+                    "points": pts,
+                    "date": day_key,
+                    "rank": rank_for_points(pts),
+                    "best_streak": _safe_nonneg_int(day_entry.get("best_streak"), 0),
+                }
+                for key in COUNTER_KEYS:
+                    lb_entry[key] = _safe_nonneg_int(day_entry.get(key), 0)
+                lb.append(lb_entry)
+
+        profile["total_points"] = total_pts
+        profile["total_tokens"] = total_toks
+        profile["best_daily"] = best_daily
+        profile["score_mode"] = "tokens"
+        profile["token_synced_at"] = sync_ts
+        profile["token_sources"] = agg_sources
+        data["leaderboard"] = _sort_and_cap_leaderboard(lb)
+        _save_scores_unlocked(data)
+        return _normalize_scores_data(data, cfg=cfg, prefer_resolved_initials=False)
 
 
 def _scan_toml_line_state(
@@ -795,6 +1111,18 @@ def _build_cabinet_frame(
     return "\n".join(out)
 
 
+def _format_token_sources_line(sources: Mapping[str, Any]) -> str | None:
+    norm = _normalize_token_sources(sources)
+    if sum(norm.values()) <= 0:
+        return None
+    return (
+        f"  TOKENS (1 TOK = 1 PT): "
+        f"AGY {norm['agy']:,}   "
+        f"CLAUDE {norm['claude']:,}   "
+        f"CODEX {norm['codex']:,}"
+    )
+
+
 def render_arcade_cabinet(
     data: dict[str, Any],
     *,
@@ -824,7 +1152,7 @@ def render_arcade_cabinet(
         display_entries = _sort_and_cap_leaderboard(display_entries)
 
     rows: list[tuple[str, str]] = [
-        ("title", "  MOGMUX ARCADE // HIGH SCORES                         [1P INSERT COIN]"),
+        ("title", "  MOGMUX ARCADE // HIGH SCORES          [1 RAW TOKEN = 1 PT]"),
         ("sep", ""),
         (
             "player",
@@ -837,15 +1165,22 @@ def render_arcade_cabinet(
             f"   BEST DAY: {format_arcade_score(best_daily)}"
             f"   MAX STREAK: {best_streak}x",
         ),
-        ("progress", _format_progress_bar(total_points)),
-        ("sep", ""),
-        ("colhdr", "  POS  PLY  SCORE       DATE        STRK  PRM  RANK"),
-        ("colhdr", "  ───  ───  ──────────  ──────────  ────  ───  ─────────────────"),
     ]
+    tok_line = _format_token_sources_line(profile.get("token_sources") or {})
+    if tok_line is not None:
+        rows.append(("meta", tok_line))
+    rows.extend(
+        [
+            ("progress", _format_progress_bar(total_points)),
+            ("sep", ""),
+            ("colhdr", "  POS  PLY  SCORE          DATE        STRK  PRM  RANK"),
+            ("colhdr", "  ───  ───  ─────────────  ──────────  ────  ───  ─────────────────"),
+        ]
+    )
 
     if not display_entries:
         rows.append(
-            ("cpu", "       ---  NO RUNS RECORDED YET — DISPATCH PROMPTS TO SCORE")
+            ("cpu", "       ---  NO RUNS RECORDED YET — RUN AGENTS OR DISPATCH PROMPTS")
         )
     else:
         for idx, entry in enumerate(display_entries, start=1):
@@ -857,7 +1192,7 @@ def render_arcade_cabinet(
             e_prompts = _safe_nonneg_int(entry.get("prompts"), 0)
             e_rank = str(entry.get("rank") or rank_for_points(entry.get("points", 0)))
             line = (
-                f"  #{idx:02d}  {e_init}  {e_score:<10}  {date_col:<10}"
+                f"  #{idx:02d}  {e_init}  {e_score:>13}  {date_col:<10}"
                 f"  {e_streak:>4}  {e_prompts:>3}  {e_rank}"
             )
             if idx == 1 and not is_cpu:
@@ -875,7 +1210,7 @@ def render_arcade_cabinet(
             ("stats", _format_counters_row("ALL-TIME", profile["counters"])),
         ]
     )
-    return _build_cabinet_frame(rows, use_color=use_color)
+    return _build_cabinet_frame(rows, use_color=use_color, min_width=76)
 
 
 def _render_today_cabinet(
@@ -894,7 +1229,7 @@ def _render_today_cabinet(
     day_rank = rank_for_points(day_pts)
 
     rows: list[tuple[str, str]] = [
-        ("title", f"  MOGMUX ARCADE // TODAY ({today})                       [DAILY RUN]"),
+        ("title", f"  MOGMUX ARCADE // TODAY ({today})               [1 RAW TOKEN = 1 PT]"),
         ("sep", ""),
         (
             "player",
@@ -906,11 +1241,18 @@ def _render_today_cabinet(
             f" [{rank_for_points(profile['total_points'])}]"
             f"   TODAY STREAK: {day_entry['best_streak']}x",
         ),
-        ("sep", ""),
-        ("stats", _format_counters_row("TODAY STATS", day_entry)),
-        ("stats", _format_counters_row("ALL-TIME", profile["counters"])),
     ]
-    return _build_cabinet_frame(rows, use_color=use_color)
+    tok_line = _format_token_sources_line(day_entry.get("token_sources") or {})
+    if tok_line is not None:
+        rows.append(("meta", tok_line))
+    rows.extend(
+        [
+            ("sep", ""),
+            ("stats", _format_counters_row("TODAY STATS", day_entry)),
+            ("stats", _format_counters_row("ALL-TIME", profile["counters"])),
+        ]
+    )
+    return _build_cabinet_frame(rows, use_color=use_color, min_width=76)
 
 
 def _should_use_color(args: argparse.Namespace) -> bool:
@@ -926,9 +1268,9 @@ def configure_scores_parser(parser: argparse.ArgumentParser) -> argparse.Argumen
     parser.add_argument(
         "scores_action",
         nargs="?",
-        choices=["show", "reset"],
+        choices=["show", "sync", "reset"],
         default="show",
-        help="Scores action: show (default) or reset",
+        help="Scores action: show (default), sync (token backfill), or reset",
     )
     parser.add_argument(
         "--initials",
@@ -938,6 +1280,17 @@ def configure_scores_parser(parser: argparse.ArgumentParser) -> argparse.Argumen
         "--today",
         action="store_true",
         help="Show today's score and stats only",
+    )
+    parser.add_argument(
+        "--no-sync",
+        action="store_true",
+        help="Skip automatic local agent token log sync",
+    )
+    parser.add_argument(
+        "--days",
+        type=int,
+        default=30,
+        help="Token log lookback window in days (default: 30)",
     )
     parser.add_argument(
         "--reset",
@@ -1054,7 +1407,7 @@ def cmd_scores(args: argparse.Namespace) -> int:
             print("Arcade high scores reset.")
         return 0
 
-    if action not in ("show", ""):
+    if action not in ("show", "sync", ""):
         msg = f"Unknown scores action: {action!r}"
         if as_json:
             print(json.dumps({"ok": False, "error": msg}, indent=2))
@@ -1063,7 +1416,22 @@ def cmd_scores(args: argparse.Namespace) -> int:
         return 2
 
     cfg = load_config(cfg_override)
-    data = load_scores(cfg=cfg)
+    raw_days = getattr(args, "days", 30)
+    since_days = max(1, _safe_nonneg_int(raw_days, 30) or 30)
+    env_no_sync = os.environ.get("MOGMUX_NO_TOKEN_SYNC", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    no_sync = bool(getattr(args, "no_sync", False)) or env_no_sync
+
+    synced = False
+    if action == "sync" or (not no_sync and action in ("show", "")):
+        data = sync_token_scores(cfg=cfg, since_days=since_days)
+        synced = True
+    else:
+        data = load_scores(cfg=cfg)
+
     profile = data["profile"]
     initials = profile["initials"]
     today_key = _local_day_key()
@@ -1072,6 +1440,8 @@ def cmd_scores(args: argparse.Namespace) -> int:
     )
     today_points = today_stats["points"]
     total_points = profile["total_points"]
+    total_tokens = profile.get("total_tokens", 0)
+    today_tokens = today_stats.get("tokens", 0)
     overall_rank = rank_for_points(total_points)
     today_rank = rank_for_points(today_points)
 
@@ -1080,11 +1450,16 @@ def cmd_scores(args: argparse.Namespace) -> int:
             payload: dict[str, Any] = {
                 "ok": True,
                 "mode": "today",
+                "synced": synced,
+                "score_mode": profile.get("score_mode", "tokens"),
                 "today": today_key,
                 "initials": initials,
                 "points": today_points,
                 "today_points": today_points,
+                "today_tokens": today_tokens,
                 "total_points": total_points,
+                "total_tokens": total_tokens,
+                "token_sources": today_stats.get("token_sources", _empty_token_sources()),
                 "rank": today_rank,
                 "today_rank": today_rank,
                 "overall_rank": overall_rank,
@@ -1095,13 +1470,18 @@ def cmd_scores(args: argparse.Namespace) -> int:
         else:
             payload = {
                 "ok": True,
+                "synced": synced,
+                "score_mode": profile.get("score_mode", "tokens"),
                 "initials": initials,
                 "rank": overall_rank,
                 "total_points": total_points,
+                "total_tokens": total_tokens,
+                "token_sources": profile.get("token_sources", _empty_token_sources()),
                 "best_daily": profile["best_daily"],
                 "best_streak": profile["best_streak"],
                 "today": today_key,
                 "today_points": today_points,
+                "today_tokens": today_tokens,
                 "today_rank": today_rank,
                 "today_stats": today_stats,
                 "profile": profile,

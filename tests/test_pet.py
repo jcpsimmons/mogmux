@@ -620,6 +620,37 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 with redirect_stderr(io.StringIO()):
                     self.assertEqual(cmd_pet(bad_ns), 2)
 
+    def test_32_animations_registry_and_trick_trigger(self) -> None:
+        from mogmux.pet import PET_ANIMATIONS, PET_SOURCE_PATH, _consume_pet_trick
+
+        self.assertEqual(len(PET_ANIMATIONS), 32)
+        swift_src = PET_SOURCE_PATH.read_text(encoding="utf-8")
+        for anim in PET_ANIMATIONS:
+            self.assertIn(f'"{anim}"', swift_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                out_tricks = io.StringIO()
+                with redirect_stdout(out_tricks):
+                    rc = main(["tricks", "-s", "demo", "--json"])
+                self.assertEqual(rc, 0)
+                t_data = json.loads(out_tricks.getvalue())
+                self.assertEqual(t_data["count"], 32)
+
+                out_pick = io.StringIO()
+                with redirect_stdout(out_pick):
+                    rc2 = main(["trick", "ufo_abduct_beam", "-s", "demo", "--json"])
+                self.assertEqual(rc2, 0)
+                self.assertEqual(json.loads(out_pick.getvalue())["trick"], "ufo_abduct_beam")
+                self.assertEqual(_consume_pet_trick("demo"), "ufo_abduct_beam")
+                self.assertIsNone(_consume_pet_trick("demo"))
+
+                out_rand = io.StringIO()
+                with redirect_stdout(out_rand):
+                    rc3 = main(["trick", "random", "-s", "demo", "--json"])
+                self.assertEqual(rc3, 0)
+                self.assertIn(json.loads(out_rand.getvalue())["trick"], PET_ANIMATIONS)
+
 
 if __name__ == "__main__":
     unittest.main()

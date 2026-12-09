@@ -32,8 +32,10 @@ from mogmux.scores import (
     resolve_initials,
     sanitize_initials,
     save_scores,
+    scan_local_token_usage,
     scores_path,
     set_initials,
+    sync_token_scores,
 )
 
 
@@ -74,7 +76,7 @@ class ScoreConstantsAndRanksTests(unittest.TestCase):
         self.assertEqual(rank_for_points(RANK_THRESHOLDS[1][0] - 1), "SYNTH NOVICE")
         for threshold, expected in RANK_THRESHOLDS:
             self.assertEqual(rank_for_points(threshold), expected)
-        self.assertEqual(rank_for_points(999_999), "GIGACHAD OVERLORD")
+        self.assertEqual(rank_for_points(2_500_000_000), "GIGACHAD OVERLORD")
 
         self.assertEqual(format_arcade_score(0), "000,000")
         self.assertEqual(format_arcade_score(2500), "002,500")
@@ -251,7 +253,7 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
 
                 r6 = record_score_event("overdrive_6up", cfg=cfg, now=day_ts + 25)
                 self.assertEqual(r6["delta"], 1500)
-                self.assertEqual(r6["rank"], "NEON OPERATIVE")
+                self.assertEqual(r6["rank"], "SYNTH NOVICE")
 
                 r7 = record_score_event("race_win", cfg=cfg, now=day_ts + 30)
                 self.assertEqual(r7["delta"], 2500)
@@ -267,11 +269,11 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
                 r9 = record_score_event("streak_bonus", cfg=cfg, streak=0, now=day_ts + 40)
                 self.assertEqual(r9["delta"], 0)
 
-                # Explicit points override
-                r10 = record_score_event("prompt_sent", cfg=cfg, points=5000, now=day_ts + 45)
-                self.assertEqual(r10["delta"], 5000)
-                self.assertEqual(r10["total_points"], expected_total + 5000)
-                self.assertEqual(r10["rank"], "CYBER ACE")
+                # Explicit points override across token rank tiers
+                r10 = record_score_event("prompt_sent", cfg=cfg, points=1_000_000, now=day_ts + 45)
+                self.assertEqual(r10["delta"], 1_000_000)
+                self.assertEqual(r10["total_points"], expected_total + 1_000_000)
+                self.assertEqual(r10["rank"], "NEON OPERATIVE")
 
                 loaded = load_scores(cfg=cfg)
                 self.assertEqual(loaded["profile"]["best_streak"], 4)
@@ -289,7 +291,7 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
                 # Same day stays single leaderboard entry
                 self.assertEqual(len(loaded["leaderboard"]), 1)
                 self.assertEqual(loaded["leaderboard"][0]["date"], "2026-12-09")
-                self.assertEqual(loaded["leaderboard"][0]["points"], expected_total + 5000)
+                self.assertEqual(loaded["leaderboard"][0]["points"], expected_total + 1_000_000)
 
                 # Invalid inputs raise ValueError
                 with self.assertRaises(ValueError):
@@ -380,9 +382,9 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                 with_rivals = render_arcade_cabinet(
                     empty, today="2026-12-09", include_cpu_rivals=True
                 )
-                self.assertIn("ATR  010,000", with_rivals)
-                self.assertIn("SID  005,000", with_rivals)
-                self.assertIn("MOG  002,500", with_rivals)
+                self.assertIn("ATR     50,000,000", with_rivals)
+                self.assertIn("SID     10,000,000", with_rivals)
+                self.assertIn("MOG      1,000,000", with_rivals)
                 self.assertIn("1983-CPU", with_rivals)
 
                 # Equal border width on all box rows
@@ -390,16 +392,16 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                 self.assertEqual(len(widths), 1)
 
                 # Real run interleaves between ATR and SID
-                record_score_event("race_win", cfg=cfg, points=42800, streak=5, now=_ts(2026, 12, 9))
+                record_score_event("race_win", cfg=cfg, points=12_345_678, streak=5, now=_ts(2026, 12, 9))
                 populated = load_scores(cfg=cfg)
                 rendered = render_arcade_cabinet(
                     populated, today="2026-12-09", include_cpu_rivals=True
                 )
-                self.assertIn("JCS  042,800", rendered)
-                self.assertIn("GRID WARLORD", rendered)
+                self.assertIn("JCS     12,345,678", rendered)
+                self.assertIn("CYBER ACE", rendered)
                 self.assertIn("MAX STREAK: 5x", rendered)
                 # CPU rivals still shown when < 3 real days exist
-                self.assertIn("ATR  010,000", rendered)
+                self.assertIn("ATR     50,000,000", rendered)
 
                 # Once 3 real days exist, CPU rivals disappear even with include_cpu_rivals=True
                 record_score_event("turn_done", cfg=cfg, now=_ts(2026, 12, 8))
@@ -409,7 +411,7 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                     three_days, today="2026-12-09", include_cpu_rivals=True
                 )
                 self.assertNotIn("1983-CPU", no_cpu_needed)
-                self.assertNotIn("ATR  010,000", no_cpu_needed)
+                self.assertNotIn("ATR     50,000,000", no_cpu_needed)
 
                 # ANSI color option adds SGR codes cleanly
                 colored = render_arcade_cabinet(
@@ -417,14 +419,14 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                 )
                 self.assertIn("\x1b[", colored)
 
-                # Partial dict and max-rank >= 100,000 render safely with uniform widths
+                # Partial dict and max-rank >= 1,000,000,000 render safely with uniform widths
                 max_rendered = render_arcade_cabinet(
-                    {"profile": {"initials": "JCS", "total_points": 125_400}},
+                    {"profile": {"initials": "JCS", "total_points": 1_250_400_000}},
                     today="2026-12-09",
                 )
                 self.assertIn("GIGACHAD OVERLORD", max_rendered)
                 self.assertIn("MAX RANK ACHIEVED", max_rendered)
-                self.assertIn("125,400", max_rendered)
+                self.assertIn("1,250,400,000", max_rendered)
                 self.assertEqual(len({len(ln) for ln in max_rendered.splitlines()}), 1)
 
                 # save_scores normalizes, sorts descending, and caps leaderboard at 10
@@ -446,6 +448,7 @@ class CabinetRenderAndCliTests(unittest.TestCase):
             env = {
                 "MOGMUX_STATE_DIR": tmp,
                 "MOGMUX_CONFIG": str(cfg_file),
+                "MOGMUX_NO_TOKEN_SYNC": "1",
                 "USER": "simsies",
             }
             with mock.patch.dict(os.environ, env, clear=False):
@@ -503,14 +506,14 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                     rc = cmd_scores(parser.parse_args(["--config", str(cfg_file)]))
                 self.assertEqual(rc, 0)
                 self.assertIn("MOGMUX ARCADE // HIGH SCORES", out_text.getvalue())
-                self.assertIn("NEO  001,750", out_text.getvalue())
-                self.assertIn("ATR  010,000", out_text.getvalue())
+                self.assertIn("NEO        001,750", out_text.getvalue())
+                self.assertIn("ATR     50,000,000", out_text.getvalue())
 
                 out_text_no_rivals = io.StringIO()
                 with redirect_stdout(out_text_no_rivals):
                     rc = cmd_scores(parser.parse_args(["--no-rivals", "--config", str(cfg_file)]))
                 self.assertEqual(rc, 0)
-                self.assertNotIn("ATR  010,000", out_text_no_rivals.getvalue())
+                self.assertNotIn("ATR     50,000,000", out_text_no_rivals.getvalue())
 
                 out_today_txt = io.StringIO()
                 with redirect_stdout(out_today_txt):
@@ -579,6 +582,221 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                 with redirect_stderr(io.StringIO()):
                     rc = cmd_scores(argparse.Namespace(action="bogus", config=str(cfg_file)))
                 self.assertEqual(rc, 2)
+
+
+class TokenScoringSyncTests(unittest.TestCase):
+    def test_scan_local_token_usage_claude_agy_codex_and_dedup(self) -> None:
+        now_ts = _ts(2026, 12, 9, 20, 0)
+        ts_iso = datetime(2026, 12, 9, 15, 0).astimezone().isoformat()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            claude_dir = root / "claude" / "proj"
+            agy_dir = root / "agy" / "conv1" / ".system_generated" / "logs"
+            codex_dir = root / "codex" / "2026" / "12" / "09"
+            claude_dir.mkdir(parents=True)
+            agy_dir.mkdir(parents=True)
+            codex_dir.mkdir(parents=True)
+
+            # Claude: streaming chunks sharing message id deduplicated by max token count
+            claude_lines = [
+                json.dumps(
+                    {
+                        "timestamp": ts_iso,
+                        "message": {
+                            "id": "msg_1",
+                            "usage": {
+                                "input_tokens": 10,
+                                "output_tokens": 5,
+                                "cache_read_input_tokens": 100,
+                                "cache_creation_input_tokens": 50,
+                            },
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": ts_iso,
+                        "message": {
+                            "id": "msg_1",
+                            "usage": {
+                                "input_tokens": 10,
+                                "output_tokens": 25,
+                                "cache_read_input_tokens": 100,
+                                "cache_creation_input_tokens": 50,
+                            },
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": ts_iso,
+                        "message": {
+                            "id": "msg_2",
+                            "usage": {
+                                "input_tokens": 200,
+                                "output_tokens": 50,
+                                "cache_read_input_tokens": 0,
+                                "cache_creation_input_tokens": 0,
+                            },
+                        },
+                    }
+                ),
+            ]
+            (claude_dir / "session.jsonl").write_text("\n".join(claude_lines) + "\n", encoding="utf-8")
+
+            # AGY: only transcript.jsonl inside hidden .system_generated/logs is read; transcript_full.jsonl ignored
+            agy_lines = [
+                json.dumps(
+                    {
+                        "source": "MODEL",
+                        "created_at": ts_iso,
+                        "input_tokens": 2000,
+                        "cache_read_tokens": 500,
+                        "output_tokens": 120,
+                    }
+                ),
+                json.dumps(
+                    {
+                        "source": "MODEL",
+                        "created_at": ts_iso,
+                        "input_tokens": 1000,
+                        "cache_read_tokens": 0,
+                        "output_tokens": 80,
+                    }
+                ),
+            ]
+            (agy_dir / "transcript.jsonl").write_text("\n".join(agy_lines) + "\n", encoding="utf-8")
+            (agy_dir / "transcript_full.jsonl").write_text(
+                json.dumps({"created_at": ts_iso, "input_tokens": 9_999_999, "output_tokens": 1}) + "\n",
+                encoding="utf-8",
+            )
+
+            # Codex: cumulative total_token_usage snapshots -> max per file (4000, not 1000+4000)
+            codex_lines = [
+                json.dumps({"timestamp": ts_iso, "payload": {"info": {"total_token_usage": {"total_tokens": 1000}}}}),
+                json.dumps({"timestamp": ts_iso, "payload": {"info": {"total_token_usage": {"total_tokens": 4000}}}}),
+            ]
+            (codex_dir / "rollout.jsonl").write_text("\n".join(codex_lines) + "\n", encoding="utf-8")
+
+            usage = scan_local_token_usage(
+                since_days=1,
+                claude_dir=root / "claude",
+                agy_dir=root / "agy",
+                codex_dir=root / "codex",
+                now=now_ts,
+            )
+            self.assertIn("2026-12-09", usage)
+            day = usage["2026-12-09"]
+            # Claude: msg_1 max(165, 185) + msg_2(250) = 435
+            self.assertEqual(day["claude"], 435)
+            # AGY: 2620 + 1080 = 3700 (transcript_full.jsonl ignored)
+            self.assertEqual(day["agy"], 3700)
+            # Codex: max 4000
+            self.assertEqual(day["codex"], 4000)
+            self.assertEqual(day["total"], 8135)
+
+    def test_sync_token_scores_idempotent_and_1_token_equals_1_point(self) -> None:
+        now_ts = _ts(2026, 12, 9, 20, 0)
+        ts_iso = datetime(2026, 12, 9, 15, 0).astimezone().isoformat()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_dir_path = root / "state"
+            agy_dir = root / "agy" / "c1"
+            agy_dir.mkdir(parents=True)
+            (agy_dir / "transcript.jsonl").write_text(
+                json.dumps(
+                    {
+                        "source": "MODEL",
+                        "created_at": ts_iso,
+                        "input_tokens": 800_000_000,
+                        "cache_read_tokens": 88_000_000,
+                        "output_tokens": 724_288,
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            cfg = {"retro": {"arcade_initials": "JCS"}}
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(state_dir_path)}, clear=False):
+                # Record existing action counters before token sync
+                record_score_event("prompt_sent", cfg=cfg, streak=4, now=now_ts)
+                record_score_event("turn_done", cfg=cfg, now=now_ts)
+
+                first = sync_token_scores(
+                    cfg=cfg,
+                    since_days=1,
+                    claude_dir=root / "missing-claude",
+                    agy_dir=root / "agy",
+                    codex_dir=root / "missing-codex",
+                    now=now_ts,
+                )
+                second = sync_token_scores(
+                    cfg=cfg,
+                    since_days=1,
+                    claude_dir=root / "missing-claude",
+                    agy_dir=root / "agy",
+                    codex_dir=root / "missing-codex",
+                    now=now_ts,
+                )
+                self.assertEqual(first["profile"]["total_points"], 888_724_288)
+                self.assertEqual(first["profile"]["total_tokens"], 888_724_288)
+                self.assertEqual(second["profile"]["total_points"], 888_724_288)
+                self.assertEqual(rank_for_points(first["profile"]["total_points"]), "ATARI GRANDMASTER")
+                self.assertEqual(first["profile"]["counters"]["prompts"], 1)
+                self.assertEqual(first["profile"]["counters"]["done"], 1)
+                self.assertEqual(first["profile"]["best_streak"], 4)
+                self.assertEqual(rank_for_points(1_000_000_000), "GIGACHAD OVERLORD")
+
+    def test_render_cabinet_uniform_widths_for_billion_token_scores(self) -> None:
+        rendered = render_arcade_cabinet(
+            {
+                "profile": {
+                    "initials": "JCS",
+                    "total_points": 1_234_567_890,
+                    "total_tokens": 1_234_567_890,
+                    "token_sources": {"claude": 100_000_000, "agy": 1_100_000_000, "codex": 34_567_890},
+                },
+                "leaderboard": [
+                    {"initials": "JCS", "points": 888_724_288, "date": "2026-12-09", "best_streak": 6, "prompts": 42}
+                ],
+            },
+            today="2026-12-09",
+        )
+        self.assertIn("888,724,288", rendered)
+        self.assertIn("1,234,567,890", rendered)
+        self.assertIn("1 RAW TOKEN = 1 PT", rendered)
+        widths = {len(line) for line in rendered.splitlines()}
+        self.assertEqual(len(widths), 1)
+
+    def test_cmd_scores_sync_action_json(self) -> None:
+        parser = configure_scores_parser(argparse.ArgumentParser(prog="mog scores"))
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "config.toml"
+            cfg_file.write_text(DEFAULT_CONFIG_TOML, encoding="utf-8")
+            env = {
+                "MOGMUX_STATE_DIR": tmp,
+                "MOGMUX_CONFIG": str(cfg_file),
+                "USER": "simsies",
+            }
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            fake_usage = {
+                today_str: {"total": 12_500_000, "claude": 2_500_000, "agy": 10_000_000, "codex": 0}
+            }
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch("mogmux.scores.scan_local_token_usage", return_value=fake_usage),
+            ):
+                out_sync = io.StringIO()
+                with redirect_stdout(out_sync):
+                    rc = cmd_scores(parser.parse_args(["sync", "--json", "--config", str(cfg_file)]))
+                self.assertEqual(rc, 0)
+                payload = json.loads(out_sync.getvalue())
+                self.assertTrue(payload["ok"])
+                self.assertTrue(payload["synced"])
+                self.assertEqual(payload["total_points"], 12_500_000)
+                self.assertEqual(payload["total_tokens"], 12_500_000)
+                self.assertEqual(payload["today_tokens"], 12_500_000)
+                self.assertEqual(payload["rank"], "CYBER ACE")
 
 
 if __name__ == "__main__":

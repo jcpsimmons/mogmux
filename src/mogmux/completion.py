@@ -92,6 +92,7 @@ _mog() {
     'uninstall:Remove mogmux hooks'
     'splash:Preview the fullscreen animated MOGMUX intro splash'
     'completion:Print shell completion script'
+    'hook:Internal hook entrypoint for agy, claude, and codex'
   )
 
   _arguments -C \
@@ -375,6 +376,169 @@ _mog() {
               ;;
           esac
           ;;
+        sound)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--slot[Slot number (1-6) for hover cue]:slot:(1 2 3 4 5 6)' \
+            '--agent[Agent name for done cue]:agent:(agy claude codex)' \
+            '--combo[Ack combo tier (1-4)]:combo:(1 2 3 4)' \
+            '--volume[Playback volume multiplier]:volume:' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:action:(on off toggle status test)' \
+            '2:cue:(boot done waiting working clear wispr hover ack pane_add pane_close balance popup_open popup_close overdrive_6up)'
+          ;;
+        blast)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-p --prompt)'{-p,--prompt}'[Prompt text to broadcast]:prompt:' \
+            '--all[Broadcast to all agent panes]' \
+            '--idle[Broadcast to idle panes]' \
+            '--fresh[Broadcast to fresh panes]' \
+            '--agent[Filter by agent]:agent:(agy claude codex opencode cursor grok)' \
+            '--panes[Comma-separated target pane IDs]:panes:' \
+            '--exclude[Comma-separated pane IDs to exclude]:panes:' \
+            '--no-enter[Send text without pressing Enter]' \
+            '--stagger-ms[Stagger delay between sends in ms]:ms:' \
+            '--dry-run[Preview targets without sending]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        diff)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--dirty-only[Show only paned worktrees with uncommitted changes]' \
+            '--plain[Plain output without ANSI formatting]' \
+            '--once[Print snapshot once and exit]' \
+            '--interval[Watch refresh interval in seconds]:seconds:' \
+            '(-p --pane)'{-p,--pane}'[Target pane ID]:pane:' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        relay)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--from-focused[Use currently focused pane as source]' \
+            '(-n --lines)'{-n,--lines}'[Scrollback tail lines to forward]:lines:' \
+            '--diff[Include git diff summary from source pane]' \
+            '(-p --prompt)'{-p,--prompt}'[Prompt prefix for target pane]:prompt:' \
+            '--max-chars[Maximum payload characters]:chars:' \
+            '--no-enter[Paste without pressing Enter]' \
+            '--force[Send even if target pane is working]' \
+            '--dry-run[Preview relay payload without sending]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:source pane:' \
+            '2:target pane:'
+          ;;
+        context)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-p --pane)'{-p,--pane}'[Inspect a specific pane ID]:pane:' \
+            '--agent[Filter by agent]:agent:(agy claude codex opencode cursor grok)' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        template)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '1:action:(save load run list show delete)' \
+            '2:name:'
+          ;;
+        queue)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '1:action:(add list clear pause resume next)'
+          ;;
+        redact)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--global[Apply across all sessions]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:action:(on off toggle status)'
+          ;;
+        save)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--list[List saved grid checkpoints]' \
+            '--dry-run[Preview checkpoint without writing]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        restore)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--list[List available checkpoints]' \
+            '--resume[Auto-resume saved agent sessions]' \
+            '--no-resume[Launch fresh agent shells without resuming]' \
+            '--fresh[Replace any running session]' \
+            '--dry-run[Preview checkpoint restore]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:snapshot:'
+          ;;
+        zoom-at)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--col[0-based column coordinate]:col:' \
+            '--row[0-based row coordinate]:row:' \
+            '--from-cursor[Resolve cursor cell from macOS pointer + window bounds]' \
+            '--cols[Terminal pane columns]:cols:' \
+            '--rows[Terminal pane rows]:rows:' \
+            '--pane-px[Pane pixel dimensions WxH]:dims:' \
+            '--win-px[Window pixel dimensions WxH]:dims:' \
+            '--dpi[Window DPI]:dpi:' \
+            '--tab-bar[Whether tab bar is visible (0 or 1)]:flag:(0 1)' \
+            '--tab-bar-bottom[Whether tab bar is at bottom (0 or 1)]:flag:(0 1)' \
+            '--title[Pane title hint]:title:' \
+            '--pid[Terminal PID]:pid:' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--dry-run[Preview without toggling zoom]' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        clone-at)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--col[0-based column coordinate]:col:' \
+            '--row[0-based row coordinate]:row:' \
+            '--from-cursor[Resolve cursor cell from macOS pointer + window bounds]' \
+            '--cols[Terminal pane columns]:cols:' \
+            '--rows[Terminal pane rows]:rows:' \
+            '--pane-px[Pane pixel dimensions WxH]:dims:' \
+            '--win-px[Window pixel dimensions WxH]:dims:' \
+            '--dpi[Window DPI]:dpi:' \
+            '--tab-bar[Whether tab bar is visible (0 or 1)]:flag:(0 1)' \
+            '--tab-bar-bottom[Whether tab bar is at bottom (0 or 1)]:flag:(0 1)' \
+            '--title[Pane title hint]:title:' \
+            '--pid[Terminal PID]:pid:' \
+            '--agent[Agent CLI to launch in clone]:agent:(agy claude codex opencode cursor grok)' \
+            '(-f --floating)'{-f,--floating}'[Spawn cloned pane as floating window]' \
+            '--no-balance[Skip rebalancing after cloning]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--dry-run[Preview without cloning]' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        hook)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:agent:(agy claude codex)' \
+            '2:event:'
+          ;;
         doctor)
           _arguments \
             '(-h --help)'{-h,--help}'[Show help]' \
@@ -427,6 +591,169 @@ _mog() {
               esac
               ;;
           esac
+          ;;
+        sound)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--slot[Slot number (1-6) for hover cue]:slot:(1 2 3 4 5 6)' \
+            '--agent[Agent name for done cue]:agent:(agy claude codex)' \
+            '--combo[Ack combo tier (1-4)]:combo:(1 2 3 4)' \
+            '--volume[Playback volume multiplier]:volume:' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:action:(on off toggle status test)' \
+            '2:cue:(boot done waiting working clear wispr hover ack pane_add pane_close balance popup_open popup_close overdrive_6up)'
+          ;;
+        blast)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-p --prompt)'{-p,--prompt}'[Prompt text to broadcast]:prompt:' \
+            '--all[Broadcast to all agent panes]' \
+            '--idle[Broadcast to idle panes]' \
+            '--fresh[Broadcast to fresh panes]' \
+            '--agent[Filter by agent]:agent:(agy claude codex opencode cursor grok)' \
+            '--panes[Comma-separated target pane IDs]:panes:' \
+            '--exclude[Comma-separated pane IDs to exclude]:panes:' \
+            '--no-enter[Send text without pressing Enter]' \
+            '--stagger-ms[Stagger delay between sends in ms]:ms:' \
+            '--dry-run[Preview targets without sending]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        diff)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--dirty-only[Show only paned worktrees with uncommitted changes]' \
+            '--plain[Plain output without ANSI formatting]' \
+            '--once[Print snapshot once and exit]' \
+            '--interval[Watch refresh interval in seconds]:seconds:' \
+            '(-p --pane)'{-p,--pane}'[Target pane ID]:pane:' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        relay)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--from-focused[Use currently focused pane as source]' \
+            '(-n --lines)'{-n,--lines}'[Scrollback tail lines to forward]:lines:' \
+            '--diff[Include git diff summary from source pane]' \
+            '(-p --prompt)'{-p,--prompt}'[Prompt prefix for target pane]:prompt:' \
+            '--max-chars[Maximum payload characters]:chars:' \
+            '--no-enter[Paste without pressing Enter]' \
+            '--force[Send even if target pane is working]' \
+            '--dry-run[Preview relay payload without sending]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:source pane:' \
+            '2:target pane:'
+          ;;
+        context)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-p --pane)'{-p,--pane}'[Inspect a specific pane ID]:pane:' \
+            '--agent[Filter by agent]:agent:(agy claude codex opencode cursor grok)' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        template)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '1:action:(save load run list show delete)' \
+            '2:name:'
+          ;;
+        queue)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--json[Output JSON]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '1:action:(add list clear pause resume next)'
+          ;;
+        redact)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--global[Apply across all sessions]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:action:(on off toggle status)'
+          ;;
+        save)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--list[List saved grid checkpoints]' \
+            '--dry-run[Preview checkpoint without writing]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        restore)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--list[List available checkpoints]' \
+            '--resume[Auto-resume saved agent sessions]' \
+            '--no-resume[Launch fresh agent shells without resuming]' \
+            '--fresh[Replace any running session]' \
+            '--dry-run[Preview checkpoint restore]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:snapshot:'
+          ;;
+        zoom-at)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--col[0-based column coordinate]:col:' \
+            '--row[0-based row coordinate]:row:' \
+            '--from-cursor[Resolve cursor cell from macOS pointer + window bounds]' \
+            '--cols[Terminal pane columns]:cols:' \
+            '--rows[Terminal pane rows]:rows:' \
+            '--pane-px[Pane pixel dimensions WxH]:dims:' \
+            '--win-px[Window pixel dimensions WxH]:dims:' \
+            '--dpi[Window DPI]:dpi:' \
+            '--tab-bar[Whether tab bar is visible (0 or 1)]:flag:(0 1)' \
+            '--tab-bar-bottom[Whether tab bar is at bottom (0 or 1)]:flag:(0 1)' \
+            '--title[Pane title hint]:title:' \
+            '--pid[Terminal PID]:pid:' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--dry-run[Preview without toggling zoom]' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        clone-at)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--col[0-based column coordinate]:col:' \
+            '--row[0-based row coordinate]:row:' \
+            '--from-cursor[Resolve cursor cell from macOS pointer + window bounds]' \
+            '--cols[Terminal pane columns]:cols:' \
+            '--rows[Terminal pane rows]:rows:' \
+            '--pane-px[Pane pixel dimensions WxH]:dims:' \
+            '--win-px[Window pixel dimensions WxH]:dims:' \
+            '--dpi[Window DPI]:dpi:' \
+            '--tab-bar[Whether tab bar is visible (0 or 1)]:flag:(0 1)' \
+            '--tab-bar-bottom[Whether tab bar is at bottom (0 or 1)]:flag:(0 1)' \
+            '--title[Pane title hint]:title:' \
+            '--pid[Terminal PID]:pid:' \
+            '--agent[Agent CLI to launch in clone]:agent:(agy claude codex opencode cursor grok)' \
+            '(-f --floating)'{-f,--floating}'[Spawn cloned pane as floating window]' \
+            '--no-balance[Skip rebalancing after cloning]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--dry-run[Preview without cloning]' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        hook)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:agent:(agy claude codex)' \
+            '2:event:'
           ;;
         clear-at)
           _arguments \
@@ -554,6 +881,7 @@ _mog() {
             '--no-auth[Disable bearer token requirement]' \
             '--interval[SSE refresh interval]:seconds:' \
             '--dry-run[Print cockpit URL without listening]' \
+            '--json[Output JSON]' \
             '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions'
           ;;
         context-inject)
@@ -576,22 +904,31 @@ _mog() {
             '(-h --help)'{-h,--help}'[Show help]' \
             '--initials[Set 3-char initials]:initials:' \
             '--today[Highlight today'\''s score]' \
+            '--no-sync[Skip automatic local agent token log sync]' \
+            '--days[Token log lookback window in days]:days:' \
             '--reset[Clear high scores]' \
             '(-y --yes)'{-y,--yes}'[Confirm reset]' \
-            '--json[Output JSON]'
+            '--no-rivals[Hide 1983 Atari CPU rivals]' \
+            '--no-color[Disable ANSI neon CRT colors]' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:action:(show sync reset)'
           ;;
         pet)
           _arguments \
             '(-h --help)'{-h,--help}'[Show help]' \
             '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
             '--json[Output JSON]' \
-            '1:action:(status on off toggle once)'
+            '--config[Path to config.toml]:config file:_files' \
+            '1:action:(status on off toggle once tricks trick)' \
+            '2:trick:(random nap_curl groom_paw big_stretch yawn_big tail_swish ear_twitch_blink loaf_mode sip_coffee ramen_nom synth_headphones chase_laser butterfly_watch laptop_hack keytar_shred dj_turntable wizard_cast skateboard_ollie jetpack_hover meditate_levitate juggle_tokens flag_wave megaphone_shout siren_hat jump_jacks laser_eyes drum_roll nyan_sprint backflip_spin moonwalk_glide ufo_abduct_beam fireworks_cheer matrix_shades)'
           ;;
         vibe)
           _arguments \
             '(-h --help)'{-h,--help}'[Show help]' \
             '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
             '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
             '1:action:(status on off toggle chill hyper)'
           ;;
         konami)

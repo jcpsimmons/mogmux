@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import shutil
 import signal
 import subprocess
@@ -35,7 +36,41 @@ from mogmux.state import (
 )
 from mogmux.zellij import list_panes, list_sessions, list_tabs
 
-_PET_ACTIONS = ("status", "on", "off", "toggle", "once")
+_PET_ACTIONS = ("status", "on", "off", "toggle", "once", "tricks", "trick")
+PET_ANIMATIONS: tuple[str, ...] = (
+    "nap_curl",
+    "groom_paw",
+    "big_stretch",
+    "yawn_big",
+    "tail_swish",
+    "ear_twitch_blink",
+    "loaf_mode",
+    "sip_coffee",
+    "ramen_nom",
+    "synth_headphones",
+    "chase_laser",
+    "butterfly_watch",
+    "laptop_hack",
+    "keytar_shred",
+    "dj_turntable",
+    "wizard_cast",
+    "skateboard_ollie",
+    "jetpack_hover",
+    "meditate_levitate",
+    "juggle_tokens",
+    "flag_wave",
+    "megaphone_shout",
+    "siren_hat",
+    "jump_jacks",
+    "laser_eyes",
+    "drum_roll",
+    "nyan_sprint",
+    "backflip_spin",
+    "moonwalk_glide",
+    "ufo_abduct_beam",
+    "fireworks_cheer",
+    "matrix_shades",
+)
 _DEFAULT_SWIFTC = "/usr/bin/swiftc"
 PET_BINARY_NAME = "mogmux-pet-overlay"
 PET_SOURCE_PATH = Path(__file__).resolve().parent / "assets" / "pet_overlay.swift"
@@ -507,6 +542,55 @@ def pet_flags_path(session: str) -> Path:
     return state_dir() / f"pet-flags-{_safe_segment(session)}.json"
 
 
+def pet_trick_path(session: str) -> Path:
+    """Return the one-shot trick trigger JSON file path for ``mog pet trick``."""
+    return state_dir() / f"pet-trick-{_safe_segment(session)}.json"
+
+
+def trigger_pet_trick(
+    session: str,
+    trick_name: str = "random",
+    *,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Queue a one-shot animation trick for the running ``mog _pet`` daemon."""
+    cleaned = str(trick_name or "random").strip().lower()
+    if cleaned == "random" or not cleaned:
+        chosen = random.choice(PET_ANIMATIONS)
+    elif cleaned in PET_ANIMATIONS:
+        chosen = cleaned
+    else:
+        raise ValueError(
+            f"Unknown pet trick {trick_name!r}. Run 'mog pet tricks' to list all {len(PET_ANIMATIONS)}."
+        )
+    ts = float(now if now is not None else time.time())
+    payload = {"trick": chosen, "ts": ts}
+    _atomic_write_text(pet_trick_path(session), json.dumps(payload), ".tmp-pet-trick-")
+    return payload
+
+
+def _consume_pet_trick(session: str, *, max_age_sec: float = 15.0) -> str | None:
+    """Read and remove a queued one-shot trick if fresh."""
+    path = pet_trick_path(session)
+    if not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        if not isinstance(raw, dict):
+            return None
+        trick = str(raw.get("trick") or "").strip()
+        ts = float(raw.get("ts") or 0.0)
+        if trick in PET_ANIMATIONS and (time.time() - ts) <= max_age_sec:
+            return trick
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
 def _acquire_pet_lock(session: str):
     """Acquire an exclusive non-blocking flock for ``session``; return open file or None."""
     lock_path = pet_lock_path(session)
@@ -870,7 +954,7 @@ def run_pet_daemon(
             else:
                 target = select_pet_target([], {}, None, now)
 
-            payload = {
+            payload: dict[str, Any] = {
                 "x": target["x"],
                 "y": target["y"],
                 "mood": target["mood"],
@@ -878,9 +962,14 @@ def run_pet_daemon(
                 "flip": bool(target["flip"]),
                 "hide": bool(target["hide"]),
             }
+            queued_trick = _consume_pet_trick(session)
+            if queued_trick is not None:
+                payload["trick"] = queued_trick
 
             if overlay_proc is not None and (
-                payload != last_payload or (now - last_send_ts) >= 0.4
+                queued_trick is not None
+                or payload != last_payload
+                or (now - last_send_ts) >= 0.4
             ):
                 if _send_overlay_cmd(overlay_proc, payload):
                     last_payload = payload
@@ -960,6 +1049,34 @@ def cmd_pet(args: argparse.Namespace) -> int:
 
     if action == "status":
         _emit_pet_status(pet_status(session, cfg), use_json)
+        return 0
+
+    if action == "tricks":
+        payload = {"count": len(PET_ANIMATIONS), "tricks": list(PET_ANIMATIONS)}
+        if use_json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(f"CyberPet animations ({len(PET_ANIMATIONS)}):")
+            for i in range(0, len(PET_ANIMATIONS), 4):
+                row = ", ".join(f"{t:<18}" for t in PET_ANIMATIONS[i : i + 4])
+                print(f"  {row.rstrip()}")
+            print("Run: mog pet trick <name|random>")
+        return 0
+
+    if action == "trick":
+        raw_name = str(getattr(args, "target", None) or "random").strip()
+        try:
+            res = trigger_pet_trick(session, raw_name)
+        except ValueError as exc:
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": str(exc)}, indent=2))
+            else:
+                print(str(exc), file=sys.stderr)
+            return 2
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, **res}, indent=2))
+        else:
+            print(f"Queued CyberPet trick -> {res['trick']}")
         return 0
 
     if action == "once":
@@ -1044,6 +1161,12 @@ def configure_pet_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         default="status",
         choices=list(_PET_ACTIONS),
         help="Pet action (default: status)",
+    )
+    parser.add_argument(
+        "target",
+        nargs="?",
+        default=None,
+        help="Optional animation trick name (with 'trick')",
     )
     parser.add_argument(
         "-s",

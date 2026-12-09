@@ -9,6 +9,8 @@ import json
 import math
 import os
 from pathlib import Path
+import random
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +31,10 @@ from mogmux.state import list_pane_states, log, state_dir
 is_dnd_active = _orig_is_dnd_active
 
 SFX_DIR = Path(__file__).resolve().parent / "assets" / "sfx"
+SFX_VARIANTS_DIR = SFX_DIR / "variants"
+
+_VARIANT_SUFFIX_RE = re.compile(r"_v(\d+)$")
+_MUSICAL_RATES: tuple[float, ...] = (0.8909, 0.9439, 1.0, 1.0, 1.0595, 1.1225, 1.1892)
 
 CUE_ALIASES: dict[str, str] = {
     "boot": "boot_fanfare.wav",
@@ -67,11 +73,15 @@ _FALSY_VALUES = frozenset({"0", "false", "no", "off"})
 
 __all__ = [
     "SFX_DIR",
+    "SFX_VARIANTS_DIR",
     "CUE_ALIASES",
     "DEFAULT_CUE_COOLDOWNS",
     "sound_enabled_path",
     "sfx_dir",
+    "sfx_variants_dir",
     "list_cues",
+    "list_cue_variants",
+    "select_cue_variant",
     "is_sound_enabled",
     "set_sound_enabled",
     "resolve_cue_path",
@@ -105,6 +115,39 @@ def sfx_dir() -> Path:
     except Exception:
         pass
     return SFX_DIR
+
+
+def sfx_variants_dir() -> Path:
+    """Return the packaged directory containing varied Atari SF2 alternate WAV cues."""
+    if SFX_VARIANTS_DIR.is_dir():
+        return SFX_VARIANTS_DIR
+    base = sfx_dir()
+    cand = base / "variants"
+    if cand.is_dir():
+        return cand
+    return SFX_VARIANTS_DIR
+
+
+def _variant_sort_key(path: Path) -> tuple[int, str]:
+    match = _VARIANT_SUFFIX_RE.search(path.stem)
+    if match:
+        return (int(match.group(1)), path.name)
+    return (0, path.name)
+
+
+def list_cue_variants(base_path: Path) -> list[Path]:
+    """Return ``[base_path]`` plus sorted ``variants/<stem>_v*.wav`` alternate takes."""
+    if not base_path.is_file():
+        return []
+    variants_root = sfx_variants_dir()
+    extras: list[Path] = []
+    if variants_root.is_dir():
+        prefix = f"{base_path.stem}_v"
+        for p in variants_root.glob(f"{prefix}*.wav"):
+            if p.is_file():
+                extras.append(p)
+        extras.sort(key=_variant_sort_key)
+    return [base_path, *extras]
 
 
 def list_cues() -> list[str]:
@@ -270,7 +313,106 @@ def resolve_cue_path(
     candidate = sfx_dir() / filename
     if candidate.is_file():
         return candidate
+    variant_candidate = sfx_variants_dir() / filename
+    if variant_candidate.is_file():
+        return variant_candidate
     return None
+
+
+def _is_variation_enabled(cfg: dict[str, Any] | None = None) -> bool:
+    env_raw = os.environ.get("MOGMUX_SOUND_VARY")
+    if env_raw is not None:
+        env_norm = env_raw.strip().lower()
+        if env_norm in _TRUTHY_VALUES:
+            return True
+        if env_norm in _FALSY_VALUES:
+            return False
+
+    sound_cfg = (cfg or {}).get("sound", {})
+    if isinstance(sound_cfg, dict) and "vary" in sound_cfg:
+        return bool(sound_cfg.get("vary", True))
+    return True
+
+
+def _pick_musical_rate(last_rate: float | None, *, allow_rate_shift: bool) -> float:
+    if not allow_rate_shift:
+        return 1.0
+    candidates = [
+        r for r in _MUSICAL_RATES
+        if last_rate is None or abs(r - last_rate) > 1e-3
+    ]
+    if not candidates:
+        candidates = list(_MUSICAL_RATES)
+    return float(random.choice(candidates))
+
+
+def select_cue_variant(
+    base_path: Path,
+    cue_key: str,
+    *,
+    allow_rate_shift: bool = True,
+) -> tuple[Path, float]:
+    """Select a non-repeating alternate take and musical rate across processes."""
+    variants = list_cue_variants(base_path)
+    if not variants:
+        return (base_path, 1.0)
+    by_name = {p.name: p for p in variants}
+    base_key = base_path.stem
+    allow_rate = bool(allow_rate_shift and cue_key != "hover")
+    path = state_dir() / "sfx_variants.json"
+
+    with _state_lock(".sfx_variants.lock"):
+        data = _load_json_dict(path)
+        entry = data.get(base_key)
+
+        # Deterministic first play in fresh state dir: play canonical base WAV at 1.0x
+        if not isinstance(entry, dict) or "last" not in entry:
+            bag = [p.name for p in variants[1:]]
+            random.shuffle(bag)
+            data[base_key] = {
+                "last": base_path.name,
+                "bag": bag,
+                "last_rate": 1.0,
+                "updated_at": time.time(),
+            }
+            _atomic_write_json(path, data, prefix=".tmp-sfxv-")
+            return (base_path, 1.0)
+
+        last_name = str(entry.get("last") or "")
+        raw_bag = entry.get("bag")
+        bag: list[str] = (
+            [str(item) for item in raw_bag if str(item) in by_name]
+            if isinstance(raw_bag, list)
+            else []
+        )
+
+        if not bag:
+            bag = [p.name for p in variants]
+            random.shuffle(bag)
+            if len(bag) > 1 and bag[0] == last_name:
+                bag.append(bag.pop(0))
+
+        chosen_name = bag.pop(0)
+        if len(variants) > 1 and chosen_name == last_name and bag:
+            bag.append(chosen_name)
+            chosen_name = bag.pop(0)
+
+        raw_last_rate = entry.get("last_rate")
+        last_rate = (
+            float(raw_last_rate)
+            if isinstance(raw_last_rate, (int, float)) and not isinstance(raw_last_rate, bool)
+            else None
+        )
+        rate = _pick_musical_rate(last_rate, allow_rate_shift=allow_rate)
+
+        data[base_key] = {
+            "last": chosen_name,
+            "bag": bag,
+            "last_rate": rate,
+            "updated_at": time.time(),
+        }
+        _atomic_write_json(path, data, prefix=".tmp-sfxv-")
+        return (by_name.get(chosen_name, base_path), rate)
 
 
 def _cue_cooldown_key(cue: str) -> str:
@@ -433,11 +575,27 @@ def _format_volume(vol: float) -> str:
     return text or "0"
 
 
-def _resolve_player_cmd(wav_path: Path, volume: float) -> list[str] | None:
+def _resolve_player_cmd(
+    wav_path: Path,
+    volume: float,
+    *,
+    rate: float = 1.0,
+) -> list[str] | None:
     if sys.platform == "darwin":
         afplay_bin = shutil.which("afplay")
         if not afplay_bin:
             return None
+        if abs(rate - 1.0) > 1e-4:
+            return [
+                afplay_bin,
+                "-v",
+                _format_volume(volume),
+                "-r",
+                f"{rate:.4f}",
+                "-q",
+                "1",
+                str(wav_path),
+            ]
         return [afplay_bin, "-v", _format_volume(volume), str(wav_path)]
 
     paplay_bin = shutil.which("paplay")
@@ -470,6 +628,7 @@ def play_cue(
     combo: int | None = None,
     force: bool = False,
     volume: float | None = None,
+    vary: bool | None = None,
 ) -> bool:
     """Play an Atari 2600 SFX cue detached and non-blocking; never blocks or raises."""
     try:
@@ -495,8 +654,20 @@ def play_cue(
             if cooldown > 0 and not check_and_update_cue_cooldown(cue_key, cooldown):
                 return False
 
+        should_vary = _is_variation_enabled(cfg) if vary is None else bool(vary)
+        is_explicit_variant = wav_path.parent == sfx_variants_dir() or bool(
+            _VARIANT_SUFFIX_RE.search(wav_path.stem)
+        )
+        rate = 1.0
+        if should_vary and not is_explicit_variant:
+            wav_path, rate = select_cue_variant(
+                wav_path,
+                cue_key,
+                allow_rate_shift=(cue_key != "hover"),
+            )
+
         vol = _resolve_volume(cue_key, cfg, volume)
-        cmd = _resolve_player_cmd(wav_path, vol)
+        cmd = _resolve_player_cmd(wav_path, vol, rate=rate)
         if not cmd:
             return False
 
@@ -532,19 +703,31 @@ def play_working_or_overdrive(
 
 def _sound_status_payload(cfg: dict[str, Any], cfg_override: str | None = None) -> dict[str, Any]:
     root = sfx_dir()
+    vroot = sfx_variants_dir()
     cues = list_cues()
+    variant_paths = (
+        sorted(p for p in vroot.glob("*.wav") if p.is_file())
+        if vroot.is_dir()
+        else []
+    )
     total_bytes = sum((root / f"{stem}.wav").stat().st_size for stem in cues if (root / f"{stem}.wav").is_file())
+    variant_bytes = sum(p.stat().st_size for p in variant_paths)
     sentinel = sound_enabled_path()
     return {
         "enabled": is_sound_enabled(cfg),
+        "vary_enabled": _is_variation_enabled(cfg),
         "dnd_active": _check_dnd(),
         "env_override": os.environ.get("MOGMUX_SOUND"),
         "sentinel_path": str(sentinel),
         "sentinel_exists": sentinel.is_file(),
         "platform": sys.platform,
         "sfx_dir": str(root),
+        "sfx_variants_dir": str(vroot),
         "cue_count": len(cues),
+        "variant_count": len(variant_paths),
+        "total_cue_files": len(cues) + len(variant_paths),
         "total_bytes": total_bytes,
+        "variant_bytes": variant_bytes,
         "cues": cues,
         "tools": {
             "afplay": shutil.which("afplay"),
@@ -608,7 +791,12 @@ def cmd_sound(args: argparse.Namespace) -> int:
         if payload["env_override"] is not None:
             print(f"  MOGMUX_SOUND: {payload['env_override']!r}")
         print(f"  dnd_active: {payload['dnd_active']}")
-        print(f"  sfx_dir: {payload['sfx_dir']} ({payload['cue_count']} cues, {payload['total_bytes']} B)")
+        print(
+            f"  sfx_dir: {payload['sfx_dir']} "
+            f"({payload['cue_count']} base + {payload['variant_count']} variants "
+            f"= {payload['total_cue_files']} total WAVs, "
+            f"{payload['total_bytes'] + payload['variant_bytes']} B)"
+        )
         return 0
 
     if action == "test":
