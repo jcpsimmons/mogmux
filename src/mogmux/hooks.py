@@ -208,12 +208,14 @@ def _ensure_watcher(
 def _clear_flash(state: dict[str, Any]) -> None:
     state.pop("flash_token", None)
     state.pop("flash_mode", None)
+    state.pop("focus_source", None)
 
 
 def _begin_flash(state: dict[str, Any], mode: str) -> str:
     token = f"{time.time_ns()}-{os.getpid()}"
     state["flash_token"] = token
     state["flash_mode"] = mode
+    state.pop("focus_source", None)
     return token
 
 
@@ -439,6 +441,11 @@ def handle_agy_hook(
         if not state.get("title"):
             state["title"] = _default_title(cfg, "agy", cwd)
 
+        preserve_done_flash = (
+            not was_active
+            and state.get("flash_mode") == "done"
+            and bool(state.get("flash_token"))
+        )
         flash_token: str | None = None
         if (
             was_active
@@ -446,24 +453,25 @@ def handle_agy_hook(
             and pane_focus_state(session, pane_id) == "unfocused"
         ):
             flash_token = _begin_flash(state, "done")
-        else:
+        elif not preserve_done_flash:
             _clear_flash(state)
 
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        reset_visual = (flash_token is None) or (
-            not should_highlight_pane(cfg, "done", "unfocused")
-        )
-        apply_pane_appearance(
-            cfg,
-            session,
-            pane_id,
-            "agy",
-            "idle",
-            state["title"],
-            reset_if_untinted=reset_visual,
-            cwd=str(state.get("cwd") or ""),
-        )
+        if not preserve_done_flash:
+            reset_visual = (flash_token is None) or (
+                not should_highlight_pane(cfg, "done", "unfocused")
+            )
+            apply_pane_appearance(
+                cfg,
+                session,
+                pane_id,
+                "agy",
+                "idle",
+                state["title"],
+                reset_if_untinted=reset_visual,
+                cwd=str(state.get("cwd") or ""),
+            )
         if was_active:
             record_state_event(
                 session, pane_id, "agy", "turn_done", state, since=prev_since, now=now, cwd=cwd
@@ -727,6 +735,11 @@ def handle_claude_hook(
         transition_status(state, "idle", now=now)
         if not state.get("title"):
             state["title"] = session_title or _default_title(cfg, "claude", cwd)
+        preserve_done_flash = (
+            not was_active
+            and state.get("flash_mode") == "done"
+            and bool(state.get("flash_token"))
+        )
         flash_token = None
         if (
             was_active
@@ -734,23 +747,24 @@ def handle_claude_hook(
             and pane_focus_state(session, pane_id) == "unfocused"
         ):
             flash_token = _begin_flash(state, "done")
-        else:
+        elif not preserve_done_flash:
             _clear_flash(state)
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        reset_visual = (flash_token is None) or (
-            not should_highlight_pane(cfg, "done", "unfocused")
-        )
-        apply_pane_appearance(
-            cfg,
-            session,
-            pane_id,
-            "claude",
-            "idle",
-            state["title"],
-            reset_if_untinted=reset_visual,
-            cwd=str(state.get("cwd") or ""),
-        )
+        if not preserve_done_flash:
+            reset_visual = (flash_token is None) or (
+                not should_highlight_pane(cfg, "done", "unfocused")
+            )
+            apply_pane_appearance(
+                cfg,
+                session,
+                pane_id,
+                "claude",
+                "idle",
+                state["title"],
+                reset_if_untinted=reset_visual,
+                cwd=str(state.get("cwd") or ""),
+            )
         if was_active:
             record_state_event(
                 session, pane_id, "claude", "turn_done", state, since=prev_since, now=now, cwd=cwd

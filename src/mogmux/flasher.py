@@ -82,6 +82,7 @@ def run_flasher(
         if latest and latest.get("flash_token") == token:
             latest.pop("flash_token", None)
             latest.pop("flash_mode", None)
+            latest.pop("focus_source", None)
             try:
                 save_pane_state(session, pane_id, latest)
             except OSError:
@@ -113,7 +114,13 @@ def run_flasher(
             if focus == "missing":
                 visual_active = False
                 return
-            if mode == "done" and focus == "focused":
+            if focus == "unfocused" and st.get("focus_source") == "hover":
+                st.pop("focus_source", None)
+                try:
+                    save_pane_state(session, pane_id, st)
+                except OSError:
+                    pass
+            if mode == "done" and focus == "focused" and st.get("focus_source") != "hover":
                 _restore_and_clear(
                     st, reset_visual=visual_active or style not in ("none", "title")
                 )

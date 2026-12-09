@@ -776,6 +776,151 @@ class AttentionVisualTests(unittest.TestCase):
                     handle_hook("agy", config_override=cfg_path)
                 mock_color.assert_called_once_with("mogmux", "10", reset=True)
 
+    def test_run_flasher_done_preserves_light_while_hover_focused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pane_state(
+                    "mogmux",
+                    "7",
+                    {
+                        "pane_id": "7",
+                        "session": "mogmux",
+                        "agent": "claude",
+                        "status": "idle",
+                        "title": "done work",
+                        "flash_token": "tok-hover",
+                        "flash_mode": "done",
+                    },
+                )
+                color_calls: list[dict] = []
+                # unfocused (apply light) -> hover focused (stay light!) ->
+                # unfocused (clears focus_source) -> keyboard focused (clears & exits!)
+                seq = ["unfocused", "focused", "unfocused", "focused"]
+                idx = [0]
+
+                def fake_focus(_s: str, _p: str) -> str:
+                    cur = seq[min(idx[0], len(seq) - 1)]
+                    if idx[0] == 1:
+                        st = load_pane_state("mogmux", "7")
+                        st["focus_source"] = "hover"
+                        save_pane_state("mogmux", "7", st)
+                    idx[0] += 1
+                    return cur
+
+                def fake_set_color(
+                    session: str | None,
+                    pane_id: str,
+                    bg: str = "",
+                    fg: str = "",
+                    reset: bool = False,
+                ) -> bool:
+                    color_calls.append({"bg": bg, "fg": fg, "reset": reset})
+                    return True
+
+                with (
+                    mock.patch("mogmux.flasher.pane_focus_state", side_effect=fake_focus),
+                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
+                    mock.patch("mogmux.attention.set_pane_color", side_effect=fake_set_color),
+                ):
+                    run_flasher(
+                        "mogmux",
+                        "7",
+                        "tok-hover",
+                        mode="done",
+                        config_override=str(Path(tmp) / "missing.toml"),
+                        sleep_fn=lambda _s: None,
+                    )
+
+                self.assertEqual(
+                    color_calls,
+                    [
+                        {"bg": "#EBF2F7", "fg": "#16181D", "reset": False},
+                        {"bg": "", "fg": "", "reset": True},
+                    ],
+                )
+                st_after = load_pane_state("mogmux", "7")
+                self.assertNotIn("flash_token", st_after)
+                self.assertNotIn("focus_source", st_after)
+
+    def test_duplicate_stop_and_late_worker_preserve_active_done_flash(self) -> None:
+        from mogmux.summarizer import run_worker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = str(Path(tmp) / "missing.toml")
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "MOGMUX_STATE_DIR": tmp,
+                        "ZELLIJ_PANE_ID": "12",
+                        "ZELLIJ_SESSION_NAME": "mogmux",
+                    },
+                    clear=False,
+                ),
+                mock.patch("mogmux.hooks._ensure_watcher"),
+                mock.patch("mogmux.hooks._spawn_flasher"),
+                mock.patch("mogmux.hooks._spawn_worker"),
+                mock.patch("mogmux.hooks.pane_focus_state", return_value="unfocused"),
+            ):
+                save_pane_state(
+                    "mogmux",
+                    "12",
+                    {
+                        "pane_id": "12",
+                        "session": "mogmux",
+                        "agent": "agy",
+                        "session_id": "c-dup",
+                        "title": "fix bug",
+                        "title_source": "llm",
+                        "status": "idle",
+                        "flash_token": "tok-keep",
+                        "flash_mode": "done",
+                        "job": {
+                            "prompt": "fix bug",
+                            "history": [],
+                            "title": "",
+                            "cwd": "/tmp/app",
+                            "session_id": "c-dup",
+                        },
+                    },
+                )
+                with (
+                    mock.patch("mogmux.hooks.apply_pane_appearance") as mock_hook_app,
+                    mock.patch(
+                        "sys.stdin",
+                        io.StringIO(
+                            json.dumps(
+                                {
+                                    "hookEventName": "Stop",
+                                    "conversationId": "c-dup",
+                                    "cwd": "/tmp/app",
+                                }
+                            )
+                        ),
+                    ),
+                ):
+                    handle_hook("agy", config_override=cfg_path)
+
+                mock_hook_app.assert_not_called()
+                st1 = load_pane_state("mogmux", "12")
+                self.assertEqual(st1.get("flash_token"), "tok-keep")
+                self.assertEqual(st1.get("flash_mode"), "done")
+
+                # Late summarizer worker must not overwrite pane color while flash_token is active
+                with (
+                    mock.patch(
+                        "mogmux.summarizer.summarize_with_providers",
+                        return_value=("better title", "llm"),
+                    ),
+                    mock.patch("mogmux.summarizer.apply_pane_appearance") as mock_sum_app,
+                ):
+                    run_worker("mogmux", "12", config_override=cfg_path)
+
+                mock_sum_app.assert_not_called()
+                st2 = load_pane_state("mogmux", "12")
+                self.assertEqual(st2.get("title"), "better title")
+                self.assertEqual(st2.get("flash_token"), "tok-keep")
+
 
 if __name__ == "__main__":
     unittest.main()

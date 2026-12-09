@@ -231,7 +231,24 @@ def close_pane(session: str | None, pane_id: str) -> bool:
 def focus_pane_id(session: str | None, pane_id: str) -> bool:
     """Focus a specific Zellij pane by ID (e.g. ``terminal_0``)."""
     cmd = _base_cmd(session) + ["action", "focus-pane-id", str(pane_id)]
-    return _run_quiet(cmd)
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        if res.returncode == 0:
+            return True
+        err = (res.stderr or "").strip()
+        if "already focused" in err.lower():
+            return True
+        log(f"zellij cmd failed rc={res.returncode}: {' '.join(cmd)} :: {err}")
+        return False
+    except Exception as exc:
+        log(f"zellij cmd error: {' '.join(cmd)} :: {exc!r}")
+        return False
 
 
 def toggle_fullscreen(session: str | None, pane_id: str | None = None) -> bool:

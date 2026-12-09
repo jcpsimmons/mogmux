@@ -22,7 +22,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from mogmux.config import load_config
+from mogmux.attention import apply_attention_visual
+from mogmux.config import format_pane_title, load_config
+from mogmux.gitinfo import pane_title_with_git
 from mogmux.mouse_clear import (
     _CGPoint,
     _query_macos_cg,
@@ -36,16 +38,20 @@ from mogmux.sender import format_terminal_pane_id
 from mogmux.state import (
     _safe_segment,
     list_pane_states,
+    load_pane_state,
     log,
     normalize_pane_id,
+    save_pane_state,
     state_dir,
 )
+from mogmux.timing import is_stalled
 from mogmux.zellij import (
     dump_screen,
     focus_pane_id,
     list_panes,
     list_sessions,
     list_tabs,
+    rename_pane,
     write_bytes,
 )
 
@@ -919,6 +925,56 @@ def _mark_local_focus(panes: list[dict[str, Any]], target_norm_id: str) -> None:
         p["is_focused"] = normalize_pane_id(raw_id) == target_norm_id
 
 
+def _mark_hover_focus(session: str, pane_id: str) -> None:
+    """Tag active ``done`` flash state as hover-focused so the flasher waits for a click."""
+    st = load_pane_state(session, pane_id)
+    if st and st.get("flash_token") and st.get("flash_mode") == "done":
+        if st.get("focus_source") != "hover":
+            st["focus_source"] = "hover"
+            try:
+                save_pane_state(session, pane_id, st)
+            except OSError:
+                pass
+
+
+def _acknowledge_pane_click(session: str, pane_id: str, cfg: dict[str, Any]) -> bool:
+    """Clear an active ``done`` highlight immediately when the user clicks the pane."""
+    st = load_pane_state(session, pane_id)
+    if not st or not st.get("flash_token"):
+        return False
+    if st.get("flash_mode") != "done" and st.get("focus_source") != "hover":
+        return False
+
+    agent = str(st.get("agent") or "claude")
+    status = str(st.get("status") or "idle")
+    title = str(st.get("title") or "")
+    cwd = str(st.get("cwd") or "")
+
+    st.pop("flash_token", None)
+    st.pop("flash_mode", None)
+    st.pop("focus_source", None)
+    try:
+        save_pane_state(session, pane_id, st)
+    except OSError:
+        pass
+
+    apply_attention_visual(
+        cfg,
+        session,
+        pane_id,
+        "done",
+        active=False,
+        agent_name=agent,
+        status=status,
+    )
+    display_title = pane_title_with_git(cfg, title, cwd)
+    resting = format_pane_title(
+        cfg, agent, status, display_title, stalled=is_stalled(cfg, st)
+    )
+    rename_pane(session, pane_id, resting)
+    return True
+
+
 def run_mouse_daemon(
     session: str,
     cfg: dict[str, Any],
@@ -952,7 +1008,7 @@ def run_mouse_daemon(
     raw_db = str(mouse_cfg.get("wispr_db_path") or DEFAULT_WISPR_DB_PATH)
     db_path = Path(raw_db).expanduser()
     app_bundle = str(mouse_cfg.get("wispr_app_bundle") or DEFAULT_WISPR_APP_BUNDLE)
-    dwell_sec = max(0.0, float(mouse_cfg.get("hover_dwell_ms", 60)) / 1000.0)
+    dwell_sec = max(0.0, float(mouse_cfg.get("hover_dwell_ms", 120)) / 1000.0)
     enter_delay_ms = int(mouse_cfg.get("wispr_enter_delay_ms", 200))
 
     tracker = HoverFocusTracker()
@@ -969,6 +1025,7 @@ def run_mouse_daemon(
     last_wt_ts = -1.0
     last_session_ts = time.monotonic()
     consecutive_session_misses = 0
+    prev_left_down = False
     hover_focus = bool(mouse_cfg.get("hover_focus", True))
     wispr_auto_enter = bool(mouse_cfg.get("wispr_auto_enter", True))
 
@@ -1061,6 +1118,12 @@ def run_mouse_daemon(
                                             target_pane_id = norm_id
 
                             left_down = is_mouse_button_down(0)
+                            clicked_edge = left_down and not prev_left_down
+                            prev_left_down = left_down
+                            if clicked_edge:
+                                clicked_id = target_pane_id or current_focused_id
+                                if clicked_id:
+                                    _acknowledge_pane_click(session, clicked_id, cfg)
                             extra_down = any(
                                 is_mouse_button_down(btn) for btn in (2, 3, 4, 5)
                             )
@@ -1076,12 +1139,16 @@ def run_mouse_daemon(
                             )
                             if next_id:
                                 term_id = format_terminal_pane_id(next_id)
+                                _mark_hover_focus(session, next_id)
                                 if term_id and focus_pane_id(session, term_id):
                                     _mark_local_focus(cached_panes, next_id)
                 except Exception as exc:
                     log(f"[{session}] hover focus tick error: {exc!r}")
             elif hover_focus and front_rect is None:
+                prev_left_down = False
                 tracker.step(now, None, None, None)
+            else:
+                prev_left_down = False
 
             if wispr_auto_enter:
                 try:

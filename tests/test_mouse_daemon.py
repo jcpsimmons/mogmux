@@ -72,7 +72,7 @@ class MouseConfigTests(unittest.TestCase):
     def test_mouse_defaults_and_toml_merge(self) -> None:
         expected = {
             "hover_focus": True,
-            "hover_dwell_ms": 60,
+            "hover_dwell_ms": 120,
             "wispr_auto_enter": True,
             "wispr_enter_delay_ms": 200,
             "wispr_app_bundle": DEFAULT_WISPR_APP_BUNDLE,
@@ -732,6 +732,61 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                     main(["launch", "-s", "work", "--no-splash", "--config", str(cfg_file)])
                     main(["launch", "-s", "work", "--no-splash", "--config", str(cfg_file)])
                 self.assertEqual(mock_launch_mouse.call_count, 2)
+
+    def test_hover_focus_tags_done_flash_and_click_acknowledges_and_already_focused(self) -> None:
+        from mogmux.mouse_daemon import _acknowledge_pane_click, _mark_hover_focus
+        from mogmux.state import load_pane_state, save_pane_state
+        from mogmux.zellij import focus_pane_id
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(Path(tmp) / "missing.toml")
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pane_state(
+                    "mogmux",
+                    "3",
+                    {
+                        "pane_id": "3",
+                        "session": "mogmux",
+                        "agent": "claude",
+                        "status": "idle",
+                        "title": "ready job",
+                        "flash_token": "tok-3",
+                        "flash_mode": "done",
+                    },
+                )
+                _mark_hover_focus("mogmux", "3")
+                st = load_pane_state("mogmux", "3")
+                self.assertEqual(st.get("focus_source"), "hover")
+
+                with (
+                    mock.patch("mogmux.mouse_daemon.apply_attention_visual", return_value=True) as mock_vis,
+                    mock.patch("mogmux.mouse_daemon.rename_pane", return_value=True) as mock_ren,
+                ):
+                    self.assertTrue(_acknowledge_pane_click("mogmux", "3", cfg))
+                    self.assertFalse(_acknowledge_pane_click("mogmux", "3", cfg))
+
+                mock_vis.assert_called_once_with(
+                    cfg,
+                    "mogmux",
+                    "3",
+                    "done",
+                    active=False,
+                    agent_name="claude",
+                    status="idle",
+                )
+                mock_ren.assert_called_once()
+                st_after = load_pane_state("mogmux", "3")
+                self.assertNotIn("flash_token", st_after)
+                self.assertNotIn("flash_mode", st_after)
+                self.assertNotIn("focus_source", st_after)
+
+        # focus_pane_id treats Zellij's "already focused" rc=2 as benign True
+        fake_res = mock.Mock(returncode=2, stderr="Pane Terminal(3) is already focused")
+        with (
+            mock.patch("mogmux.zellij._base_cmd", return_value=["zellij", "--session", "mogmux"]),
+            mock.patch("mogmux.zellij.subprocess.run", return_value=fake_res),
+        ):
+            self.assertTrue(focus_pane_id("mogmux", "terminal_3"))
 
 
 if __name__ == "__main__":

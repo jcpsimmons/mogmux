@@ -478,6 +478,11 @@ def handle_codex_hook(
         transition_status(state, "idle", now=now)
         if not state.get("title"):
             state["title"] = session_title or _default_title(cfg, _AGENT, cwd)
+        preserve_done_flash = (
+            not was_active
+            and state.get("flash_mode") == "done"
+            and bool(state.get("flash_token"))
+        )
         flash_token: str | None = None
         if (
             was_active
@@ -485,20 +490,21 @@ def handle_codex_hook(
             and pane_focus_state(session, pane_id) == "unfocused"
         ):
             flash_token = _begin_flash(state, "done")
-        else:
+        elif not preserve_done_flash:
             _clear_flash(state)
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(
-            cfg,
-            session,
-            pane_id,
-            _AGENT,
-            "idle",
-            state["title"],
-            reset_if_untinted=was_alert and not flash_token,
-            cwd=str(state.get("cwd") or cwd),
-        )
+        if not preserve_done_flash:
+            apply_pane_appearance(
+                cfg,
+                session,
+                pane_id,
+                _AGENT,
+                "idle",
+                state["title"],
+                reset_if_untinted=was_alert and not flash_token,
+                cwd=str(state.get("cwd") or cwd),
+            )
         if was_active:
             record_state_event(
                 session, pane_id, _AGENT, "turn_done", state, since=prev_since, now=now, cwd=cwd

@@ -394,16 +394,17 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
         fresh["updated"] = now
         save_pane_state(session, pane_id, fresh)
 
-        apply_pane_appearance(
-            cfg=cfg,
-            session=session,
-            pane_id=pane_id,
-            agent_name=str(fresh.get("agent") or "claude"),
-            status=str(fresh.get("status") or "working"),
-            task_title=new_title,
-            stalled=is_stalled(cfg, fresh),
-            cwd=str(fresh.get("cwd") or ""),
-        )
+        if not fresh.get("flash_token"):
+            apply_pane_appearance(
+                cfg=cfg,
+                session=session,
+                pane_id=pane_id,
+                agent_name=str(fresh.get("agent") or "claude"),
+                status=str(fresh.get("status") or "working"),
+                task_title=new_title,
+                stalled=is_stalled(cfg, fresh),
+                cwd=str(fresh.get("cwd") or ""),
+            )
         record_event(
             session,
             pane_id,

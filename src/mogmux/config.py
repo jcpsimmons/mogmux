@@ -52,7 +52,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "flash_on_waiting": True,
         "flash_on_done": True,
         "flash_interval": 0.7,
-        "flash_max_seconds": 300,
+        "flash_max_seconds": 0,
         "attention_style": "light",
         "attention_bg": "#F5F1E6",
         "attention_fg": "#16181D",
@@ -77,7 +77,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "mouse": {
         "hover_focus": True,
-        "hover_dwell_ms": 60,
+        "hover_dwell_ms": 120,
         "wispr_auto_enter": True,
         "wispr_enter_delay_ms": 200,
         "wispr_app_bundle": "com.github.wez.wezterm",
@@ -164,7 +164,7 @@ notify_on_waiting_seconds = 0 # send macOS notification after waiting N seconds 
 flash_on_waiting = true       # flash pane title on permission or question prompts
 flash_on_done = true          # flash unfocused pane title when a turn finishes
 flash_interval = 0.7          # seconds between flash frames
-flash_max_seconds = 300       # stop flashing automatically after N seconds
+flash_max_seconds = 0         # stop flashing automatically after N seconds (0 = until acknowledged)
 attention_style = "light"     # "light", "pulse", "amber", or "none"
 attention_bg = "#F5F1E6"      # warm paper light mode for waiting panes
 attention_fg = "#16181D"      # dark ink text for waiting panes
@@ -189,7 +189,7 @@ respect_dnd = true            # suppress alerts while macOS Focus / Do Not Distu
 
 [mouse]
 hover_focus = true            # focus hovered agent pane after dwell on macOS WezTerm
-hover_dwell_ms = 60           # milliseconds cursor must rest on a pane before focusing
+hover_dwell_ms = 120          # milliseconds cursor must rest on a pane before focusing
 wispr_auto_enter = true       # press Enter automatically after Wispr Flow pastes into an agent pane
 wispr_enter_delay_ms = 200    # settle delay in ms before confirming pasted text and sending Enter
 wispr_app_bundle = "com.github.wez.wezterm"
