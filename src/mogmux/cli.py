@@ -28,6 +28,7 @@ from mogmux.config import (
 from mogmux.dashboard import cmd_top, default_actions, run_dashboard
 from mogmux.doctor import cmd_doctor
 from mogmux.flasher import run_flasher
+from mogmux.gitinfo import format_git_badge, get_git_info
 from mogmux.hooks import (
     handle_hook,
     install_agy_hooks,
@@ -140,6 +141,19 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
     return 0
 
 
+def _infer_cwd_from_command(cmd: str | None) -> str:
+    parsed = parse_terminal_command(cmd)
+    if not parsed:
+        return ""
+    _, args = parsed
+    i = 0
+    while i < len(args) - 1:
+        if args[i] == "--cwd":
+            return args[i + 1]
+        i += 1
+    return ""
+
+
 def _build_status_row(
     cfg: dict[str, Any],
     pane_id: str,
@@ -147,8 +161,12 @@ def _build_status_row(
     fallback_title: str = "",
     *,
     now: float,
+    fallback_cwd: str = "",
+    git_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     age_sec = status_age_seconds(st, now=now) if st else None
+    cwd = str(st.get("cwd") or fallback_cwd or "")
+    git_info = get_git_info(cwd, cache=git_cache) if cwd else None
     return {
         "pane_id": pane_id,
         "agent": st.get("agent", "-"),
@@ -157,7 +175,8 @@ def _build_status_row(
         "age_seconds": round(age_sec, 1) if age_sec is not None else None,
         "stalled": is_stalled(cfg, st, now=now) if st else False,
         "title": st.get("title") or fallback_title,
-        "cwd": st.get("cwd", ""),
+        "cwd": cwd,
+        "git": git_info,
     }
 
 
@@ -179,6 +198,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
         prune_stale_pane_states(session, live_ids)
     states = {str(s.get("pane_id")): s for s in list_pane_states(session)}
     now = time.time()
+    git_cache: dict[str, Any] = {}
 
     rows: list[dict[str, Any]] = []
     if panes:
@@ -187,10 +207,21 @@ def _cmd_status(args: argparse.Namespace) -> int:
                 continue
             pid = str(p.get("id", ""))
             st = states.get(pid) or states.get(f"terminal_{pid}") or {}
-            rows.append(_build_status_row(cfg, pid, st, str(p.get("title", "")), now=now))
+            fallback_cwd = _infer_cwd_from_command(p.get("terminal_command"))
+            rows.append(
+                _build_status_row(
+                    cfg,
+                    pid,
+                    st,
+                    str(p.get("title", "")),
+                    now=now,
+                    fallback_cwd=fallback_cwd,
+                    git_cache=git_cache,
+                )
+            )
     else:
         for pid, st in sorted(states.items()):
-            rows.append(_build_status_row(cfg, pid, st, now=now))
+            rows.append(_build_status_row(cfg, pid, st, now=now, git_cache=git_cache))
 
     if args.json:
         print(json.dumps({"session": session, "panes": rows}, indent=2))
@@ -201,13 +232,22 @@ def _cmd_status(args: argparse.Namespace) -> int:
         return 0
 
     stall_glyph = str(cfg.get("status", {}).get("stall_glyph") or "⏳")
+    branch_badges = [format_git_badge(r.get("git")) or "-" for r in rows]
+    branch_col_w = max(8, min(24, max((len(b) for b in branch_badges), default=1) + 2))
     print(f"Session: {session}")
-    print(f"{'PANE':<12} {'AGENT':<8} {'STATUS':<9} {'AGE':<11} {'TITLE':<26} {'CWD'}")
-    for r in rows:
+    print(
+        f"{'PANE':<12} {'AGENT':<8} {'STATUS':<9} {'AGE':<11} "
+        f"{'TITLE':<26} {'BRANCH':<{branch_col_w}} {'CWD'}"
+    )
+    for r, badge in zip(rows, branch_badges):
         age_cell = f"{r['age']} {stall_glyph}" if r["stalled"] else str(r["age"])
+        if len(badge) >= branch_col_w:
+            badge_cell = badge[: branch_col_w - 2] + "…"
+        else:
+            badge_cell = badge
         print(
             f"{r['pane_id']:<12} {r['agent']:<8} {r['status']:<9} {age_cell:<11} "
-            f"{str(r['title'])[:25]:<26} {r['cwd']}"
+            f"{str(r['title'])[:25]:<26} {badge_cell:<{branch_col_w}} {r['cwd']}"
         )
     return 0
 
@@ -412,6 +452,7 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
                 str(st.get("title") or ""),
                 reset_if_untinted=True,
                 stalled=is_stalled(cfg, st),
+                cwd=str(st.get("cwd") or _infer_cwd_from_command(p.get("terminal_command"))),
             )
             updated += 1
         elif not pane_tint:
@@ -566,6 +607,7 @@ def _cmd_pane(args: argparse.Namespace) -> int:
             "fresh",
             initial_title,
             reset_if_untinted=True,
+            cwd=cwd,
         )
         if agent_name == "agy":
             ensure_agy_watcher(_resolve_mogmux_bin(), session, config_override=args.config)

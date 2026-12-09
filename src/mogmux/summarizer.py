@@ -400,6 +400,7 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
             status=str(fresh.get("status") or "working"),
             task_title=new_title,
             stalled=is_stalled(cfg, fresh),
+            cwd=str(fresh.get("cwd") or ""),
         )
         log(f"[{session}:{pane_id}] {fresh.get('agent')} title -> {new_title!r} ({source})")
     except Exception as exc:

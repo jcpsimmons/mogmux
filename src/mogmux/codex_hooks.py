@@ -219,7 +219,15 @@ def _enter_waiting(
         _clear_flash(state)
     state["updated"] = now
     save_pane_state(session, pane_id, state)
-    apply_pane_appearance(cfg, session, pane_id, _AGENT, "waiting", state["title"])
+    apply_pane_appearance(
+        cfg,
+        session,
+        pane_id,
+        _AGENT,
+        "waiting",
+        state["title"],
+        cwd=str(state.get("cwd") or cwd),
+    )
     if flash_token:
         _spawn_flasher(
             mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
@@ -318,6 +326,7 @@ def handle_codex_hook(
                     "fresh",
                     state["title"],
                     reset_if_untinted=True,
+                    cwd=str(state.get("cwd") or cwd),
                 )
                 return
             apply_fresh_state(cfg, session, pane_id, _AGENT, session_id=sid, cwd=cwd)
@@ -342,6 +351,7 @@ def handle_codex_hook(
             "idle",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or cwd),
         )
         return
 
@@ -397,6 +407,7 @@ def handle_codex_hook(
             "working",
             state["title"],
             reset_if_untinted=was_alert,
+            cwd=str(state.get("cwd") or cwd),
         )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
@@ -425,6 +436,7 @@ def handle_codex_hook(
             "working",
             state["title"],
             reset_if_untinted=was_alert,
+            cwd=str(state.get("cwd") or cwd),
         )
         return
 
@@ -471,6 +483,7 @@ def handle_codex_hook(
             "idle",
             state["title"],
             reset_if_untinted=was_alert and not flash_token,
+            cwd=str(state.get("cwd") or cwd),
         )
         if flash_token:
             _spawn_flasher(

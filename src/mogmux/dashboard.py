@@ -17,6 +17,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from typing import Any, Callable
 
 from mogmux.config import format_pane_title, load_config
+from mogmux.gitinfo import format_git_badge, get_git_info, pane_title_with_git
 from mogmux.layout import parse_terminal_command
 from mogmux.state import list_pane_states
 from mogmux.zellij import focus_pane_id, list_panes
@@ -116,6 +117,7 @@ def _build_row(
     state: dict[str, Any],
     pane: dict[str, Any] | None,
     now_ts: float,
+    git_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     cmd_agent, cmd_cwd = _infer_from_terminal_command(
         pane.get("terminal_command") if pane else None
@@ -125,6 +127,8 @@ def _build_row(
     pane_title = str(pane.get("title") or "") if pane else ""
     title = str(state.get("title") or pane_title or "")
     cwd = str(state.get("cwd") or cmd_cwd or "")
+    git_info = get_git_info(cwd, cache=git_cache) if cwd else None
+    branch = format_git_badge(git_info)
     last_prompt = _extract_last_prompt(state)
     is_focused = bool(pane.get("is_focused", False)) if pane else bool(state.get("is_focused", False))
 
@@ -141,7 +145,8 @@ def _build_row(
     age_str = _format_age(max(0.0, now_ts - updated)) if updated is not None else "-"
 
     if agent not in ("", "-") and status in _VALID_STATUSES:
-        formatted_title = format_pane_title(cfg, agent, status, title)
+        effective_title = pane_title_with_git(cfg, title, cwd) if cwd else title
+        formatted_title = format_pane_title(cfg, agent, status, effective_title)
     else:
         formatted_title = title
 
@@ -152,6 +157,8 @@ def _build_row(
         "status": status,
         "title": title,
         "cwd": cwd,
+        "branch": branch,
+        "git": git_info,
         "last_prompt": last_prompt,
         "is_focused": is_focused,
         "updated": updated,
@@ -165,6 +172,7 @@ def collect_dashboard_rows(
     cfg: dict[str, Any],
     *,
     now: float | None = None,
+    git_cache: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Query live panes and saved pane states, returning merged rows in reading order."""
     now_ts = time.time() if now is None else float(now)
@@ -200,6 +208,7 @@ def collect_dashboard_rows(
                     state=st,
                     pane=p,
                     now_ts=now_ts,
+                    git_cache=git_cache,
                 )
             )
         return rows
@@ -221,6 +230,7 @@ def collect_dashboard_rows(
                 state=st,
                 pane=None,
                 now_ts=now_ts,
+                git_cache=git_cache,
             )
         )
     return rows
@@ -312,17 +322,38 @@ def render_dashboard_lines(
         f"{counts['idle']} idle, {counts['fresh']} fresh)"
     )
 
-    if width >= 90:
-        title_w, cwd_w = 24, 14
-    elif width >= 70:
-        title_w, cwd_w = 16, 11
-    else:
-        avail = max(12, width - 27)
-        title_w = max(8, (avail * 3) // 5)
-        cwd_w = max(4, avail - title_w - 2)
-
+    has_branch = any(bool(str(r.get("branch") or "").strip()) for r in rows)
     fixed_prefix = 27  # selector(5) + sp(1) + badge(7) + sp(1) + agent(6) + sp(1) + age(4) + sp(2)
-    prompt_w = max(0, width - fixed_prefix - title_w - 2 - cwd_w - 2)
+
+    if has_branch:
+        max_branch = max(
+            (_display_width(str(r.get("branch") or "-")) for r in rows),
+            default=6,
+        )
+        if width >= 90:
+            title_w, cwd_w = 20, 12
+            branch_w = max(6, min(18, max_branch))
+        elif width >= 70:
+            title_w, cwd_w = 14, 10
+            branch_w = max(6, min(14, max_branch))
+        else:
+            avail = max(12, width - fixed_prefix)
+            branch_w = max(6, min(10, avail // 3))
+            rem = max(6, avail - branch_w - 2)
+            title_w = max(6, (rem * 3) // 5)
+            cwd_w = max(4, rem - title_w - 2)
+        prompt_w = max(0, width - fixed_prefix - title_w - 2 - cwd_w - 2 - branch_w - 2)
+    else:
+        branch_w = 0
+        if width >= 90:
+            title_w, cwd_w = 24, 14
+        elif width >= 70:
+            title_w, cwd_w = 16, 11
+        else:
+            avail = max(12, width - fixed_prefix)
+            title_w = max(8, (avail * 3) // 5)
+            cwd_w = max(4, avail - title_w - 2)
+        prompt_w = max(0, width - fixed_prefix - title_w - 2 - cwd_w - 2)
 
     col_header = (
         f"{'  #':<5} "
@@ -332,6 +363,8 @@ def render_dashboard_lines(
         f"{_pad_display('TITLE', title_w)}  "
         f"{_pad_display('DIR', cwd_w)}"
     )
+    if has_branch:
+        col_header = f"{col_header}  {_pad_display('BRANCH', branch_w)}"
     if prompt_w >= 6:
         col_header = f"{col_header}  PROMPT"
 
@@ -365,6 +398,9 @@ def render_dashboard_lines(
                 f"{_pad_display(title, title_w)}  "
                 f"{_pad_display(cwd_base, cwd_w)}"
             )
+            if has_branch:
+                branch_text = str(row.get("branch") or "-")
+                line = f"{line}  {_pad_display(branch_text, branch_w)}"
             if prompt and prompt_w >= 4:
                 line = f"{line}  {_truncate_display(prompt, prompt_w)}"
             lines.append(_truncate_display(line.rstrip(), width))
