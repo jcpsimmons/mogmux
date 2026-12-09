@@ -68,6 +68,11 @@ def run_flasher(
                 _restore_and_clear(st)
                 return
 
+            latest = load_pane_state(session, pane_id)
+            if not latest or latest.get("flash_token") != token:
+                return
+            st = latest
+
             agent = str(st.get("agent") or "claude")
             status = str(st.get("status") or ("waiting" if mode == "waiting" else "idle"))
             title = str(st.get("title") or "")

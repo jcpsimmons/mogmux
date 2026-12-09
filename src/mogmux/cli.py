@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,7 @@ from mogmux.layout import (
 )
 from mogmux.state import delete_pane_state, list_pane_states, save_pane_state, state_dir
 from mogmux.summarizer import run_worker
+from mogmux.watcher import apply_fresh_state, ensure_agy_watcher, run_agy_watcher, sync_agy_clears
 from mogmux.zellij import (
     apply_pane_appearance,
     check_zellij,
@@ -330,7 +333,10 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
         print(f"No open panes found for session {session!r}.", file=sys.stderr)
         return 1
 
+    sync_agy_clears(session, cfg)
     states = {str(s.get("pane_id")): s for s in list_pane_states(session)}
+    if any(st.get("agent") == "agy" for st in states.values()):
+        ensure_agy_watcher(_resolve_mogmux_bin(), session, config_override=args.config)
     pane_tint = bool(cfg.get("grid", {}).get("pane_tint", False))
     updated = 0
 
@@ -364,6 +370,112 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
     return 0
 
 
+def _prepare_zsh_autolaunch(
+    cmd_list: list[str],
+    mogmux_bin: str,
+) -> tuple[dict[str, str], Path]:
+    """Create a self-cleaning ZDOTDIR shim that runs `cmd_list` as an interactive zsh job.
+
+    Running the agent inside interactive zsh gives full POSIX job control (Ctrl+Z,
+    `jobs`, `fg`, `bg`) while keeping the user's normal `~/.zshrc` and dropping right
+    back to the prompt when the agent exits.
+    """
+    zdot_root = state_dir() / "zdot"
+    zdot_root.mkdir(parents=True, exist_ok=True)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="mog-", dir=zdot_root))
+
+    orig_zdot = os.environ.get("ZDOTDIR", "")
+    real_dir = orig_zdot or str(Path.home())
+    q_real = shlex.quote(real_dir)
+    q_tmp = shlex.quote(str(tmp_dir))
+
+    for fname in (".zshenv", ".zprofile", ".zlogin"):
+        (tmp_dir / fname).write_text(
+            f'[[ -f {q_real}/{fname} ]] && source {q_real}/{fname}\n',
+            encoding="utf-8",
+        )
+
+    (tmp_dir / ".zshrc").write_text(
+        f"""if [[ -n "${{MOGMUX_ORIG_ZDOTDIR:-}}" ]]; then
+  export ZDOTDIR="$MOGMUX_ORIG_ZDOTDIR"
+else
+  unset ZDOTDIR
+fi
+[[ -f {q_real}/.zshrc ]] && source {q_real}/.zshrc
+rm -rf {q_tmp} 2>/dev/null
+
+_mogmux_pane_exit_check() {{
+  if (( ${{#jobstates}} == 0 )); then
+    precmd_functions=(${{precmd_functions:#_mogmux_pane_exit_check}})
+    unset -f _mogmux_pane_exit_check 2>/dev/null
+    if [[ -n "${{MOGMUX_EXIT_BIN:-}}" && -n "${{ZELLIJ_PANE_ID:-}}" ]]; then
+      "$MOGMUX_EXIT_BIN" _pane-exit >/dev/null 2>&1 &!
+    fi
+  fi
+}}
+
+_mogmux_autolaunch() {{
+  zle -D zle-line-init 2>/dev/null
+  if [[ -n "${{_MOGMUX_ORIG_LINE_INIT:-}}" ]]; then
+    zle -N zle-line-init "$_MOGMUX_ORIG_LINE_INIT"
+    unset _MOGMUX_ORIG_LINE_INIT
+  fi
+  local cmd="$MOGMUX_LAUNCH_CMD"
+  unset MOGMUX_LAUNCH_CMD
+  if [[ -n "$cmd" ]]; then
+    precmd_functions+=(_mogmux_pane_exit_check)
+    BUFFER="$cmd"
+    zle accept-line
+  fi
+}}
+
+if (( $+widgets[zle-line-init] )); then
+  _MOGMUX_ORIG_LINE_INIT="${{widgets[zle-line-init]#user:}}"
+fi
+zle -N zle-line-init _mogmux_autolaunch
+""",
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    env["ZDOTDIR"] = str(tmp_dir)
+    if orig_zdot:
+        env["MOGMUX_ORIG_ZDOTDIR"] = orig_zdot
+    else:
+        env.pop("MOGMUX_ORIG_ZDOTDIR", None)
+    env["MOGMUX_LAUNCH_CMD"] = shlex.join(cmd_list)
+    env["MOGMUX_EXIT_BIN"] = mogmux_bin
+    return env, tmp_dir
+
+
+def _cmd_pane_start(args: argparse.Namespace) -> int:
+    if os.environ.get("MOGMUX_CHILD"):
+        return 0
+    pane_id = os.environ.get("ZELLIJ_PANE_ID", "").strip()
+    if not pane_id:
+        return 0
+    cfg = load_config(args.config)
+    session = os.environ.get("ZELLIJ_SESSION_NAME", "").strip() or cfg["grid"]["session"]
+    cwd = args.cwd or os.getcwd()
+    apply_fresh_state(cfg, session, pane_id, args.agent, session_id="", cwd=cwd)
+    if args.agent == "agy":
+        ensure_agy_watcher(_resolve_mogmux_bin(), session, config_override=args.config)
+    return 0
+
+
+def _cmd_pane_exit(args: argparse.Namespace) -> int:
+    pane_id = os.environ.get("ZELLIJ_PANE_ID", "").strip()
+    if not pane_id:
+        return 0
+    cfg = load_config(args.config)
+    session = os.environ.get("ZELLIJ_SESSION_NAME", "").strip() or cfg["grid"]["session"]
+    set_pane_color(session, pane_id, reset=True)
+    delete_pane_state(session, pane_id)
+    shell = os.environ.get("SHELL") or "/bin/zsh"
+    rename_pane(session, pane_id, os.path.basename(shell))
+    return 0
+
+
 def _cmd_pane(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     agent_name = args.agent
@@ -387,8 +499,8 @@ def _cmd_pane(args: argparse.Namespace) -> int:
                 "agent": agent_name,
                 "session_id": "",
                 "title": initial_title,
-                "title_source": "default",
-                "status": "idle",
+                "title_source": "fresh",
+                "status": "fresh",
                 "cwd": cwd,
                 "history": [],
                 "updated": time.time(),
@@ -399,10 +511,12 @@ def _cmd_pane(args: argparse.Namespace) -> int:
             session,
             pane_id,
             agent_name,
-            "idle",
+            "fresh",
             initial_title,
             reset_if_untinted=True,
         )
+        if agent_name == "agy":
+            ensure_agy_watcher(_resolve_mogmux_bin(), session, config_override=args.config)
 
     cmd_list = list(agent_cfg.get("command") or [agent_name]) + list(
         agent_cfg.get("args") or []
@@ -415,6 +529,16 @@ def _cmd_pane(args: argparse.Namespace) -> int:
     else:
         cmd_list[0] = exe
         os.chdir(cwd)
+        shell_on_exit = bool(cfg.get("grid", {}).get("shell_on_exit", True))
+        shell = os.environ.get("SHELL") or "/bin/zsh"
+        if (
+            shell_on_exit
+            and os.path.basename(shell) == "zsh"
+            and os.path.isfile(shell)
+            and os.access(shell, os.X_OK)
+        ):
+            env, _ = _prepare_zsh_autolaunch(cmd_list, _resolve_mogmux_bin())
+            os.execvpe(shell, [shell, "-i"], env)
         try:
             rc = subprocess.call(cmd_list)
         except KeyboardInterrupt:
@@ -583,6 +707,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_pane.add_argument("--frame-style")
     p_pane.add_argument("--config")
 
+    p_pane_start = sub.add_parser("_pane-start", help=argparse.SUPPRESS)
+    p_pane_start.add_argument("agent")
+    p_pane_start.add_argument("--cwd")
+    p_pane_start.add_argument("--config")
+
+    p_pane_exit = sub.add_parser("_pane-exit", help=argparse.SUPPRESS)
+    p_pane_exit.add_argument("--config")
+
     p_worker = sub.add_parser("_worker", help=argparse.SUPPRESS)
     p_worker.add_argument("session")
     p_worker.add_argument("pane_id")
@@ -594,6 +726,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_flash.add_argument("token")
     p_flash.add_argument("--mode", choices=["waiting", "done"], default="waiting")
     p_flash.add_argument("--config")
+
+    p_watch = sub.add_parser("_watch", help=argparse.SUPPRESS)
+    p_watch.add_argument("session")
+    p_watch.add_argument("--config")
 
     return parser
 
@@ -624,6 +760,10 @@ def main(argv: list[str] | None = None) -> int:
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":
         return _cmd_pane(args)
+    if cmd == "_pane-start":
+        return _cmd_pane_start(args)
+    if cmd == "_pane-exit":
+        return _cmd_pane_exit(args)
     if cmd == "_worker":
         run_worker(args.session, args.pane_id, config_override=args.config)
         return 0
@@ -635,6 +775,9 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             config_override=args.config,
         )
+        return 0
+    if cmd == "_watch":
+        run_agy_watcher(args.session, config_override=args.config)
         return 0
     parser.print_help()
     return 2

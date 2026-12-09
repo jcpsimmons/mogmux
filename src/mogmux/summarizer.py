@@ -402,7 +402,7 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
         log(f"[{session}:{pane_id}] worker error: {exc!r}")
     finally:
         fresh = load_pane_state(session, pane_id)
-        if fresh:
+        if fresh and (not isinstance(job, dict) or fresh.get("session_id") == job.get("session_id")):
             fresh.pop("busy", None)
             fresh["job"] = None
             try:

@@ -17,6 +17,7 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 - **Instant 3×2 grid + `mog balance`:** launch 3 `agy` panes on top and 3 `claude` panes on bottom (or any N×M layout), and run `mog balance` anytime to snap any number of open panes into balanced rows (4→2+2, 5→2+3, 6→3+3) without killing running agents.
 - **Native terminal color scheme by default:** keeps your regular terminal theme untouched for chat readability (`pane_tint = false`), using clean header badges (`🔵` AGY, `🟠` Claude, `🟢` Codex, or ASCII `[AGY]`/`[CC]`/`[CDX]`). Subtle opt-in background tints are still available via `pane_tint = true` or `mog --tint`.
 - **Flashing pane titles when waiting on you:** pane headers flash `🔴 WAIT !` on permission prompts and `ask_question` dialogs, and flash `🟡 READY ·` on unfocused panes when a turn finishes (stopping automatically the moment you focus that pane or send a prompt).
+- **Clean `/clear` reset:** running `/clear` (or `/new` in `agy`) resets the pane title to `○ new session` with a hollow circle instead of the colored agent dot, ready for the next task.
 - **Live 1-3 word pane titles:** summarized in the background without adding turn latency.
 - **Zero third-party Python dependencies:** Python 3.11+ stdlib only.
 - **Flexible summarizer fallback chain:** OpenRouter, Vercel AI Gateway, OpenAI, Anthropic, `claude -p --model haiku`, custom OpenAI-compatible local/hosted endpoints, or an offline keyword heuristic.
@@ -83,7 +84,7 @@ mog --dry-run
 Run `mog init` to generate `~/.config/mogmux/config.toml`. Highlights:
 
 - **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `pane_tint` (`false` by default to preserve your terminal theme), and `shell_on_exit`.
-- **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
+- **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `fresh_glyph` (`○`), `fresh_title` (`new session`), `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
 - **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM / Ollama / LM Studio server.
 - **`[agents.<name>]`**: override `command`, `args` (for example `args = ["--dangerously-skip-permissions"]`), `emoji`, `ascii_badge`, `idle_bg`, `working_bg`, and `fg`, or add your own custom agent sections.
 

@@ -274,6 +274,10 @@ def apply_pane_appearance(
             set_pane_color(session, pane_id, reset=True)
         return
 
+    if status == "fresh":
+        set_pane_color(session, pane_id, reset=True)
+        return
+
     agent_cfg = get_agent_config(cfg, agent_name)
     status_cfg = cfg.get("status", {})
     if status == "waiting":

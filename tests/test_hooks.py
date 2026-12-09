@@ -91,6 +91,7 @@ class HooksTests(unittest.TestCase):
                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))),
                 mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
                 mock.patch("mogmux.hooks._spawn_worker") as mock_spawn,
+                mock.patch("mogmux.hooks._ensure_watcher") as mock_watch,
                 redirect_stdout(buf),
             ):
                 rc = handle_hook("agy")
@@ -100,6 +101,7 @@ class HooksTests(unittest.TestCase):
             self.assertEqual(buf.getvalue().strip(), "{}")
             mock_apply.assert_called_once()
             mock_spawn.assert_called_once()
+            mock_watch.assert_called_once()
             self.assertEqual(st["agent"], "agy")
             self.assertEqual(st["status"], "working")
 
@@ -168,6 +170,202 @@ class HooksTests(unittest.TestCase):
                 self.assertEqual(load_pane_state("test-grid", "12"), {})
                 mock_color.assert_called_with("test-grid", "12", reset=True)
                 self.assertGreaterEqual(mock_apply.call_count, 4)
+
+    def test_claude_clear_sets_fresh_and_resumes_on_next_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "MOGMUX_STATE_DIR": tmp,
+                "ZELLIJ_PANE_ID": "15",
+                "ZELLIJ_SESSION_NAME": "test-grid",
+            }
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch("mogmux.watcher.apply_pane_appearance") as mock_fresh_apply,
+                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_hook_apply,
+                mock.patch("mogmux.hooks._spawn_worker") as mock_spawn,
+            ):
+                with mock.patch(
+                    "sys.stdin",
+                    io.StringIO(
+                        json.dumps(
+                            {
+                                "session_id": "s1",
+                                "cwd": "/tmp/app",
+                                "prompt": "fix webhook retries",
+                            }
+                        )
+                    ),
+                ):
+                    handle_hook("claude", "UserPromptSubmit")
+
+                # Claude fires SessionEnd(reason="clear") followed by SessionStart(source="clear").
+                with mock.patch(
+                    "sys.stdin",
+                    io.StringIO(
+                        json.dumps({"session_id": "s1", "cwd": "/tmp/app", "reason": "clear"})
+                    ),
+                ):
+                    handle_hook("claude", "SessionEnd")
+
+                st = load_pane_state("test-grid", "15")
+                self.assertEqual(st["status"], "fresh")
+                self.assertEqual(st["title"], "new session")
+                self.assertEqual(st["title_source"], "fresh")
+                self.assertEqual(st["session_id"], "")
+                self.assertEqual(st["history"], [])
+
+                with mock.patch(
+                    "sys.stdin",
+                    io.StringIO(
+                        json.dumps({"session_id": "s2", "cwd": "/tmp/app", "source": "clear"})
+                    ),
+                ):
+                    handle_hook("claude", "SessionStart")
+
+                st2 = load_pane_state("test-grid", "15")
+                self.assertEqual(st2["status"], "fresh")
+                self.assertEqual(st2["title"], "new session")
+                self.assertEqual(st2["session_id"], "s2")
+                self.assertEqual(mock_fresh_apply.call_count, 2)
+                self.assertEqual(mock_fresh_apply.call_args.args[4], "fresh")
+                self.assertEqual(mock_fresh_apply.call_args.args[5], "new session")
+
+                # Next prompt transitions out of fresh and spawns summarizer.
+                with mock.patch(
+                    "sys.stdin",
+                    io.StringIO(
+                        json.dumps(
+                            {
+                                "session_id": "s2",
+                                "cwd": "/tmp/app",
+                                "prompt": "build auth middleware",
+                            }
+                        )
+                    ),
+                ):
+                    handle_hook("claude", "UserPromptSubmit")
+
+                st3 = load_pane_state("test-grid", "15")
+                self.assertEqual(st3["status"], "working")
+                self.assertNotEqual(st3["title"], "new session")
+                self.assertEqual(mock_spawn.call_count, 2)
+                self.assertGreaterEqual(mock_hook_apply.call_count, 2)
+
+    def test_claude_compact_preserves_existing_llm_title(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "MOGMUX_STATE_DIR": tmp,
+                "ZELLIJ_PANE_ID": "16",
+                "ZELLIJ_SESSION_NAME": "test-grid",
+            }
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
+            ):
+                from mogmux.state import save_pane_state
+
+                save_pane_state(
+                    "test-grid",
+                    "16",
+                    {
+                        "pane_id": "16",
+                        "session": "test-grid",
+                        "agent": "claude",
+                        "session_id": "s1",
+                        "title": "stripe webhook",
+                        "title_source": "llm",
+                        "status": "working",
+                        "cwd": "/tmp/app",
+                        "history": ["fix stripe"],
+                    },
+                )
+                with mock.patch(
+                    "sys.stdin",
+                    io.StringIO(
+                        json.dumps({"session_id": "s1", "cwd": "/tmp/app", "source": "compact"})
+                    ),
+                ):
+                    handle_hook("claude", "SessionStart")
+
+                st = load_pane_state("test-grid", "16")
+                self.assertEqual(st["title"], "stripe webhook")
+                self.assertEqual(st["title_source"], "llm")
+                self.assertEqual(st["status"], "idle")
+                mock_apply.assert_called_once()
+
+    def test_slash_skill_spawns_worker_but_ui_slash_does_not(self) -> None:
+        from mogmux.hooks import _should_spawn_worker
+
+        base = {"title_source": "default", "busy": 0}
+        self.assertTrue(_should_spawn_worker(base, "/drj-viral-scout"))
+        self.assertTrue(_should_spawn_worker(base, "/plan refactor auth"))
+        self.assertFalse(_should_spawn_worker(base, "/help"))
+        self.assertFalse(_should_spawn_worker(base, "/clear"))
+        self.assertFalse(_should_spawn_worker(base, "/compact"))
+        self.assertFalse(_should_spawn_worker(base, "/model sonnet"))
+        self.assertFalse(_should_spawn_worker(base, "/btw what is 2+2"))
+
+    def test_claude_startup_in_new_pane_sets_fresh_title(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "MOGMUX_STATE_DIR": tmp,
+                "ZELLIJ_PANE_ID": "21",
+                "ZELLIJ_SESSION_NAME": "test-grid",
+            }
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch("mogmux.watcher.apply_pane_appearance") as mock_apply,
+            ):
+                with mock.patch(
+                    "sys.stdin",
+                    io.StringIO(
+                        json.dumps({"session_id": "s-new", "cwd": "/tmp/app", "source": "startup"})
+                    ),
+                ):
+                    handle_hook("claude", "SessionStart")
+
+                st = load_pane_state("test-grid", "21")
+                self.assertEqual(st["status"], "fresh")
+                self.assertEqual(st["title"], "new session")
+                self.assertEqual(st["session_id"], "s-new")
+                mock_apply.assert_called_once()
+
+    def test_pane_start_and_exit_cli_and_zsh_autolaunch(self) -> None:
+        from mogmux.cli import _prepare_zsh_autolaunch, main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "MOGMUX_STATE_DIR": tmp,
+                "ZELLIJ_PANE_ID": "22",
+                "ZELLIJ_SESSION_NAME": "test-grid",
+            }
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch("mogmux.watcher.apply_pane_appearance") as mock_apply,
+                mock.patch("mogmux.cli.ensure_agy_watcher") as mock_watch,
+                mock.patch("mogmux.cli.set_pane_color") as mock_color,
+                mock.patch("mogmux.cli.rename_pane") as mock_rename,
+            ):
+                rc = main(["_pane-start", "agy", "--cwd", "/tmp/app", "--config", "/nonexistent.toml"])
+                self.assertEqual(rc, 0)
+                st = load_pane_state("test-grid", "22")
+                self.assertEqual(st["status"], "fresh")
+                self.assertEqual(st["title"], "new session")
+                mock_apply.assert_called_once()
+                mock_watch.assert_called_once()
+
+                rc2 = main(["_pane-exit", "--config", "/nonexistent.toml"])
+                self.assertEqual(rc2, 0)
+                self.assertEqual(load_pane_state("test-grid", "22"), {})
+                mock_color.assert_called_with("test-grid", "22", reset=True)
+                mock_rename.assert_called_once()
+
+                launch_env, zdir = _prepare_zsh_autolaunch(["/bin/agy", "--flag"], "/bin/mog")
+                self.assertEqual(launch_env["ZDOTDIR"], str(zdir))
+                self.assertEqual(launch_env["MOGMUX_LAUNCH_CMD"], "/bin/agy --flag")
+                zshrc_text = (zdir / ".zshrc").read_text(encoding="utf-8")
+                self.assertIn("zle-line-init", zshrc_text)
+                self.assertIn("_pane-exit", zshrc_text)
 
 
 if __name__ == "__main__":

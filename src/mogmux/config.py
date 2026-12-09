@@ -41,6 +41,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "working_glyph": "●",
         "idle_glyph": "✓",
         "waiting_glyph": "!",
+        "fresh_glyph": "○",
+        "fresh_title": "new session",
         "flash_on_waiting": True,
         "flash_on_done": True,
         "flash_interval": 0.7,
@@ -117,6 +119,8 @@ custom_api_key_env = ""
 working_glyph = "●"
 idle_glyph = "✓"
 waiting_glyph = "!"
+fresh_glyph = "○"             # hollow circle shown after /clear (replaces colored dot)
+fresh_title = "new session"   # pane title shown after /clear
 flash_on_waiting = true       # flash pane title on permission or question prompts
 flash_on_done = true          # flash unfocused pane title when a turn finishes
 flash_interval = 0.7          # seconds between flash frames
@@ -252,6 +256,17 @@ def format_pane_title(
     badge_style = cfg.get("grid", {}).get("badge_style", "emoji")
     status_cfg = cfg.get("status", {})
 
+    if status == "fresh":
+        glyph = status_cfg.get("fresh_glyph", "○")
+        parts: list[str] = []
+        if badge_style == "ascii" and agent_cfg.get("ascii_badge"):
+            parts.append(f"[{agent_cfg['ascii_badge']}]")
+        if glyph:
+            parts.append(glyph)
+        if task_title:
+            parts.append(task_title)
+        return " ".join(parts)
+
     glyph = ""
     if status == "working":
         glyph = status_cfg.get("working_glyph", "●")
@@ -260,7 +275,7 @@ def format_pane_title(
     elif status == "waiting":
         glyph = status_cfg.get("waiting_glyph", "!")
 
-    parts: list[str] = []
+    parts = []
     if badge_style == "emoji" and agent_cfg.get("emoji"):
         parts.append(agent_cfg["emoji"])
     elif badge_style == "ascii" and agent_cfg.get("ascii_badge"):
