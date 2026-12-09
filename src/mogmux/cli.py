@@ -35,6 +35,7 @@ from mogmux.hooks import (
     uninstall_agy_hooks,
     uninstall_claude_hooks,
 )
+from mogmux.inbox import cmd_inbox
 from mogmux.layout import (
     balanced_row_counts,
     generate_balance_layout_kdl,
@@ -774,6 +775,34 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_top.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_inbox = sub.add_parser(
+        "inbox",
+        help="Floating interactive attention inbox for waiting, ready, and idle panes",
+    )
+    p_inbox.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_inbox.add_argument(
+        "--waiting-only",
+        action="store_true",
+        help="Include only waiting and flashing-ready panes (exclude plain idle panes)",
+    )
+    p_inbox.add_argument(
+        "--once",
+        action="store_true",
+        help="Print one inbox snapshot and exit",
+    )
+    p_inbox.add_argument(
+        "--json",
+        action="store_true",
+        help="Output inbox items as JSON",
+    )
+    p_inbox.add_argument(
+        "--interval",
+        type=float,
+        default=1.5,
+        help="Refresh interval in seconds (default: 1.5)",
+    )
+    p_inbox.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_balance = sub.add_parser(
         "balance",
         help="Snap tiled panes in the active tab into balanced equal-size rows",
@@ -1119,6 +1148,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_status(args)
     if cmd == "top":
         return cmd_top(args)
+    if cmd == "inbox":
+        return cmd_inbox(args)
     if cmd == "balance":
         return _cmd_balance(args)
     if cmd == "add":
