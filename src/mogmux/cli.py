@@ -23,6 +23,7 @@ from mogmux.config import (
     load_config,
     parse_agents_spec,
 )
+from mogmux.dashboard import cmd_top, default_actions, run_dashboard
 from mogmux.flasher import run_flasher
 from mogmux.hooks import (
     handle_hook,
@@ -113,6 +114,15 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
 def _cmd_status(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     session = args.session or os.environ.get("ZELLIJ_SESSION_NAME") or cfg["grid"]["session"]
+    if getattr(args, "watch", False):
+        return run_dashboard(
+            session,
+            cfg,
+            interval=float(getattr(args, "interval", 1.0)),
+            once=bool(getattr(args, "once", False)),
+            keep_open=bool(getattr(args, "keep_open", False)),
+            actions=default_actions(session, config_override=args.config),
+        )
     panes = list_panes(session)
     states = {str(s.get("pane_id")): s for s in list_pane_states(session)}
 
@@ -664,9 +674,37 @@ def _build_parser() -> argparse.ArgumentParser:
     p_uninstall.add_argument("--only", choices=["agy", "claude"])
 
     p_status = sub.add_parser("status", help="Show active grid panes and task titles")
-    p_status.add_argument("-s", "--session")
+    p_status.add_argument("-s", "--session", default=argparse.SUPPRESS)
     p_status.add_argument("--json", action="store_true")
-    p_status.add_argument("--config")
+    p_status.add_argument(
+        "-w", "--watch", action="store_true", help="Watch panes in a live TUI dashboard"
+    )
+    p_status.add_argument(
+        "--interval", type=float, default=1.0, help="Watch refresh interval in seconds"
+    )
+    p_status.add_argument(
+        "--once", action="store_true", help="Render one dashboard snapshot and exit"
+    )
+    p_status.add_argument(
+        "--keep-open", action="store_true", help="Stay open after focusing a pane"
+    )
+    p_status.add_argument("--config", default=argparse.SUPPRESS)
+
+    p_top = sub.add_parser(
+        "top",
+        help="Live interactive TUI dashboard for all panes in the session",
+    )
+    p_top.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_top.add_argument(
+        "--interval", type=float, default=1.0, help="Refresh interval in seconds (default: 1.0)"
+    )
+    p_top.add_argument(
+        "--once", action="store_true", help="Render one snapshot and exit"
+    )
+    p_top.add_argument(
+        "--keep-open", action="store_true", help="Stay open after focusing a pane"
+    )
+    p_top.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
     p_balance = sub.add_parser(
         "balance",
@@ -749,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_uninstall(args)
     if cmd == "status":
         return _cmd_status(args)
+    if cmd == "top":
+        return cmd_top(args)
     if cmd == "balance":
         return _cmd_balance(args)
     if cmd == "refresh":
