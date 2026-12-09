@@ -131,7 +131,13 @@ def _agy_db_title(conv_id: str, max_words: int = 3, max_chars: int = 24) -> str:
     return ""
 
 
+def _is_title_locked(state: dict[str, Any]) -> bool:
+    return bool(state.get("title_locked") and state.get("title"))
+
+
 def _should_spawn_worker(state: dict[str, Any], prompt: str) -> bool:
+    if state.get("title_locked"):
+        return False
     if not prompt or _is_ignored_slash_command(prompt):
         return False
     busy = state.get("busy") or 0
@@ -246,7 +252,10 @@ def handle_agy_hook(
     max_chars = int(sum_cfg.get("max_chars", 24))
 
     state = load_pane_state(session, pane_id)
-    if state.get("agent") != "agy" or (conv_id and state.get("session_id") != conv_id):
+    existing_conv = str(state.get("session_id") or "")
+    if state.get("agent") != "agy" or (
+        conv_id and existing_conv and existing_conv != conv_id
+    ):
         state = {
             "pane_id": pane_id,
             "session": session,
@@ -258,15 +267,18 @@ def handle_agy_hook(
             "cwd": cwd,
             "history": [],
         }
+    elif conv_id:
+        state["session_id"] = conv_id
 
     if cwd:
         state["cwd"] = cwd
 
     if event == "SessionStart":
         _clear_flash(state)
-        db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
-        state["title"] = db_title or _default_title(cfg, "agy", cwd)
-        state["title_source"] = "db" if db_title else "default"
+        if not _is_title_locked(state):
+            db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
+            state["title"] = db_title or _default_title(cfg, "agy", cwd)
+            state["title_source"] = "db" if db_title else "default"
         state["status"] = "idle"
         state["updated"] = time.time()
         save_pane_state(session, pane_id, state)
@@ -327,7 +339,9 @@ def handle_agy_hook(
 
         _clear_flash(state)
         state["status"] = "working"
-        if not state.get("title") or state.get("title_source") in ("default", "fresh"):
+        if not _is_title_locked(state) and (
+            not state.get("title") or state.get("title_source") in ("default", "fresh")
+        ):
             db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
             if db_title:
                 state["title"] = db_title
@@ -363,7 +377,7 @@ def handle_agy_hook(
     if event == "Stop":
         was_active = state.get("status") in ("working", "waiting")
         state["status"] = "idle"
-        if state.get("title_source") not in ("llm", "db"):
+        if not _is_title_locked(state) and state.get("title_source") not in ("llm", "db"):
             db_title = _agy_db_title(conv_id, max_words=max_words, max_chars=max_chars)
             if db_title:
                 state["title"] = db_title
@@ -448,7 +462,7 @@ def handle_claude_hook(
         if source == "clear":
             apply_fresh_state(cfg, session, pane_id, "claude", session_id=sid, cwd=cwd)
             return
-        if source == "startup" and not session_title:
+        if source == "startup" and not session_title and not _is_title_locked(state):
             if state.get("status") == "fresh" and state.get("title"):
                 state["session_id"] = sid
                 state["updated"] = time.time()
@@ -460,7 +474,7 @@ def handle_claude_hook(
             apply_fresh_state(cfg, session, pane_id, "claude", session_id=sid, cwd=cwd)
             return
         _clear_flash(state)
-        if not (
+        if not _is_title_locked(state) and not (
             source == "compact"
             and state.get("title")
             and state.get("title_source") in ("llm", "session")
@@ -482,7 +496,9 @@ def handle_claude_hook(
             return
         _clear_flash(state)
         state["status"] = "working"
-        if not state.get("title") or state.get("title_source") in ("default", "fresh"):
+        if not _is_title_locked(state) and (
+            not state.get("title") or state.get("title_source") in ("default", "fresh")
+        ):
             if session_title:
                 state["title"] = session_title
                 state["title_source"] = "session"

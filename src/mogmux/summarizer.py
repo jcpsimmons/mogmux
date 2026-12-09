@@ -366,7 +366,7 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
     state = load_pane_state(session, pane_id)
     job = state.get("job")
     try:
-        if not isinstance(job, dict):
+        if state.get("title_locked") or not isinstance(job, dict):
             return
         cfg = load_config(config_override)
         existing_title = str(job.get("title") or "")
@@ -382,6 +382,8 @@ def run_worker(session: str, pane_id: str, config_override: str | None = None) -
 
         fresh = load_pane_state(session, pane_id)
         if not fresh or fresh.get("session_id") != job.get("session_id"):
+            return
+        if fresh.get("title_locked"):
             return
 
         fresh["title"] = new_title
