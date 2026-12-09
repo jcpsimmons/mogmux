@@ -16,6 +16,9 @@ from typing import Any
 
 from mogmux import __version__
 from mogmux.adder import cmd_add
+from mogmux.alerts import cmd_alert
+from mogmux.clone_swap import cmd_clone, cmd_swap
+from mogmux.closer import cmd_close
 from mogmux.codex_hooks import install_codex_hooks, uninstall_codex_hooks
 from mogmux.completion import render_completion
 from mogmux.config import (
@@ -28,6 +31,9 @@ from mogmux.config import (
 from mogmux.dashboard import cmd_top, default_actions, run_dashboard
 from mogmux.doctor import cmd_doctor
 from mogmux.flasher import run_flasher
+from mogmux.focus import cmd_focus, cmd_zoom
+from mogmux.gitinfo import format_git_badge, get_git_info
+from mogmux.history import cmd_history
 from mogmux.hooks import (
     handle_hook,
     install_agy_hooks,
@@ -35,13 +41,17 @@ from mogmux.hooks import (
     uninstall_agy_hooks,
     uninstall_claude_hooks,
 )
+from mogmux.inbox import cmd_inbox
 from mogmux.layout import (
     balanced_row_counts,
     generate_balance_layout_kdl,
     generate_layout_kdl,
     parse_terminal_command,
 )
+from mogmux.mouse_clear import cmd_clear_at, cmd_setup_wezterm
+from mogmux.mouse_daemon import cmd__mouse, cmd_mouse, ensure_mouse_daemon
 from mogmux.navigator import VALID_STATUSES, cmd_next
+from mogmux.peek import cmd_digest, cmd_peek
 from mogmux.presets import apply_preset_to_config, cmd_preset, validate_preset_name
 from mogmux.renamer import cmd_rename
 from mogmux.sender import cmd_send
@@ -49,6 +59,8 @@ from mogmux.splash import cmd_splash, play_splash, should_play_splash
 from mogmux.state import (
     delete_pane_state,
     list_pane_states,
+    load_pane_state,
+    normalize_pane_id,
     prune_stale_pane_states,
     save_pane_state,
     state_dir,
@@ -61,6 +73,7 @@ from mogmux.timing import (
     transition_status,
 )
 from mogmux.watcher import apply_fresh_state, ensure_agy_watcher, run_agy_watcher, sync_agy_clears
+from mogmux.worktrees import cmd_wt
 from mogmux.zellij import (
     apply_pane_appearance,
     check_zellij,
@@ -140,6 +153,19 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
     return 0
 
 
+def _infer_cwd_from_command(cmd: str | None) -> str:
+    parsed = parse_terminal_command(cmd)
+    if not parsed:
+        return ""
+    _, args = parsed
+    i = 0
+    while i < len(args) - 1:
+        if args[i] == "--cwd":
+            return args[i + 1]
+        i += 1
+    return ""
+
+
 def _build_status_row(
     cfg: dict[str, Any],
     pane_id: str,
@@ -147,8 +173,12 @@ def _build_status_row(
     fallback_title: str = "",
     *,
     now: float,
+    fallback_cwd: str = "",
+    git_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     age_sec = status_age_seconds(st, now=now) if st else None
+    cwd = str(st.get("cwd") or fallback_cwd or "")
+    git_info = get_git_info(cwd, cache=git_cache) if cwd else None
     return {
         "pane_id": pane_id,
         "agent": st.get("agent", "-"),
@@ -157,7 +187,8 @@ def _build_status_row(
         "age_seconds": round(age_sec, 1) if age_sec is not None else None,
         "stalled": is_stalled(cfg, st, now=now) if st else False,
         "title": st.get("title") or fallback_title,
-        "cwd": st.get("cwd", ""),
+        "cwd": cwd,
+        "git": git_info,
     }
 
 
@@ -179,6 +210,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
         prune_stale_pane_states(session, live_ids)
     states = {str(s.get("pane_id")): s for s in list_pane_states(session)}
     now = time.time()
+    git_cache: dict[str, Any] = {}
 
     rows: list[dict[str, Any]] = []
     if panes:
@@ -187,10 +219,21 @@ def _cmd_status(args: argparse.Namespace) -> int:
                 continue
             pid = str(p.get("id", ""))
             st = states.get(pid) or states.get(f"terminal_{pid}") or {}
-            rows.append(_build_status_row(cfg, pid, st, str(p.get("title", "")), now=now))
+            fallback_cwd = _infer_cwd_from_command(p.get("terminal_command"))
+            rows.append(
+                _build_status_row(
+                    cfg,
+                    pid,
+                    st,
+                    str(p.get("title", "")),
+                    now=now,
+                    fallback_cwd=fallback_cwd,
+                    git_cache=git_cache,
+                )
+            )
     else:
         for pid, st in sorted(states.items()):
-            rows.append(_build_status_row(cfg, pid, st, now=now))
+            rows.append(_build_status_row(cfg, pid, st, now=now, git_cache=git_cache))
 
     if args.json:
         print(json.dumps({"session": session, "panes": rows}, indent=2))
@@ -201,13 +244,22 @@ def _cmd_status(args: argparse.Namespace) -> int:
         return 0
 
     stall_glyph = str(cfg.get("status", {}).get("stall_glyph") or "⏳")
+    branch_badges = [format_git_badge(r.get("git")) or "-" for r in rows]
+    branch_col_w = max(8, min(24, max((len(b) for b in branch_badges), default=1) + 2))
     print(f"Session: {session}")
-    print(f"{'PANE':<12} {'AGENT':<8} {'STATUS':<9} {'AGE':<11} {'TITLE':<26} {'CWD'}")
-    for r in rows:
+    print(
+        f"{'PANE':<12} {'AGENT':<8} {'STATUS':<9} {'AGE':<11} "
+        f"{'TITLE':<26} {'BRANCH':<{branch_col_w}} {'CWD'}"
+    )
+    for r, badge in zip(rows, branch_badges):
         age_cell = f"{r['age']} {stall_glyph}" if r["stalled"] else str(r["age"])
+        if len(badge) >= branch_col_w:
+            badge_cell = badge[: branch_col_w - 2] + "…"
+        else:
+            badge_cell = badge
         print(
             f"{r['pane_id']:<12} {r['agent']:<8} {r['status']:<9} {age_cell:<11} "
-            f"{str(r['title'])[:25]:<26} {r['cwd']}"
+            f"{str(r['title'])[:25]:<26} {badge_cell:<{branch_col_w}} {r['cwd']}"
         )
     return 0
 
@@ -412,6 +464,7 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
                 str(st.get("title") or ""),
                 reset_if_untinted=True,
                 stalled=is_stalled(cfg, st),
+                cwd=str(st.get("cwd") or _infer_cwd_from_command(p.get("terminal_command"))),
             )
             updated += 1
         elif not pane_tint:
@@ -542,8 +595,15 @@ def _cmd_pane(args: argparse.Namespace) -> int:
         set_pane_frame_style(session, args.frame_style)
 
     if pane_id:
+        norm_id = normalize_pane_id(pane_id)
+        existing = (
+            load_pane_state(session, pane_id)
+            or (load_pane_state(session, norm_id) if norm_id else {})
+            or (load_pane_state(session, f"terminal_{norm_id}") if norm_id else {})
+        )
+        locked = bool(existing.get("title_locked") and existing.get("title"))
         label = str(agent_cfg.get("label") or agent_name)
-        initial_title = f"{label} · {args.slot}"
+        initial_title = str(existing["title"]) if locked else f"{label} · {args.slot}"
         now = time.time()
         pane_state: dict[str, Any] = {
             "pane_id": pane_id,
@@ -551,11 +611,13 @@ def _cmd_pane(args: argparse.Namespace) -> int:
             "agent": agent_name,
             "session_id": "",
             "title": initial_title,
-            "title_source": "fresh",
+            "title_source": str(existing.get("title_source") or "manual") if locked else "fresh",
             "cwd": cwd,
             "history": [],
             "updated": now,
         }
+        if locked:
+            pane_state["title_locked"] = True
         transition_status(pane_state, "fresh", now=now)
         save_pane_state(session, pane_id, pane_state)
         apply_pane_appearance(
@@ -566,6 +628,7 @@ def _cmd_pane(args: argparse.Namespace) -> int:
             "fresh",
             initial_title,
             reset_if_untinted=True,
+            cwd=cwd,
         )
         if agent_name == "agy":
             ensure_agy_watcher(_resolve_mogmux_bin(), session, config_override=args.config)
@@ -669,13 +732,17 @@ def _cmd_launch(args: argparse.Namespace) -> int:
                 )
             delete_session(session)
         else:
+            ensure_mouse_daemon(session, config_path=args.config, cfg=cfg)
             os.execvp(zellij_bin, [zellij_bin, "attach", session])
+            return 0
 
     layout_dir = state_dir() / "layouts"
     layout_dir.mkdir(parents=True, exist_ok=True)
     safe_name = "".join(c for c in session if c.isalnum() or c in "-_.") or "mogmux"
     layout_path = layout_dir / f"{safe_name}.kdl"
     layout_path.write_text(kdl, encoding="utf-8")
+
+    ensure_mouse_daemon(session, config_path=args.config, cfg=cfg)
 
     os.execvp(
         zellij_bin,
@@ -774,6 +841,34 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_top.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_inbox = sub.add_parser(
+        "inbox",
+        help="Floating interactive attention inbox for waiting, ready, and idle panes",
+    )
+    p_inbox.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_inbox.add_argument(
+        "--waiting-only",
+        action="store_true",
+        help="Include only waiting and flashing-ready panes (exclude plain idle panes)",
+    )
+    p_inbox.add_argument(
+        "--once",
+        action="store_true",
+        help="Print one inbox snapshot and exit",
+    )
+    p_inbox.add_argument(
+        "--json",
+        action="store_true",
+        help="Output inbox items as JSON",
+    )
+    p_inbox.add_argument(
+        "--interval",
+        type=float,
+        default=1.5,
+        help="Refresh interval in seconds (default: 1.5)",
+    )
+    p_inbox.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_balance = sub.add_parser(
         "balance",
         help="Snap tiled panes in the active tab into balanced equal-size rows",
@@ -823,7 +918,185 @@ def _build_parser() -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         help="Print the zellij action new-pane command without running",
     )
+    p_add.add_argument(
+        "-w",
+        "--worktree",
+        metavar="BRANCH",
+        help="Create or reuse a Git worktree for BRANCH and launch the pane there",
+    )
+    p_add.add_argument(
+        "--base",
+        dest="base_ref",
+        help="Base Git ref when creating a new branch with --worktree",
+    )
     p_add.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_wt = sub.add_parser(
+        "wt",
+        aliases=["worktree"],
+        help="Spawn an agent pane in a Git worktree, list worktrees, or clean idle ones",
+    )
+    p_wt.add_argument(
+        "action_or_branch",
+        nargs="?",
+        metavar="BRANCH|list|clean|new",
+        help="Action ('list', 'clean', 'new') or branch name to spawn",
+    )
+    p_wt.add_argument(
+        "extra",
+        nargs="*",
+        metavar="ARG",
+        help="Agent name (shorthand) or branch and agent (for 'new')",
+    )
+    p_wt.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_wt.add_argument("-C", "--cwd", default=argparse.SUPPRESS, help="Repository path / working directory")
+    p_wt.add_argument("--base", dest="base_ref", help="Base Git ref for creating a new branch")
+    p_wt.add_argument(
+        "-f",
+        "--floating",
+        action="store_true",
+        help="Open as a floating pane (skips grid balance)",
+    )
+    p_wt.add_argument(
+        "--no-balance",
+        action="store_true",
+        help="Do not auto-balance the grid after spawning",
+    )
+    p_wt.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Preview planned command or clean targets without applying",
+    )
+    p_wt.add_argument("--json", action="store_true", help="Output JSON (for list/clean)")
+    p_wt.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="Confirm removing clean idle worktrees without prompting",
+    )
+    p_wt.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_clone = sub.add_parser(
+        "clone",
+        help="Clone a pane's working directory into a new agent pane",
+    )
+    p_clone.add_argument(
+        "agent",
+        nargs="?",
+        help="Agent name to launch (default: same agent as source pane)",
+    )
+    p_clone.add_argument(
+        "-p",
+        "--pane",
+        help="Source Zellij pane ID (e.g. 3 or terminal_3; default: focused pane)",
+    )
+    p_clone.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_clone.add_argument(
+        "-f",
+        "--floating",
+        action="store_true",
+        help="Open as a floating pane (skips grid balance)",
+    )
+    p_clone.add_argument(
+        "--no-balance",
+        action="store_true",
+        help="Do not auto-balance the grid after cloning",
+    )
+    p_clone.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print the zellij action new-pane command without running",
+    )
+    p_clone.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_swap = sub.add_parser(
+        "swap",
+        help="Hot-swap a pane's running agent in place while keeping its cwd",
+    )
+    p_swap.add_argument(
+        "agent",
+        nargs="?",
+        help="Replacement agent name (prompts interactively if omitted in a TTY)",
+    )
+    p_swap.add_argument(
+        "-p",
+        "--pane",
+        help="Target Zellij pane ID (e.g. 3 or terminal_3; default: focused pane)",
+    )
+    p_swap.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_swap.add_argument(
+        "--force",
+        action="store_true",
+        help="Swap even if the target pane is currently working or waiting",
+    )
+    p_swap.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print the zellij action new-pane command without running",
+    )
+    p_swap.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_close = sub.add_parser(
+        "close",
+        help="Close fresh or targeted panes cleanly and rebalance the grid",
+    )
+    p_close.add_argument(
+        "target",
+        nargs="?",
+        help="Target pane ID (3 or terminal_3) or title substring",
+    )
+    p_close.add_argument(
+        "--fresh",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Sweep all fresh (○ new session) panes",
+    )
+    p_close.add_argument(
+        "--current",
+        action="store_true",
+        help="Close the currently focused non-plugin pane",
+    )
+    p_close.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow closing active working or waiting panes",
+    )
+    p_close.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="Confirm closing multiple non-fresh panes",
+    )
+    p_close.add_argument(
+        "--no-balance",
+        action="store_true",
+        help="Do not auto-balance remaining tiled panes after closing",
+    )
+    p_close.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Preview matched panes without closing",
+    )
+    p_close.add_argument(
+        "--json",
+        action="store_true",
+        help="Output results as JSON",
+    )
+    p_close.add_argument(
+        "-s",
+        "--session",
+        default=argparse.SUPPRESS,
+        help="Zellij session name",
+    )
+    p_close.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help="Path to config.toml",
+    )
 
     p_refresh = sub.add_parser(
         "refresh",
@@ -856,6 +1129,56 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_next.add_argument("--json", action="store_true", help="Output JSON")
     p_next.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_focus = sub.add_parser(
+        "focus",
+        help="Fuzzy-jump to any pane (interactive popup when no query given)",
+    )
+    p_focus.add_argument(
+        "query",
+        nargs="*",
+        help="Optional fuzzy query (pane ID, title, agent, or folder)",
+    )
+    p_focus.add_argument(
+        "-z",
+        "--zoom",
+        action="store_true",
+        help="Toggle fullscreen zoom on the focused pane",
+    )
+    p_focus.add_argument(
+        "--list",
+        action="store_true",
+        help="Print ranked matching panes without focusing",
+    )
+    p_focus.add_argument("--json", action="store_true", help="Output JSON")
+    p_focus.add_argument(
+        "-s", "--session", default=argparse.SUPPRESS, help="Zellij session name"
+    )
+    p_focus.add_argument(
+        "--config", default=argparse.SUPPRESS, help="Path to config.toml"
+    )
+
+    p_zoom = sub.add_parser(
+        "zoom",
+        help="Fuzzy-jump to any pane and toggle fullscreen zoom",
+    )
+    p_zoom.add_argument(
+        "query",
+        nargs="*",
+        help="Optional fuzzy query (pane ID, title, agent, or folder)",
+    )
+    p_zoom.add_argument(
+        "--list",
+        action="store_true",
+        help="Print ranked matching panes without focusing",
+    )
+    p_zoom.add_argument("--json", action="store_true", help="Output JSON")
+    p_zoom.add_argument(
+        "-s", "--session", default=argparse.SUPPRESS, help="Zellij session name"
+    )
+    p_zoom.add_argument(
+        "--config", default=argparse.SUPPRESS, help="Path to config.toml"
+    )
 
     p_rename = sub.add_parser(
         "rename",
@@ -902,6 +1225,56 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_doctor.add_argument("--json", action="store_true", help="Output JSON report")
     p_doctor.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_history = sub.add_parser(
+        "history",
+        help="Show timestamped session activity log and sprint replay summary",
+    )
+    p_history.add_argument(
+        "--today",
+        action="store_true",
+        help="Show activity since local midnight today with summary",
+    )
+    p_history.add_argument(
+        "--since",
+        help="Show activity since time spec (e.g. today, yesterday, 30m, 2h, 1d, 7d)",
+    )
+    p_history.add_argument(
+        "-s",
+        "--session",
+        default=argparse.SUPPRESS,
+        help="Filter by Zellij session name",
+    )
+    p_history.add_argument(
+        "-p",
+        "--pane",
+        help="Filter by pane ID (e.g. 3 or terminal_3)",
+    )
+    p_history.add_argument(
+        "--agent",
+        help="Filter by agent name (e.g. agy, claude, codex)",
+    )
+    p_history.add_argument(
+        "--summary",
+        action="store_true",
+        help="Include sprint summary footer",
+    )
+    p_history.add_argument(
+        "--limit",
+        type=int,
+        default=40,
+        help="Maximum number of recent events to show (default: 40)",
+    )
+    p_history.add_argument(
+        "--json",
+        action="store_true",
+        help="Output JSON report",
+    )
+    p_history.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help="Path to config.toml",
+    )
 
     p_send = sub.add_parser(
         "send",
@@ -982,6 +1355,84 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Path to config.toml",
     )
 
+    p_peek = sub.add_parser(
+        "peek",
+        help="Peek at the trimmed scrollback tail of a pane without switching focus",
+    )
+    p_peek.add_argument(
+        "target",
+        nargs="?",
+        help="Target pane ID (3 or terminal_3) or title substring",
+    )
+    p_peek.add_argument(
+        "-n",
+        "--lines",
+        type=int,
+        default=15,
+        help="Number of trailing lines to show (default: 15)",
+    )
+    p_peek.add_argument(
+        "--full",
+        action="store_true",
+        help="Capture full scrollback instead of viewport only",
+    )
+    p_peek.add_argument(
+        "--ansi",
+        action="store_true",
+        help="Preserve ANSI colors and styling",
+    )
+    p_peek.add_argument("--json", action="store_true", help="Output JSON")
+    p_peek.add_argument(
+        "--wait",
+        action="store_true",
+        help="Wait for q or Enter before closing (for floating popup usage)",
+    )
+    p_peek.add_argument(
+        "-s",
+        "--session",
+        default=argparse.SUPPRESS,
+        help="Zellij session name",
+    )
+    p_peek.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help="Path to config.toml",
+    )
+
+    p_digest = sub.add_parser(
+        "digest",
+        help="Show a compact multi-pane tail digest for waiting, ready, and idle panes",
+    )
+    p_digest.add_argument(
+        "--all",
+        action="store_true",
+        help="Include all non-plugin panes (working, fresh, and untracked)",
+    )
+    p_digest.add_argument(
+        "-n",
+        "--lines",
+        type=int,
+        default=4,
+        help="Number of trailing lines per pane (default: 4)",
+    )
+    p_digest.add_argument(
+        "--summarize",
+        action="store_true",
+        help="Include a concise 1-line summary alongside each pane tail",
+    )
+    p_digest.add_argument("--json", action="store_true", help="Output JSON")
+    p_digest.add_argument(
+        "-s",
+        "--session",
+        default=argparse.SUPPRESS,
+        help="Zellij session name",
+    )
+    p_digest.add_argument(
+        "--config",
+        default=argparse.SUPPRESS,
+        help="Path to config.toml",
+    )
+
     p_completion = sub.add_parser("completion", help="Print shell completion script (zsh)")
     p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
 
@@ -1024,6 +1475,98 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Remove the mogmux block from Zellij config.kdl",
     )
 
+    p_clear_at = sub.add_parser(
+        "clear-at",
+        help="Send /clear (or custom command) to the agent pane at cell or cursor position",
+    )
+    p_clear_at.add_argument("--col", type=int, help="0-based terminal column")
+    p_clear_at.add_argument("--row", type=int, help="0-based terminal row")
+    p_clear_at.add_argument(
+        "--from-cursor",
+        action="store_true",
+        help="Resolve target cell from current macOS mouse cursor and WezTerm window",
+    )
+    p_clear_at.add_argument("--cols", type=int, help="Terminal viewport columns")
+    p_clear_at.add_argument("--rows", type=int, help="Terminal viewport rows")
+    p_clear_at.add_argument("--pane-px", help="Pane pixel dimensions WxH")
+    p_clear_at.add_argument("--win-px", help="Window pixel dimensions WxH")
+    p_clear_at.add_argument("--dpi", type=float, help="Display DPI (e.g. 144)")
+    p_clear_at.add_argument("--tab-bar", help="Whether WezTerm tab bar is visible (0|1)")
+    p_clear_at.add_argument("--tab-bar-bottom", help="Whether WezTerm tab bar is at bottom (0|1)")
+    p_clear_at.add_argument("--title", help="Pane title string (used to infer session)")
+    p_clear_at.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_clear_at.add_argument("--command", default="/clear", help="Command to send (default: /clear)")
+    p_clear_at.add_argument(
+        "--any",
+        action="store_true",
+        help="Allow targeting non-agent panes (shells, popups)",
+    )
+    p_clear_at.add_argument(
+        "--no-clear-line",
+        action="store_true",
+        help="Skip sending Ctrl+U before writing the command",
+    )
+    p_clear_at.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Resolve target pane without sending keystrokes",
+    )
+    p_clear_at.add_argument("--json", action="store_true", help="Output JSON")
+    p_clear_at.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_setup_wezterm = sub.add_parser(
+        "setup-wezterm",
+        help="Install right-click /clear mouse binding into ~/.wezterm.lua",
+    )
+    p_setup_wezterm.add_argument(
+        "--path",
+        help="Path to WezTerm config (default: ~/.wezterm.lua)",
+    )
+    p_setup_wezterm.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Preview changes without modifying ~/.wezterm.lua",
+    )
+    p_setup_wezterm.add_argument(
+        "--remove",
+        action="store_true",
+        help="Remove the mogmux right-click block from ~/.wezterm.lua",
+    )
+    p_setup_wezterm.add_argument(
+        "--print",
+        action="store_true",
+        dest="print_block",
+        help="Print the WezTerm Lua snippet and exit",
+    )
+    p_setup_wezterm.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_mouse = sub.add_parser(
+        "mouse",
+        help="Manage hover-to-focus and Wispr Flow dictation auto-enter daemon",
+    )
+    p_mouse.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=[
+            "status",
+            "start",
+            "stop",
+            "on",
+            "off",
+            "hover-on",
+            "hover-off",
+            "wispr-on",
+            "wispr-off",
+        ],
+        help="Daemon action (default: status)",
+    )
+    p_mouse.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_mouse.add_argument("--json", action="store_true", help="Output JSON")
+    p_mouse.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_preset = sub.add_parser("preset", help="Save, inspect, delete, or run workspace presets")
     p_preset.set_defaults(_preset_parser=p_preset)
     preset_sub = p_preset.add_subparsers(dest="preset_action")
@@ -1063,6 +1606,34 @@ def _build_parser() -> argparse.ArgumentParser:
     p_preset_run.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
     p_preset_run.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_alert = sub.add_parser(
+        "alert",
+        help="Inspect or test focus-aware sound and spoken alerts",
+    )
+    p_alert.set_defaults(_alert_parser=p_alert)
+    alert_sub = p_alert.add_subparsers(dest="alert_action")
+
+    p_alert_status = alert_sub.add_parser(
+        "status",
+        help="Show [alerts] configuration, DND state, and resolved sound paths",
+    )
+    p_alert_status.add_argument("--json", action="store_true", help="Output JSON")
+    p_alert_status.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_alert_test = alert_sub.add_parser(
+        "test",
+        help="Test sound and/or spoken alerts immediately",
+    )
+    p_alert_test.add_argument(
+        "--mode",
+        choices=["waiting", "done"],
+        default="waiting",
+        help="Alert mode to test (default: waiting)",
+    )
+    p_alert_test.add_argument("--sound", action="store_true", help="Test sound alert")
+    p_alert_test.add_argument("--speak", action="store_true", help="Test spoken alert")
+    p_alert_test.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
     p_hook.add_argument("agent", choices=["agy", "claude", "codex"])
     p_hook.add_argument("event", nargs="?")
@@ -1099,6 +1670,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("session")
     p_watch.add_argument("--config")
 
+    p_hidden_mouse = sub.add_parser("_mouse", help=argparse.SUPPRESS)
+    p_hidden_mouse.add_argument("session")
+    p_hidden_mouse.add_argument("--config")
+
     return parser
 
 
@@ -1119,20 +1694,40 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_status(args)
     if cmd == "top":
         return cmd_top(args)
+    if cmd == "inbox":
+        return cmd_inbox(args)
     if cmd == "balance":
         return _cmd_balance(args)
     if cmd == "add":
         return cmd_add(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
+    if cmd in ("wt", "worktree"):
+        return cmd_wt(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
+    if cmd == "clone":
+        return cmd_clone(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
+    if cmd == "swap":
+        return cmd_swap(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "close":
+        return cmd_close(args, balance_fn=_cmd_balance)
     if cmd == "refresh":
         return _cmd_refresh(args)
     if cmd == "next":
         return cmd_next(args)
+    if cmd == "focus":
+        return cmd_focus(args)
+    if cmd == "zoom":
+        return cmd_zoom(args)
     if cmd in ("rename", "pin", "unpin"):
         return cmd_rename(args)
     if cmd == "doctor":
         return cmd_doctor(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "history":
+        return cmd_history(args)
     if cmd == "send":
         return cmd_send(args)
+    if cmd == "peek":
+        return cmd_peek(args)
+    if cmd == "digest":
+        return cmd_digest(args)
     if cmd == "completion":
         sys.stdout.write(render_completion(args.shell))
         return 0
@@ -1140,8 +1735,16 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_splash(args)
     if cmd == "setup-zellij":
         return cmd_setup_zellij(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "clear-at":
+        return cmd_clear_at(args)
+    if cmd == "setup-wezterm":
+        return cmd_setup_wezterm(args)
+    if cmd == "mouse":
+        return cmd_mouse(args)
     if cmd == "preset":
         return cmd_preset(args, launch_fn=_cmd_launch)
+    if cmd == "alert":
+        return cmd_alert(args)
     if cmd == "hook":
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":
@@ -1165,5 +1768,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "_watch":
         run_agy_watcher(args.session, config_override=args.config)
         return 0
+    if cmd == "_mouse":
+        return cmd__mouse(args)
     parser.print_help()
     return 2

@@ -198,6 +198,15 @@ class DoctorTests(unittest.TestCase):
                     mock.patch("mogmux.doctor.check_zellij", return_value=("/opt/homebrew/bin/zellij", "zellij 0.41.2")),
                     mock.patch("mogmux.doctor.list_panes", return_value=[{"id": 0, "is_plugin": False}, {"id": 1, "is_plugin": False}]),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=True),
+                    mock.patch(
+                        "mogmux.doctor.mouse_daemon_status",
+                        return_value={
+                            "running": True,
+                            "pid": 1234,
+                            "hover_focus": True,
+                            "wispr_auto_enter": True,
+                        },
+                    ),
                     mock.patch("mogmux.doctor._zsh_completion_paths", return_value=(comp_path,)),
                 ):
                     report = run_doctor(cfg, "mogmux", config_override=str(cfg_file))
@@ -215,6 +224,7 @@ class DoctorTests(unittest.TestCase):
                     "codex_hooks",
                     "summarizer",
                     "watcher",
+                    "mouse",
                     "stale_panes",
                     "zsh_completion",
                 ],
@@ -325,6 +335,7 @@ class DoctorTests(unittest.TestCase):
                     mock.patch("mogmux.doctor.list_panes", return_value=live_panes),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
                     mock.patch("mogmux.doctor.ensure_agy_watcher", return_value=True) as mock_ensure_fix,
+                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
                     mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
                 ):
                     rep_fix = run_doctor(
@@ -384,6 +395,7 @@ class DoctorTests(unittest.TestCase):
                     mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.41.2")),
                     mock.patch("mogmux.doctor.list_panes", return_value=[{"id": 1, "is_plugin": False}]),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
+                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
                     mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
                     redirect_stdout(buf_json),
                 ):
@@ -395,7 +407,7 @@ class DoctorTests(unittest.TestCase):
                 payload = json.loads(raw_json)
                 self.assertTrue(payload["ok"])
                 self.assertEqual(payload["session"], "beta")
-                self.assertEqual(len(payload["checks"]), 9)
+                self.assertEqual(len(payload["checks"]), 10)
                 self.assertFalse(pane_state_path("beta", "99").exists())
 
                 # Verify text table badges ([OK], [WARN]) without --json
@@ -496,6 +508,7 @@ class DoctorTests(unittest.TestCase):
                     mock.patch("mogmux.doctor.list_panes", return_value=[]),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
                     mock.patch("mogmux.doctor.ensure_agy_watcher") as mock_watch_empty,
+                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
                     mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
                 ):
                     rep_empty = run_doctor(cfg, "grid", fix=True, config_override=str(root / "missing.toml"))
@@ -514,6 +527,7 @@ class DoctorTests(unittest.TestCase):
                     mock.patch("mogmux.doctor.list_panes", return_value=[{"id": 0, "is_plugin": False}]),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
                     mock.patch("mogmux.doctor.ensure_agy_watcher") as mock_watch_after_prune,
+                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
                     mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
                 ):
                     rep_pruned = run_doctor(cfg, "grid", fix=True, config_override=str(root / "missing.toml"))

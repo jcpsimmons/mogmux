@@ -17,6 +17,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "shell_on_exit": True,
         "pane_tint": False,
         "badge_style": "emoji",
+        "show_git_branch": "worktree",
         "splash": "new_session",
         "splash_duration": 1.6,
     },
@@ -62,6 +63,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "attention_clear_on_focus": True,
         "waiting_bg": "#241C08",
         "waiting_fg": "",
+    },
+    "alerts": {
+        "sound_enabled": False,
+        "waiting_sound": "Glass",
+        "done_sound": "Pop",
+        "speak_enabled": False,
+        "speak_voice": "",
+        "speak_rate": 200,
+        "cooldown_seconds": 15,
+        "only_when_unfocused": True,
+        "respect_dnd": True,
+    },
+    "mouse": {
+        "hover_focus": True,
+        "hover_dwell_ms": 60,
+        "wispr_auto_enter": True,
+        "wispr_enter_delay_ms": 200,
+        "wispr_app_bundle": "com.github.wez.wezterm",
+        "wispr_db_path": "~/Library/Application Support/Wispr Flow/flow.sqlite",
     },
     "agents": {
         "agy": {
@@ -114,6 +134,7 @@ compact_bar = true
 shell_on_exit = true     # drop to an interactive shell if an agent exits
 pane_tint = false        # keep your terminal color scheme; set true for subtle bg tinting
 badge_style = "emoji"    # "emoji", "ascii", or "none"
+show_git_branch = "worktree"  # "off", "worktree", or "always"
 splash = "new_session"   # "new_session", "first_run", "always", or "off"
 splash_duration = 1.6    # seconds for fullscreen animated MOGMUX intro splash
 
@@ -154,6 +175,25 @@ attention_on_focused = false  # keep focused pane native unless explicitly enabl
 attention_clear_on_focus = true  # snap back to dark/native on focus
 waiting_bg = "#241C08"
 waiting_fg = ""
+
+[alerts]
+sound_enabled = false         # play a macOS system sound when an agent waits/finishes
+waiting_sound = "Glass"       # sound name in /System/Library/Sounds or path to .aiff/.caf/.wav
+done_sound = "Pop"            # sound name in /System/Library/Sounds or path to .aiff/.caf/.wav
+speak_enabled = false         # speak a short status phrase via macOS `say`
+speak_voice = ""              # optional `say -v` voice (empty = system default)
+speak_rate = 200              # speech rate in words per minute (`say -r`)
+cooldown_seconds = 15         # minimum seconds between alerts per session+mode
+only_when_unfocused = true    # suppress alerts when the pane is already focused
+respect_dnd = true            # suppress alerts while macOS Focus / Do Not Disturb is active
+
+[mouse]
+hover_focus = true            # focus hovered agent pane after dwell on macOS WezTerm
+hover_dwell_ms = 60           # milliseconds cursor must rest on a pane before focusing
+wispr_auto_enter = true       # press Enter automatically after Wispr Flow pastes into an agent pane
+wispr_enter_delay_ms = 200    # settle delay in ms before confirming pasted text and sending Enter
+wispr_app_bundle = "com.github.wez.wezterm"
+wispr_db_path = "~/Library/Application Support/Wispr Flow/flow.sqlite"
 
 [agents.agy]
 command = ["agy"]

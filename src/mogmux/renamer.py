@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from mogmux.config import format_pane_title, load_config
+from mogmux.history import record_event
 from mogmux.layout import parse_terminal_command
 from mogmux.state import load_pane_state, log, save_pane_state
 from mogmux.zellij import apply_pane_appearance, list_panes
@@ -88,10 +89,11 @@ def lock_pane_title(
         if not state.get("status"):
             state["status"] = "idle"
 
+    now = time.time()
     state["title"] = cleaned
     state["title_source"] = "manual"
     state["title_locked"] = True
-    state["updated"] = time.time()
+    state["updated"] = now
     save_pane_state(session, resolved_id, state)
 
     apply_pane_appearance(
@@ -101,6 +103,15 @@ def lock_pane_title(
         str(state["agent"]),
         str(state["status"]),
         str(state["title"]),
+    )
+    record_event(
+        session,
+        resolved_id,
+        str(state["agent"]),
+        "title_locked",
+        title=cleaned,
+        cwd=str(state.get("cwd") or ""),
+        ts=now,
     )
     log(f"[{session}:{resolved_id}] locked title -> {cleaned!r}")
     return state

@@ -69,9 +69,12 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
         self.assertIn('shared_except "locked" {', full)
         for key, subcmd in (
             ("Alt Shift n", "next"),
+            ("Alt Shift f", "focus"),
+            ("Alt Shift i", "inbox"),
+            ("Alt Shift t", "top"),
             ("Alt Shift b", "balance"),
             ("Alt Shift a", "add"),
-            ("Alt Shift t", "top"),
+            ("Alt Shift x", "close"),
         ):
             self.assertIn(
                 f'bind "{key}" {{ Run "/usr/local/bin/mog" "{subcmd}" '

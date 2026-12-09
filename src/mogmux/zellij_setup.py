@@ -18,9 +18,12 @@ BLOCK_END = "// <<< mogmux <<<"
 
 _KEYBIND_SPECS: tuple[tuple[str, str], ...] = (
     ("Alt Shift n", "next"),
+    ("Alt Shift f", "focus"),
+    ("Alt Shift i", "inbox"),
+    ("Alt Shift t", "top"),
     ("Alt Shift b", "balance"),
     ("Alt Shift a", "add"),
-    ("Alt Shift t", "top"),
+    ("Alt Shift x", "close"),
 )
 
 

@@ -17,7 +17,9 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 - **Instant 3×2 grid + `mog balance`:** launch 3 `agy` panes on top and 3 `claude` panes on bottom (or any N×M layout), and run `mog balance` anytime to snap any number of open panes into balanced rows (4→2+2, 5→2+3, 6→3+3) without killing running agents.
 - **Native terminal color scheme by default:** keeps your regular terminal theme untouched for chat readability (`pane_tint = false`), using clean header badges (`🔵` AGY, `🟠` Claude, `🟢` Codex, or ASCII `[AGY]`/`[CC]`/`[CDX]`). Subtle opt-in background tints are still available via `pane_tint = true` or `mog --tint`.
 - **Flashing + light-mode attention cues:** unfocused `waiting` panes snap to crisp warm light mode (`#F5F1E6` / `#16181D`) and flash `🔴 WAIT !` (and unfocused `done` panes snap to cool light mode `#EBF2F7` + flash `🟡 READY ·`), then snap straight back to dark/native colors the instant you focus or respond.
-- **Fast navigation & live dashboard:** run `mog next` to jump straight to the next pane needing you, `mog top` (or `mog status -w`) for an interactive live TUI dashboard, `mog add [agent]` to spawn + auto-balance a new pane, `mog rename` / `mog pin` to lock a manual title, and `mog send` to dispatch commands across panes.
+- **In-agent floating mission control:** `Alt+Shift` Zellij shortcuts launch floating popups straight over running agents without leaving your TUI — `mog focus` / `mog zoom` (fuzzy jump + fullscreen toggle), `mog inbox` (attention queue with `[y]`/`[n]`/`[c]` quick replies), `mog top` (single-key command deck: `z` zoom, `p` peek, `c` clear, `x` close, `i` inbox, `b` balance), `mog peek` / `mog digest` (clean scrollback tail), and `mog close` (safe cleanup + auto-balance).
+- **Per-pane Git worktree flow & hot-swap:** automatic `[branch*]` title badges for worktree panes (`show_git_branch = "worktree"`), one-command isolated Git worktrees (`mog wt <branch>` / `mog add -w <branch>` + `mog wt clean`), `mog clone` / `mog swap` (hot-swap agent in-place keeping cwd), and `mog history` activity sprint replay.
+- **Focus-aware sound/TTS alerts, hover-focus, Wispr Flow auto-Enter & right-click `/clear`:** optional cooldown-gated macOS sound/spoken alerts (`[alerts]`, DND-aware via `mog alert`), hover-to-focus + Wispr Flow dictation auto-Enter (`mog mouse`, `[mouse]`), and WezTerm right-click `/clear` (`mog setup-wezterm` maps right-clicking any agent pane directly to `/clear` + Enter via `mog clear-at`).
 - **Full `agy` / `claude` / `codex` parity + `Ctrl+Z` job control:** lifecycle hooks for all three CLIs, interactive `zsh` job control (`Ctrl+Z`, `jobs`, `fg`), workspace presets (`mog preset`), `mog setup-zellij`, and `mog doctor --fix`.
 - **Clean `/clear` reset:** running `/clear` (or `/new` in `agy`/`codex`) resets the pane title to `○ new session` with a hollow circle instead of the colored agent dot, ready for the next task.
 - **Live 1-3 word pane titles:** summarized in the background without adding turn latency.
@@ -40,9 +42,18 @@ cd ~/github/mogmux
 
 `install.sh` installs `~/.local/bin/mog` (plus a `mogmux` alias) linked directly to your clone (so `git pull` updates it in place), writes `~/.config/mogmux/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`) and Claude Code (`~/.claude/settings.json`, preserving all existing hooks).
 
-Alternatively, install via `uv` or `pipx`:
+Alternatively, install via **Homebrew**, **Nix**, or `uv`:
 
 ```sh
+# Homebrew (macOS / Linux)
+brew install jcpsimmons/tap/mogmux
+mog init && mog install
+
+# Nix flake
+nix run github:jcpsimmons/mogmux
+nix profile install github:jcpsimmons/mogmux
+
+# uv / pipx
 uv tool install git+https://github.com/jcpsimmons/mogmux.git
 mog init
 mog install
@@ -65,19 +76,29 @@ mog -C ~/code/my-app --fresh
 mog status
 mog top                  # or: mog status -w
 
-# Jump directly to the next pane waiting/ready for you
+# Jump directly to the next pane waiting/ready for you, or open floating popups
 mog next
+mog focus                # interactive fuzzy pane jump (--zoom / mog zoom for fullscreen)
+mog inbox                # waiting/ready triage queue with [y]/[n]/[c] quick replies
+mog peek 3 -n 20         # inspect last 20 clean lines without switching focus
+mog digest               # compact tail summary across waiting/ready/idle panes
 
-# Spawn a new pane in the active tab and auto-balance the grid
+# Spawn panes, isolated Git worktrees, clone, hot-swap, and clean close
 mog add claude -C ~/code/my-app
+mog wt feat-auth agy     # create/reuse Git worktree + spawn locked pane (mog wt clean removes idle ones)
+mog clone                # duplicate focused pane cwd into a new pane
+mog swap codex           # hot-swap focused pane in-place while keeping cwd
+mog close --fresh        # close all fresh (○ new session) panes and rebalance the grid
 
 # Lock a manual pane title (prevent auto-retitle) or unlock it
 mog rename "auth refactor"
 mog unpin
 
-# Batch-send a command or prompt across panes
+# Batch-send commands & inspect sprint history / alerts
 mog send --idle "/clear"
 mog send --all "/compact" --yes
+mog history --today      # timestamped agent activity log & sprint replay
+mog alert status         # check sound/TTS alert settings, DND state, and cooldown
 
 # Save and launch named multi-repo workspace presets
 mog preset save work
@@ -91,9 +112,11 @@ mog balance --cols 1   # equal-height rows
 # Re-apply titles and color settings to all open panes (resets tint when pane_tint = false)
 mog refresh
 
-# Diagnostics, automatic stale-pane GC, and optional Zellij UX keybinds
+# Diagnostics, automatic stale-pane GC, Zellij Alt+Shift shortcuts, & mouse automation
 mog doctor --fix
-mog setup-zellij       # sets mouse_hover_effects false + Alt+Shift shortcuts in Zellij config.kdl
+mog setup-zellij       # sets mouse_hover_effects false + Alt+Shift (n/f/i/t/b/a/x) floating shortcuts
+mog setup-wezterm      # right-clicking any agent pane in WezTerm sends /clear + Enter (Shift+Right keeps normal click)
+mog mouse status       # inspect/toggle hover-to-focus and Wispr Flow dictation auto-Enter (hover-on/off, wispr-on/off, on/off)
 
 # Preview the fullscreen animated MOGMUX intro splash (plays on new sessions by default)
 mog splash
@@ -112,8 +135,10 @@ mog --dry-run
 
 Run `mog init` to generate `~/.config/mogmux/config.toml`. Highlights:
 
-- **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `pane_tint` (`false` by default to preserve your terminal theme), `splash` (`"new_session"`, `"first_run"`, `"always"`, or `"off"`), `splash_duration`, and `shell_on_exit`.
+- **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `show_git_branch` (`"worktree"`, `"always"`, `"off"`), `pane_tint` (`false` by default to preserve your terminal theme), `splash` (`"new_session"`, `"first_run"`, `"always"`, or `"off"`), `splash_duration`, and `shell_on_exit`.
 - **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `fresh_glyph` (`○`), `fresh_title` (`new session`), `stall_seconds` (`300`), `stall_glyph` (`⏳`), `notify_on_waiting_seconds`, `attention_style` (`"light"`, `"pulse"`, `"amber"`, or `"none"`), `attention_bg` / `attention_fg`, `ready_bg` / `ready_fg`, `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
+- **`[alerts]`**: configure `sound_enabled`, `waiting_sound` (`"Glass"`), `done_sound` (`"Pop"`), `speak_enabled`, `speak_voice`, `speak_rate`, `cooldown_seconds` (`15`), `only_when_unfocused`, and `respect_dnd`.
+- **`[mouse]`**: configure `hover_focus` (`true`), `hover_dwell_ms` (`60`), `wispr_auto_enter` (`true`), `wispr_enter_delay_ms` (`200`), `wispr_app_bundle`, and `wispr_db_path`.
 - **`[presets.<name>]`**: saved via `mog preset save <name>` (`session`, `rows`, `slot_cwds`) and launched via `mog --preset <name>`.
 - **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM / Ollama / LM Studio server.
 - **`[agents.<name>]`**: override `command`, `args` (for example `args = ["--dangerously-skip-permissions"]`), `emoji`, `ascii_badge`, `idle_bg`, `working_bg`, and `fg`, or add your own custom agent sections.

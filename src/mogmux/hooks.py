@@ -15,6 +15,7 @@ from typing import Any
 
 from mogmux.attention import should_highlight_pane
 from mogmux.config import get_agent_config, load_config
+from mogmux.history import record_state_event
 from mogmux.state import delete_pane_state, load_pane_state, log, save_pane_state
 from mogmux.summarizer import clean_words
 from mogmux.timing import transition_status
@@ -286,7 +287,14 @@ def handle_agy_hook(
         state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(
-            cfg, session, pane_id, "agy", "idle", state["title"], reset_if_untinted=True
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "idle",
+            state["title"],
+            reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
         return
 
@@ -307,7 +315,15 @@ def handle_agy_hook(
             _clear_flash(state)
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "agy", "waiting", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "agy",
+            "waiting",
+            state["title"],
+            cwd=str(state.get("cwd") or ""),
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
@@ -317,6 +333,8 @@ def handle_agy_hook(
     if event == "PostToolUse":
         if state.get("status") != "waiting" and not state.get("flash_token"):
             return
+        was_waiting = state.get("status") == "waiting"
+        wait_since = state.get("status_since")
         _clear_flash(state)
         now = time.time()
         transition_status(state, "working", now=now)
@@ -332,7 +350,12 @@ def handle_agy_hook(
             "working",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
+        if was_waiting:
+            record_state_event(
+                session, pane_id, "agy", "waiting_resolved", state, since=wait_since, now=now, cwd=cwd
+            )
         return
 
     if event == "PreInvocation":
@@ -350,6 +373,8 @@ def handle_agy_hook(
         ):
             return
 
+        was_waiting = state.get("status") == "waiting"
+        wait_since = state.get("status_since")
         _clear_flash(state)
         now = time.time()
         transition_status(state, "working", now=now)
@@ -391,13 +416,19 @@ def handle_agy_hook(
             "working",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
+        if was_waiting:
+            record_state_event(
+                session, pane_id, "agy", "waiting_resolved", state, since=wait_since, now=now, cwd=cwd
+            )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         return
 
     if event == "Stop":
         was_active = state.get("status") in ("working", "waiting")
+        prev_since = state.get("status_since")
         now = time.time()
         transition_status(state, "idle", now=now)
         if not _is_title_locked(state) and state.get("title_source") not in ("llm", "db"):
@@ -431,7 +462,12 @@ def handle_agy_hook(
             "idle",
             state["title"],
             reset_if_untinted=reset_visual,
+            cwd=str(state.get("cwd") or ""),
         )
+        if was_active:
+            record_state_event(
+                session, pane_id, "agy", "turn_done", state, since=prev_since, now=now, cwd=cwd
+            )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
@@ -504,7 +540,14 @@ def handle_claude_hook(
                 state["updated"] = now
                 save_pane_state(session, pane_id, state)
                 apply_pane_appearance(
-                    cfg, session, pane_id, "claude", "fresh", state["title"], reset_if_untinted=True
+                    cfg,
+                    session,
+                    pane_id,
+                    "claude",
+                    "fresh",
+                    state["title"],
+                    reset_if_untinted=True,
+                    cwd=str(state.get("cwd") or ""),
                 )
                 return
             apply_fresh_state(cfg, session, pane_id, "claude", session_id=sid, cwd=cwd)
@@ -522,7 +565,14 @@ def handle_claude_hook(
         state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(
-            cfg, session, pane_id, "claude", "idle", state["title"], reset_if_untinted=True
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "idle",
+            state["title"],
+            reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
         return
 
@@ -531,6 +581,8 @@ def handle_claude_hook(
         if prompt.lower() == "/clear":
             apply_fresh_state(cfg, session, pane_id, "claude", session_id="", cwd=cwd)
             return
+        was_waiting = state.get("status") == "waiting"
+        wait_since = state.get("status_since")
         _clear_flash(state)
         now = time.time()
         transition_status(state, "working", now=now)
@@ -569,7 +621,12 @@ def handle_claude_hook(
             "working",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
+        if was_waiting:
+            record_state_event(
+                session, pane_id, "claude", "waiting_resolved", state, since=wait_since, now=now, cwd=cwd
+            )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         return
@@ -577,6 +634,8 @@ def handle_claude_hook(
     if event in ("PreToolUse", "PostToolUse"):
         if state.get("status") == "working" and state.get("title") and not state.get("flash_token"):
             return
+        was_waiting = state.get("status") == "waiting"
+        wait_since = state.get("status_since")
         _clear_flash(state)
         now = time.time()
         transition_status(state, "working", now=now)
@@ -592,7 +651,12 @@ def handle_claude_hook(
             "working",
             state["title"],
             reset_if_untinted=True,
+            cwd=str(state.get("cwd") or ""),
         )
+        if was_waiting:
+            record_state_event(
+                session, pane_id, "claude", "waiting_resolved", state, since=wait_since, now=now, cwd=cwd
+            )
         return
 
     if event == "PermissionRequest":
@@ -609,7 +673,15 @@ def handle_claude_hook(
             _clear_flash(state)
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "waiting", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "waiting",
+            state["title"],
+            cwd=str(state.get("cwd") or ""),
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
@@ -633,7 +705,15 @@ def handle_claude_hook(
             _clear_flash(state)
         state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, "claude", "waiting", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            "claude",
+            "waiting",
+            state["title"],
+            cwd=str(state.get("cwd") or ""),
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
@@ -642,6 +722,7 @@ def handle_claude_hook(
 
     if event == "Stop":
         was_active = state.get("status") in ("working", "waiting")
+        prev_since = state.get("status_since")
         now = time.time()
         transition_status(state, "idle", now=now)
         if not state.get("title"):
@@ -668,7 +749,12 @@ def handle_claude_hook(
             "idle",
             state["title"],
             reset_if_untinted=reset_visual,
+            cwd=str(state.get("cwd") or ""),
         )
+        if was_active:
+            record_state_event(
+                session, pane_id, "claude", "turn_done", state, since=prev_since, now=now, cwd=cwd
+            )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override

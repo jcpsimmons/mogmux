@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from mogmux.config import format_pane_title, get_agent_config
+from mogmux.gitinfo import pane_title_with_git
 from mogmux.state import log, normalize_pane_id
 
 
@@ -204,8 +205,8 @@ def current_tab_info(session: str | None) -> dict[str, Any] | None:
 
 def list_tabs(session: str | None) -> list[dict[str, Any]]:
     """Query `zellij action list-tabs -j` and return parsed tab objects."""
-    cmd = _base_cmd(session) + ["action", "list-tabs", "-j"]
     try:
+        cmd = _base_cmd(session) + ["action", "list-tabs", "-j"]
         res = subprocess.run(
             cmd,
             stdin=subprocess.DEVNULL,
@@ -233,6 +234,14 @@ def focus_pane_id(session: str | None, pane_id: str) -> bool:
     return _run_quiet(cmd)
 
 
+def toggle_fullscreen(session: str | None, pane_id: str | None = None) -> bool:
+    """Toggle fullscreen on the focused pane or a specific Zellij pane."""
+    cmd = _base_cmd(session) + ["action", "toggle-fullscreen"]
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["-p", str(pane_id).strip()])
+    return _run_quiet(cmd)
+
+
 def build_new_pane_cmd(
     session: str | None,
     command: Sequence[str] | None = None,
@@ -242,6 +251,9 @@ def build_new_pane_cmd(
     direction: str | None = None,
     floating: bool = False,
     close_on_exit: bool = False,
+    in_place: bool = False,
+    close_replaced_pane: bool = False,
+    pane_id: str | None = None,
     binary: str | None = None,
 ) -> list[str]:
     """Build the ``zellij action new-pane`` command list."""
@@ -262,6 +274,12 @@ def build_new_pane_cmd(
         cmd.append("--floating")
     if close_on_exit:
         cmd.append("--close-on-exit")
+    if in_place:
+        cmd.append("--in-place")
+    if close_replaced_pane:
+        cmd.append("--close-replaced-pane")
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["--pane-id", str(pane_id).strip()])
     if command:
         cmd.append("--")
         cmd.extend(str(c) for c in command)
@@ -277,6 +295,9 @@ def new_pane(
     direction: str | None = None,
     floating: bool = False,
     close_on_exit: bool = False,
+    in_place: bool = False,
+    close_replaced_pane: bool = False,
+    pane_id: str | None = None,
 ) -> tuple[bool, str]:
     """Open a new Zellij pane via ``zellij action new-pane``.
 
@@ -291,6 +312,9 @@ def new_pane(
             direction=direction,
             floating=floating,
             close_on_exit=close_on_exit,
+            in_place=in_place,
+            close_replaced_pane=close_replaced_pane,
+            pane_id=pane_id,
         )
     except RuntimeError as exc:
         return False, str(exc)
@@ -349,6 +373,43 @@ def write_bytes(session: str | None, pane_id: str, *byte_vals: int) -> bool:
     return _run_quiet(cmd)
 
 
+def dump_screen(
+    session: str | None,
+    pane_id: str | None = None,
+    *,
+    full: bool = False,
+    ansi: bool = False,
+) -> str:
+    """Dump viewport or scrollback contents of a Zellij pane via `dump-screen`."""
+    try:
+        cmd = _base_cmd(session) + ["action", "dump-screen"]
+    except RuntimeError as exc:
+        log(f"zellij dump-screen error: {exc!r}")
+        return ""
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["-p", str(pane_id).strip()])
+    if full:
+        cmd.append("-f")
+    if ansi:
+        cmd.append("-a")
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            err = (res.stderr or "").strip()
+            log(f"zellij dump-screen failed rc={res.returncode}: {' '.join(cmd)} :: {err}")
+            return ""
+        return res.stdout or ""
+    except Exception as exc:
+        log(f"zellij dump-screen error: {exc!r}")
+        return ""
+
+
 def override_layout(
     session: str | None,
     layout_kdl: str,
@@ -394,11 +455,13 @@ def apply_pane_appearance(
     *,
     reset_if_untinted: bool = False,
     stalled: bool = False,
+    cwd: str = "",
 ) -> None:
     """Update both the Zellij pane title and optional color tint for the given pane."""
     if not pane_id:
         return
-    formatted = format_pane_title(cfg, agent_name, status, task_title, stalled=stalled)
+    effective_title = pane_title_with_git(cfg, task_title, cwd) if cwd else task_title
+    formatted = format_pane_title(cfg, agent_name, status, effective_title, stalled=stalled)
     rename_pane(session, pane_id, formatted)
 
     if not cfg.get("grid", {}).get("pane_tint", False):

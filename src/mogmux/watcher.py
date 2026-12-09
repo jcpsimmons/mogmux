@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from mogmux.config import config_path, load_config
+from mogmux.history import record_event
 from mogmux.state import (
     list_pane_states,
     load_pane_state,
@@ -54,6 +55,15 @@ def apply_fresh_state(
     effective_cwd = cwd or str(existing.get("cwd") or "")
     title = fresh_pane_title(cfg)
     now = time.time()
+    prev_title = str(existing.get("title") or "").strip()
+    prev_source = str(existing.get("title_source") or "").strip()
+    prev_status = str(existing.get("status") or "").strip()
+    had_non_fresh_title = bool(
+        prev_title
+        and prev_source != "fresh"
+        and prev_status != "fresh"
+        and prev_title != title
+    )
     state: dict[str, Any] = {
         "pane_id": pane_id,
         "session": session,
@@ -78,7 +88,18 @@ def apply_fresh_state(
         "fresh",
         title,
         reset_if_untinted=True,
+        cwd=effective_cwd,
     )
+    if had_non_fresh_title:
+        record_event(
+            session,
+            pane_id,
+            agent or str(existing.get("agent") or ""),
+            "cleared",
+            title=prev_title,
+            cwd=effective_cwd,
+            ts=now,
+        )
     return state
 
 

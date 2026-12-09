@@ -391,6 +391,7 @@ class TimingIntegrationTests(unittest.TestCase):
 
                 with (
                     mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("mogmux.flasher.apply_attention_visual", return_value=True),
                     mock.patch(
                         "mogmux.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
@@ -455,6 +456,7 @@ class TimingIntegrationTests(unittest.TestCase):
                 t = [0.0]
                 with (
                     mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("mogmux.flasher.apply_attention_visual", return_value=True),
                     mock.patch("mogmux.flasher.rename_pane", return_value=True),
                     mock.patch("mogmux.flasher.send_macos_notification") as mock_notify,
                 ):
@@ -494,6 +496,7 @@ class TimingIntegrationTests(unittest.TestCase):
                 t[0] = 0.0
                 with (
                     mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("mogmux.flasher.apply_attention_visual", return_value=True),
                     mock.patch("mogmux.flasher.rename_pane", return_value=True),
                     mock.patch("mogmux.flasher.send_macos_notification") as mock_notify,
                 ):
