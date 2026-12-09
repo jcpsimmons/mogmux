@@ -82,6 +82,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "fg": "",
         },
     },
+    "presets": {},
 }
 
 DEFAULT_CONFIG_TOML = """# mogmux configuration

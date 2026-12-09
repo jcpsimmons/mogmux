@@ -42,6 +42,7 @@ from mogmux.layout import (
     parse_terminal_command,
 )
 from mogmux.navigator import VALID_STATUSES, cmd_next
+from mogmux.presets import apply_preset_to_config, cmd_preset, validate_preset_name
 from mogmux.renamer import cmd_rename
 from mogmux.sender import cmd_send
 from mogmux.state import (
@@ -595,6 +596,20 @@ def _cmd_pane(args: argparse.Namespace) -> int:
 
 def _cmd_launch(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
+    preset_cwds: list[str] | None = None
+    preset_session: str | None = None
+    preset_name = getattr(args, "preset", None)
+    if preset_name:
+        try:
+            validate_preset_name(preset_name)
+            cfg, preset_cwds, preset_session = apply_preset_to_config(cfg, preset_name)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        except KeyError:
+            print(f"Preset {preset_name!r} not found.", file=sys.stderr)
+            return 1
+
     if args.agents:
         cfg["grid"]["rows"] = parse_agents_spec(args.agents, cols=args.cols)
     elif args.cols:
@@ -607,9 +622,9 @@ def _cmd_launch(args: argparse.Namespace) -> int:
     elif args.no_tint:
         cfg["grid"]["pane_tint"] = False
 
-    session = args.session or cfg["grid"]["session"]
+    session = args.session or preset_session or cfg["grid"]["session"]
     mogmux_bin = _resolve_mogmux_bin()
-    slot_cwds = args.slot_cwd or None
+    slot_cwds = args.slot_cwd or preset_cwds or None
     kdl = generate_layout_kdl(cfg, mogmux_bin=mogmux_bin, cwd=args.cwd, slot_cwds=slot_cwds)
 
     if args.dry_run:
@@ -675,6 +690,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tint", action="store_true", help="Enable subtle pane background tinting")
     parser.add_argument("--no-tint", action="store_true", help="Keep native terminal color scheme (default)")
     parser.add_argument("--config", help="Path to config.toml")
+    parser.add_argument("--preset", help="Launch a saved workspace preset by name")
 
     sub = parser.add_subparsers(dest="subcommand")
 
@@ -689,6 +705,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_launch.add_argument("--tint", action="store_true")
     p_launch.add_argument("--no-tint", action="store_true")
     p_launch.add_argument("--config")
+    p_launch.add_argument("--preset", default=argparse.SUPPRESS, help="Launch a saved workspace preset by name")
 
     p_init = sub.add_parser("init", help="Write default ~/.config/mogmux/config.toml")
     p_init.add_argument("--force", action="store_true", help="Overwrite existing config.toml")
@@ -974,6 +991,45 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Remove the mogmux block from Zellij config.kdl",
     )
 
+    p_preset = sub.add_parser("preset", help="Save, inspect, delete, or run workspace presets")
+    p_preset.set_defaults(_preset_parser=p_preset)
+    preset_sub = p_preset.add_subparsers(dest="preset_action")
+
+    p_preset_save = preset_sub.add_parser("save", help="Save active tab layout as a preset")
+    p_preset_save.add_argument("name", help="Preset name ([A-Za-z0-9_-]+)")
+    p_preset_save.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_preset_save.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+    p_preset_save.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print preset TOML without writing config.toml",
+    )
+
+    p_preset_list = preset_sub.add_parser("list", help="List saved workspace presets")
+    p_preset_list.add_argument("--json", action="store_true", help="Output JSON")
+    p_preset_list.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_preset_show = preset_sub.add_parser("show", help="Show a saved workspace preset")
+    p_preset_show.add_argument("name", help="Preset name")
+    p_preset_show.add_argument("--json", action="store_true", help="Output JSON")
+    p_preset_show.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_preset_delete = preset_sub.add_parser("delete", help="Delete a saved workspace preset")
+    p_preset_delete.add_argument("name", help="Preset name")
+    p_preset_delete.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_preset_run = preset_sub.add_parser("run", help="Launch a saved workspace preset")
+    p_preset_run.add_argument("name", help="Preset name")
+    p_preset_run.add_argument(
+        "--fresh", action="store_true", default=argparse.SUPPRESS, help="Replace any existing session"
+    )
+    p_preset_run.add_argument(
+        "--dry-run", action="store_true", default=argparse.SUPPRESS, help="Print generated KDL layout and exit"
+    )
+    p_preset_run.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_preset_run.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_hook = sub.add_parser("hook", help=argparse.SUPPRESS)
     p_hook.add_argument("agent", choices=["agy", "claude", "codex"])
     p_hook.add_argument("event", nargs="?")
@@ -1049,6 +1105,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if cmd == "setup-zellij":
         return cmd_setup_zellij(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "preset":
+        return cmd_preset(args, launch_fn=_cmd_launch)
     if cmd == "hook":
         return handle_hook(args.agent, args.event, config_override=args.config)
     if cmd == "_pane":
