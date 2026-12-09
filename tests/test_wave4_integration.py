@@ -15,7 +15,8 @@ from unittest import mock
 from mogmux.cli import main
 from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
 from mogmux.mouse_clear import _command_runs_agent
-from mogmux.splash import _inline_image_protocol, play_splash, supports_inline_image
+from mogmux.splash import PONYSAY_MESSAGE, play_splash
+from mogmux.terminals import encode_kitty_image
 
 
 class Wave4IntegrationTests(unittest.TestCase):
@@ -38,21 +39,20 @@ class Wave4IntegrationTests(unittest.TestCase):
         self.assertFalse(_command_runs_agent("/bin/zsh"))
 
     def test_splash_kitty_protocol_integration(self) -> None:
-        ghostty_env = {"TERM_PROGRAM": "ghostty", "GHOSTTY_RESOURCES_DIR": "/Applications/Ghostty.app"}
-        self.assertTrue(supports_inline_image(use_color=True, env=ghostty_env))
-        self.assertEqual(_inline_image_protocol(use_color=True, env=ghostty_env), "kitty")
+        encoded = encode_kitty_image(b"\x89PNG\r\n\x1a\n", cols=20, rows=10)
+        self.assertIn("\x1b_Ga=T,f=100", encoded)
 
-        with mock.patch.dict(os.environ, ghostty_env, clear=True):
+        with mock.patch("mogmux.splash.check_ponysay_rust", side_effect=RuntimeError("ponysay-rust required")):
+            with self.assertRaises(RuntimeError):
+                play_splash({"grid": {"splash": "always"}}, static=True, use_color=False, stream=io.StringIO())
+
+        with (
+            mock.patch("mogmux.splash.check_ponysay_rust", return_value=("/usr/local/bin/ponysay-rust", "ponysay-rust 4.1.0 (Rust)")),
+            mock.patch("mogmux.splash.subprocess.run", return_value=mock.Mock(returncode=0, stdout=f"< {PONYSAY_MESSAGE} >\n", stderr="")),
+        ):
             out = io.StringIO()
-            ok = play_splash(
-                {"grid": {"splash": "always", "splash_style": "gigachad"}},
-                static=True,
-                use_color=True,
-                stream=out,
-                size=(140, 36),
-            )
-            self.assertTrue(ok)
-            self.assertIn("\x1b_Ga=T,f=100", out.getvalue())
+            self.assertTrue(play_splash({"grid": {"splash": "always"}}, static=True, use_color=False, stream=out, size=(100, 30)))
+            self.assertIn(PONYSAY_MESSAGE, out.getvalue())
 
     def test_cli_dispatch_for_all_wave4_subcommands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

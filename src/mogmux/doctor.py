@@ -20,6 +20,7 @@ from mogmux.state import (
     prune_stale_pane_states,
 )
 from mogmux.summarizer import _find_claude_bin
+from mogmux.splash import check_ponysay_rust
 from mogmux.watcher import ensure_agy_watcher, is_watcher_running
 from mogmux.zellij import check_zellij, extract_live_pane_ids, list_panes
 
@@ -48,6 +49,15 @@ def _check_zellij() -> dict[str, Any]:
         return {"name": "zellij", "status": "fail", "detail": str(exc)}
     detail = f"{version} ({binary})" if version else binary
     return {"name": "zellij", "status": "ok", "detail": detail}
+
+
+def _check_ponysay() -> dict[str, Any]:
+    try:
+        binary, version = check_ponysay_rust()
+    except Exception as exc:
+        return {"name": "ponysay", "status": "fail", "detail": str(exc)}
+    detail = f"{version} ({binary})" if version else binary
+    return {"name": "ponysay", "status": "ok", "detail": detail}
 
 
 def _check_config(config_override: str | None = None) -> dict[str, Any]:
@@ -576,6 +586,7 @@ def run_doctor(
 ) -> dict[str, Any]:
     """Run all mogmux health checks for ``session`` and return structured results."""
     zellij_res = _check_zellij()
+    ponysay_res = _check_ponysay()
     config_res = _check_config(config_override)
     claude_res = _check_claude_hooks()
     agy_res = _check_agy_hooks()
@@ -599,6 +610,7 @@ def run_doctor(
 
     checks = [
         zellij_res,
+        ponysay_res,
         config_res,
         claude_res,
         agy_res,

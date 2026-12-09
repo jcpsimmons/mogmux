@@ -29,6 +29,7 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 ## Requirements
 
 - [Zellij](https://zellij.dev) (`0.40+`; pane color tinting uses `zellij action set-pane-color` introduced in newer Zellij releases such as `0.45+`, while pane titles work on any version with `rename-pane`)
+- [jcpsimmons/ponysay-rust](https://github.com/jcpsimmons/ponysay-rust) (`brew install jcpsimmons/tap/ponysay-rust`) — required for the startup splash (`"welcome to mogmux. i love you."`, no fallback)
 - Python 3.11+
 - At least one agent CLI (`agy`, `claude`, `codex`, etc.)
 

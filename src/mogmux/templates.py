@@ -679,7 +679,11 @@ def launch_template(
         or bool(fresh)
     )
     if should_play_splash(effective_cfg, is_new_session=is_new_session, no_splash=no_splash):
-        play_splash(effective_cfg)
+        try:
+            play_splash(effective_cfg)
+        except RuntimeError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     if target_session in existing:
         is_exited = existing[target_session]

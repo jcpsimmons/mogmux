@@ -809,7 +809,11 @@ def _cmd_launch(args: argparse.Namespace) -> int:
         is_new_session=is_new_session,
         no_splash=bool(getattr(args, "no_splash", False)),
     ):
-        play_splash(cfg)
+        try:
+            play_splash(cfg)
+        except RuntimeError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     if session in existing:
         is_exited = existing[session]
@@ -1548,7 +1552,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_splash = sub.add_parser(
         "splash",
-        help="Preview the fullscreen animated MOGMUX + Gigachad intro splash",
+        help="Preview the fullscreen animated ponysay-rust intro splash",
     )
     p_splash.add_argument("--duration", type=float, help="Animation duration in seconds")
     p_splash.add_argument("--static", action="store_true", help="Print final frame once and exit")
