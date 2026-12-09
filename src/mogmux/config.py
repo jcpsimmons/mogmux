@@ -43,6 +43,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "waiting_glyph": "!",
         "fresh_glyph": "○",
         "fresh_title": "new session",
+        "stall_seconds": 300,
+        "stall_glyph": "⏳",
+        "notify_on_waiting_seconds": 0,
         "flash_on_waiting": True,
         "flash_on_done": True,
         "flash_interval": 0.7,
@@ -121,6 +124,9 @@ idle_glyph = "✓"
 waiting_glyph = "!"
 fresh_glyph = "○"             # hollow circle shown after /clear (replaces colored dot)
 fresh_title = "new session"   # pane title shown after /clear
+stall_seconds = 300           # mark working/waiting panes stalled after N seconds (0 disables)
+stall_glyph = "⏳"            # glyph shown when a pane is stalled
+notify_on_waiting_seconds = 0 # send macOS notification after waiting N seconds (0 disables)
 flash_on_waiting = true       # flash pane title on permission or question prompts
 flash_on_done = true          # flash unfocused pane title when a turn finishes
 flash_interval = 0.7          # seconds between flash frames
@@ -249,7 +255,12 @@ def parse_agents_spec(spec: str, cols: int | None = None) -> list[list[str]]:
 
 
 def format_pane_title(
-    cfg: dict[str, Any], agent_name: str, status: str, task_title: str
+    cfg: dict[str, Any],
+    agent_name: str,
+    status: str,
+    task_title: str,
+    *,
+    stalled: bool = False,
 ) -> str:
     """Build the formatted Zellij pane title for an agent slot."""
     agent_cfg = get_agent_config(cfg, agent_name)
@@ -274,6 +285,11 @@ def format_pane_title(
         glyph = status_cfg.get("idle_glyph", "✓")
     elif status == "waiting":
         glyph = status_cfg.get("waiting_glyph", "!")
+
+    if stalled and status in ("working", "waiting"):
+        stall_glyph = str(status_cfg.get("stall_glyph") or "")
+        if stall_glyph:
+            glyph = stall_glyph
 
     parts = []
     if badge_style == "emoji" and agent_cfg.get("emoji"):

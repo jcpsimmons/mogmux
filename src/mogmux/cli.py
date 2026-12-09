@@ -39,6 +39,12 @@ from mogmux.layout import (
 )
 from mogmux.state import delete_pane_state, list_pane_states, save_pane_state, state_dir
 from mogmux.summarizer import run_worker
+from mogmux.timing import (
+    format_elapsed,
+    is_stalled,
+    status_age_seconds,
+    transition_status,
+)
 from mogmux.watcher import apply_fresh_state, ensure_agy_watcher, run_agy_watcher, sync_agy_clears
 from mogmux.zellij import (
     apply_pane_appearance,
@@ -110,11 +116,33 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
     return 0
 
 
+def _build_status_row(
+    cfg: dict[str, Any],
+    pane_id: str,
+    st: dict[str, Any],
+    fallback_title: str = "",
+    *,
+    now: float,
+) -> dict[str, Any]:
+    age_sec = status_age_seconds(st, now=now) if st else None
+    return {
+        "pane_id": pane_id,
+        "agent": st.get("agent", "-"),
+        "status": st.get("status", "-"),
+        "age": format_elapsed(age_sec) if age_sec is not None else "-",
+        "age_seconds": round(age_sec, 1) if age_sec is not None else None,
+        "stalled": is_stalled(cfg, st, now=now) if st else False,
+        "title": st.get("title") or fallback_title,
+        "cwd": st.get("cwd", ""),
+    }
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     session = args.session or os.environ.get("ZELLIJ_SESSION_NAME") or cfg["grid"]["session"]
     panes = list_panes(session)
     states = {str(s.get("pane_id")): s for s in list_pane_states(session)}
+    now = time.time()
 
     rows: list[dict[str, Any]] = []
     if panes:
@@ -123,26 +151,10 @@ def _cmd_status(args: argparse.Namespace) -> int:
                 continue
             pid = str(p.get("id", ""))
             st = states.get(pid) or states.get(f"terminal_{pid}") or {}
-            rows.append(
-                {
-                    "pane_id": pid,
-                    "agent": st.get("agent", "-"),
-                    "status": st.get("status", "-"),
-                    "title": st.get("title") or p.get("title", ""),
-                    "cwd": st.get("cwd", ""),
-                }
-            )
+            rows.append(_build_status_row(cfg, pid, st, str(p.get("title", "")), now=now))
     else:
         for pid, st in sorted(states.items()):
-            rows.append(
-                {
-                    "pane_id": pid,
-                    "agent": st.get("agent", "-"),
-                    "status": st.get("status", "-"),
-                    "title": st.get("title", ""),
-                    "cwd": st.get("cwd", ""),
-                }
-            )
+            rows.append(_build_status_row(cfg, pid, st, now=now))
 
     if args.json:
         print(json.dumps({"session": session, "panes": rows}, indent=2))
@@ -152,11 +164,13 @@ def _cmd_status(args: argparse.Namespace) -> int:
         print(f"No panes found for session {session!r}.")
         return 0
 
+    stall_glyph = str(cfg.get("status", {}).get("stall_glyph") or "⏳")
     print(f"Session: {session}")
-    print(f"{'PANE':<12} {'AGENT':<8} {'STATUS':<9} {'TITLE':<26} {'CWD'}")
+    print(f"{'PANE':<12} {'AGENT':<8} {'STATUS':<9} {'AGE':<11} {'TITLE':<26} {'CWD'}")
     for r in rows:
+        age_cell = f"{r['age']} {stall_glyph}" if r["stalled"] else str(r["age"])
         print(
-            f"{r['pane_id']:<12} {r['agent']:<8} {r['status']:<9} "
+            f"{r['pane_id']:<12} {r['agent']:<8} {r['status']:<9} {age_cell:<11} "
             f"{str(r['title'])[:25]:<26} {r['cwd']}"
         )
     return 0
@@ -358,6 +372,7 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
                 str(st.get("status") or "idle"),
                 str(st.get("title") or ""),
                 reset_if_untinted=True,
+                stalled=is_stalled(cfg, st),
             )
             updated += 1
         elif not pane_tint:
@@ -490,22 +505,20 @@ def _cmd_pane(args: argparse.Namespace) -> int:
     if pane_id:
         label = str(agent_cfg.get("label") or agent_name)
         initial_title = f"{label} · {args.slot}"
-        save_pane_state(
-            session,
-            pane_id,
-            {
-                "pane_id": pane_id,
-                "session": session,
-                "agent": agent_name,
-                "session_id": "",
-                "title": initial_title,
-                "title_source": "fresh",
-                "status": "fresh",
-                "cwd": cwd,
-                "history": [],
-                "updated": time.time(),
-            },
-        )
+        now = time.time()
+        pane_state: dict[str, Any] = {
+            "pane_id": pane_id,
+            "session": session,
+            "agent": agent_name,
+            "session_id": "",
+            "title": initial_title,
+            "title_source": "fresh",
+            "cwd": cwd,
+            "history": [],
+            "updated": now,
+        }
+        transition_status(pane_state, "fresh", now=now)
+        save_pane_state(session, pane_id, pane_state)
         apply_pane_appearance(
             cfg,
             session,
