@@ -351,6 +351,18 @@ def cmd_peek(args: argparse.Namespace) -> int:
     raw_screen = dump_screen(session, term_id, full=full, ansi=ansi)
     tailed = tail_pane_output(raw_screen, lines=lines, keep_ansi=ansi)
 
+    redacted = False
+    try:
+        from mogmux.redact import is_redacted, redact_text, redact_title
+
+        redacted = is_redacted(session)
+    except Exception:
+        redacted = False
+
+    if redacted:
+        title = redact_title(title, slot=pane_id, agent=agent)
+        tailed = [redact_text(ln) for ln in tailed]
+
     if as_json:
         print(
             json.dumps(
@@ -541,6 +553,14 @@ def cmd_digest(args: argparse.Namespace) -> int:
         return 0
 
     now = time.time()
+    redacted = False
+    try:
+        from mogmux.redact import is_redacted, redact_text, redact_title
+
+        redacted = is_redacted(session)
+    except Exception:
+        redacted = False
+
     cards: list[dict[str, Any]] = []
     for item in selected:
         raw_screen = dump_screen(session, item["term_id"])
@@ -548,6 +568,12 @@ def cmd_digest(args: argparse.Namespace) -> int:
         st = item["state"]
         age_sec = status_age_seconds(st, now=now) if st else None
         age_str = format_elapsed(age_sec) if age_sec is not None else ""
+        card_title = (
+            redact_title(item["title"], slot=item["pane_id"], agent=item["agent"])
+            if redacted
+            else item["title"]
+        )
+        card_lines = [redact_text(ln) for ln in tailed] if redacted else tailed
 
         card: dict[str, Any] = {
             "pane_id": item["pane_id"],
@@ -555,14 +581,14 @@ def cmd_digest(args: argparse.Namespace) -> int:
             "agent": item["agent"],
             "status": item["status"],
             "flash_mode": item["flash_mode"],
-            "title": item["title"],
+            "title": card_title,
             "is_focused": item["is_focused"],
             "age": age_str or "-",
-            "lines": tailed,
+            "lines": card_lines,
         }
         if summarize:
             summary, source = _summarize_tail(cfg, tailed, item["cwd"])
-            card["summary"] = summary
+            card["summary"] = redact_text(summary) if redacted else summary
             card["summary_source"] = source
         cards.append(card)
 

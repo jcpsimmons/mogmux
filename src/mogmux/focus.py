@@ -620,6 +620,13 @@ def run_focus_picker(
         pass
 
     try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("popup_open", cfg)
+    except Exception:
+        pass
+
+    try:
         return int(
             curses.wrapper(
                 lambda stdscr: _curses_picker_loop(
@@ -636,6 +643,13 @@ def run_focus_picker(
     except RuntimeError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    finally:
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("popup_close", cfg)
+        except Exception:
+            pass
 
 
 def _resolve_query(args: argparse.Namespace) -> str:

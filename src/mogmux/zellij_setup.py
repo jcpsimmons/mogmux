@@ -16,7 +16,7 @@ from mogmux.layout import kdl_escape
 BLOCK_START = "// >>> mogmux >>>"
 BLOCK_END = "// <<< mogmux <<<"
 
-_KEYBIND_SPECS: tuple[tuple[str, str], ...] = (
+_KEYBIND_SPECS: tuple[tuple[str, str | tuple[str, ...]], ...] = (
     ("Alt Shift n", "next"),
     ("Alt Shift f", "focus"),
     ("Alt Shift i", "inbox"),
@@ -24,6 +24,10 @@ _KEYBIND_SPECS: tuple[tuple[str, str], ...] = (
     ("Alt Shift b", "balance"),
     ("Alt Shift a", "add"),
     ("Alt Shift x", "close"),
+    ("Alt Shift m", "blast"),
+    ("Alt Shift d", "diff"),
+    ("Alt Shift r", ("redact", "toggle")),
+    ("Alt Shift s", ("sound", "toggle")),
 )
 
 
@@ -62,8 +66,10 @@ def render_zellij_block(
         lines.append("keybinds {")
         lines.append('    shared_except "locked" {')
         for key, subcmd in _KEYBIND_SPECS:
+            args_tuple = (subcmd,) if isinstance(subcmd, str) else subcmd
+            args_str = " ".join(f'"{kdl_escape(part)}"' for part in args_tuple)
             lines.append(
-                f'        bind "{key}" {{ Run "{escaped_bin}" "{subcmd}" '
+                f'        bind "{key}" {{ Run "{escaped_bin}" {args_str} '
                 "{ floating true; close_on_exit true; }; }"
             )
         lines.append("    }")

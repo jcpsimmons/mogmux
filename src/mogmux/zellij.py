@@ -477,8 +477,27 @@ def apply_pane_appearance(
     """Update both the Zellij pane title and optional color tint for the given pane."""
     if not pane_id:
         return
-    effective_title = pane_title_with_git(cfg, task_title, cwd) if cwd else task_title
-    formatted = format_pane_title(cfg, agent_name, status, effective_title, stalled=stalled)
+    redacted = False
+    try:
+        from mogmux.redact import is_redacted
+
+        redacted = is_redacted(session)
+    except Exception:
+        redacted = False
+    effective_title = (
+        task_title
+        if redacted
+        else (pane_title_with_git(cfg, task_title, cwd) if cwd else task_title)
+    )
+    formatted = format_pane_title(
+        cfg,
+        agent_name,
+        status,
+        effective_title,
+        stalled=stalled,
+        redacted=redacted,
+        slot=pane_id,
+    )
     rename_pane(session, pane_id, formatted)
 
     if not cfg.get("grid", {}).get("pane_tint", False):

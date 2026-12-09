@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 from mogmux.closer import execute_close
 from mogmux.config import format_pane_title, load_config
+from mogmux.context_meter import format_context_badge, heat_tier, read_context_metrics
 from mogmux.gitinfo import format_git_badge, get_git_info, pane_title_with_git
 from mogmux.layout import parse_terminal_command
 from mogmux.peek import tail_pane_output
@@ -38,7 +39,7 @@ _AGENT_EMOJIS: dict[str, str] = {
 }
 _VALID_STATUSES = frozenset({"waiting", "working", "idle", "fresh"})
 _FOOTER_HINTS = (
-    "[Enter] focus [z] zoom [p] peek [c] clear [x] close [i] inbox [b] bal [q] quit"
+    "[Enter] foc [z] zm [p] pk [c] clr [x] cls [i] inb [s] sfx [v] red [q] quit"
 )
 
 
@@ -153,11 +154,21 @@ def _build_row(
         except (TypeError, ValueError):
             updated = None
 
-    age_str = _format_age(max(0.0, now_ts - updated)) if updated is not None else "-"
+    age_sec = max(0.0, now_ts - updated) if updated is not None else None
+    age_str = _format_age(age_sec) if age_sec is not None else "-"
+    heat = heat_tier(status, age_sec, cfg)
+
+    context_badge = ""
+    if agent not in ("", "-"):
+        try:
+            metrics = read_context_metrics(agent, str(state.get("session_id") or ""), cwd)
+            context_badge = format_context_badge(metrics)
+        except Exception:
+            context_badge = ""
 
     if agent not in ("", "-") and status in _VALID_STATUSES:
         effective_title = pane_title_with_git(cfg, title, cwd) if cwd else title
-        formatted_title = format_pane_title(cfg, agent, status, effective_title)
+        formatted_title = format_pane_title(cfg, agent, status, effective_title, heat=heat)
     else:
         formatted_title = title
 
@@ -174,6 +185,8 @@ def _build_row(
         "is_focused": is_focused,
         "updated": updated,
         "age_str": age_str,
+        "heat": heat,
+        "context_badge": context_badge,
         "formatted_title": formatted_title,
     }
 
@@ -318,6 +331,8 @@ def render_dashboard_lines(
     selected: int = 0,
     width: int = 100,
     status_msg: str = "",
+    sound_on: bool | None = None,
+    redacted: bool = False,
 ) -> list[str]:
     """Render a deterministic plain-text table snapshot of dashboard rows."""
     width = max(1, int(width))
@@ -332,9 +347,18 @@ def render_dashboard_lines(
         f"({counts['waiting']} waiting, {counts['working']} working, "
         f"{counts['idle']} idle, {counts['fresh']} fresh)"
     )
+    header_flags: list[str] = []
+    if sound_on is not None:
+        header_flags.append("[SOUND:ON]" if sound_on else "[SOUND:OFF]")
+    if redacted:
+        header_flags.append("[REDACT]")
+    if header_flags:
+        header = f"{header} {' '.join(header_flags)}"
 
     has_branch = any(bool(str(r.get("branch") or "").strip()) for r in rows)
-    fixed_prefix = 27  # selector(5) + sp(1) + badge(7) + sp(1) + agent(6) + sp(1) + age(4) + sp(2)
+    has_context = any(bool(str(r.get("context_badge") or "").strip()) for r in rows)
+    ctx_col_w = 6 if has_context else 0  # "  CTX " (4-5 chars + 2 gap)
+    fixed_prefix = 27 + (ctx_col_w if has_context else 0)  # selector(5)+sp+badge(7)+sp+agent(6)+sp+age(4)+[+ctx]+sp(2)
 
     if has_branch:
         max_branch = max(
@@ -370,10 +394,11 @@ def render_dashboard_lines(
         f"{'  #':<5} "
         f"{_pad_display('STATUS', 7)} "
         f"{_pad_display('AGENT', 6)} "
-        f"{'AGE':>4}  "
-        f"{_pad_display('TITLE', title_w)}  "
-        f"{_pad_display('DIR', cwd_w)}"
+        f"{'AGE':>4}"
     )
+    if has_context:
+        col_header = f"{col_header} {'CTX':>5}"
+    col_header = f"{col_header}  {_pad_display('TITLE', title_w)}  {_pad_display('DIR', cwd_w)}"
     if has_branch:
         col_header = f"{col_header}  {_pad_display('BRANCH', branch_w)}"
     if prompt_w >= 6:
@@ -401,14 +426,18 @@ def render_dashboard_lines(
             cwd_base = _cwd_basename(str(row.get("cwd") or ""))
             prompt = " ".join(str(row.get("last_prompt") or "").split())
 
+            ctx_badge = str(row.get("context_badge") or "")
+            age_col = _truncate_display(age_str, 4)
+
             line = (
                 f"{prefix} "
                 f"{_pad_display(badge, 7)} "
                 f"{_pad_display(agent, 6)} "
-                f"{_truncate_display(age_str, 4):>4}  "
-                f"{_pad_display(title, title_w)}  "
-                f"{_pad_display(cwd_base, cwd_w)}"
+                f"{age_col:>4}"
             )
+            if has_context:
+                line = f"{line} {_truncate_display(ctx_badge or '-', 5):>5}"
+            line = f"{line}  {_pad_display(title, title_w)}  {_pad_display(cwd_base, cwd_w)}"
             if has_branch:
                 branch_text = str(row.get("branch") or "-")
                 line = f"{line}  {_pad_display(branch_text, branch_w)}"
@@ -558,12 +587,24 @@ def _curses_loop(
 
         max_y, max_x = stdscr.getmaxyx()
         draw_width = max(1, max_x - 1)
+        sound_flag = None
+        redact_flag = False
+        try:
+            from mogmux.atari_sfx import is_sound_enabled
+            from mogmux.redact import is_redacted
+
+            sound_flag = is_sound_enabled(cfg)
+            redact_flag = is_redacted(session)
+        except Exception:
+            pass
         lines = render_dashboard_lines(
             session,
             rows,
             selected=selected,
             width=draw_width,
             status_msg=status_msg,
+            sound_on=sound_flag,
+            redacted=redact_flag,
         )
         _draw_curses_frame(
             stdscr,
@@ -715,6 +756,29 @@ def _curses_loop(
                 missing_msg="Inbox unavailable",
             )
             continue
+        if ch in (ord("s"), ord("S")):
+            try:
+                from mogmux.atari_sfx import is_sound_enabled, play_cue, set_sound_enabled
+
+                next_state = not is_sound_enabled(cfg)
+                set_sound_enabled(next_state)
+                if next_state:
+                    play_cue("popup_open", cfg)
+                status_msg = f"Atari sound {'on' if next_state else 'off'}"
+            except Exception as exc:
+                status_msg = f"Sound toggle error: {exc}"
+            continue
+        if ch in (ord("v"), ord("V")):
+            try:
+                from mogmux.redact import is_redacted, refresh_redacted_panes, set_redacted
+
+                next_red = not is_redacted(session)
+                set_redacted(next_red, session=session)
+                refresh_redacted_panes(session, cfg)
+                status_msg = f"Privacy redact {'on' if next_red else 'off'}"
+            except Exception as exc:
+                status_msg = f"Redact toggle error: {exc}"
+            continue
 
 
 def _run_captured_cli_action(fn: Callable[[argparse.Namespace], int], ns: argparse.Namespace) -> str:
@@ -811,18 +875,32 @@ def run_dashboard(
         pass
 
     resolved_actions = dict(actions or {})
-    return int(
-        curses.wrapper(
-            lambda stdscr: _curses_loop(
-                stdscr,
-                session,
-                cfg,
-                interval=interval,
-                keep_open=keep_open,
-                actions=resolved_actions,
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("popup_open", cfg)
+    except Exception:
+        pass
+    try:
+        return int(
+            curses.wrapper(
+                lambda stdscr: _curses_loop(
+                    stdscr,
+                    session,
+                    cfg,
+                    interval=interval,
+                    keep_open=keep_open,
+                    actions=resolved_actions,
+                )
             )
         )
-    )
+    finally:
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("popup_close", cfg)
+        except Exception:
+            pass
 
 
 def cmd_top(

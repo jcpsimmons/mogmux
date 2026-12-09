@@ -361,6 +361,12 @@ def execute_close(
             if term_id != norm_id and pane_state_path(session, term_id).is_file():
                 delete_pane_state(session, term_id)
             log(f"[{session}] closed pane {term_id} (status={status}, title={title!r})")
+            try:
+                from mogmux.atari_sfx import play_cue
+
+                play_cue("pane_close")
+            except Exception:
+                pass
 
         results.append(
             {

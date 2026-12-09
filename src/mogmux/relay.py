@@ -517,6 +517,12 @@ def relay_between_panes(
                 ),
                 cwd=src_meta["cwd"],
             )
+            try:
+                from mogmux.atari_sfx import play_cue
+
+                play_cue("working")
+            except Exception:
+                pass
 
     return {
         "session": session,

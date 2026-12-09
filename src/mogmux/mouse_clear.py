@@ -685,6 +685,13 @@ def cmd_clear_at(args: argparse.Namespace) -> int:
             is_agent=agent_ok,
         )
 
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("clear", cfg)
+    except Exception:
+        pass
+
     _emit_clear_result(
         {
             "ok": True,

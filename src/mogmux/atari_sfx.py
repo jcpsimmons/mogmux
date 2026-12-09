@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover
 from mogmux import alerts as _alerts
 from mogmux.alerts import is_dnd_active as _orig_is_dnd_active
 from mogmux.config import load_config
-from mogmux.state import log, state_dir
+from mogmux.state import list_pane_states, log, state_dir
 
 is_dnd_active = _orig_is_dnd_active
 
@@ -78,6 +78,7 @@ __all__ = [
     "record_ack_combo",
     "check_and_update_cue_cooldown",
     "play_cue",
+    "play_working_or_overdrive",
     "cmd_sound",
 ]
 
@@ -504,6 +505,23 @@ def play_cue(
     except Exception as exc:
         log(f"atari_sfx play_cue({cue!r}) failed: {exc}")
         return False
+
+
+def play_working_or_overdrive(
+    session: str,
+    cfg: dict[str, Any] | None = None,
+) -> bool:
+    """Play ``overdrive_6up`` when all >=4 active panes are working, else ``working_rev``."""
+    try:
+        if not is_sound_enabled(cfg):
+            return False
+        states = list_pane_states(session)
+        active = [st for st in states if st.get("status") != "fresh"]
+        working_count = sum(1 for st in active if st.get("status") == "working")
+        cue = "overdrive_6up" if len(active) >= 4 and working_count == len(active) else "working"
+        return play_cue(cue, cfg)
+    except Exception:
+        return play_cue("working", cfg)
 
 
 def _sound_status_payload(cfg: dict[str, Any], cfg_override: str | None = None) -> dict[str, Any]:

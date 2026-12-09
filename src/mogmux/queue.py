@@ -455,6 +455,14 @@ def process_queues_once(
         if result is not None:
             dispatched.append(result)
 
+    if dispatched:
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("working", cfg)
+        except Exception:
+            pass
+
     return dispatched
 
 

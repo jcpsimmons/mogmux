@@ -1597,18 +1597,33 @@ def run_diff(
     except locale.Error:
         pass
 
-    return int(
-        curses.wrapper(
-            lambda stdscr: _curses_loop(
-                stdscr,
-                session,
-                effective_cfg,
-                dirty_only=dirty_only,
-                pane_filter=pane_filter,
-                interval=interval,
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("popup_open", effective_cfg)
+    except Exception:
+        pass
+
+    try:
+        return int(
+            curses.wrapper(
+                lambda stdscr: _curses_loop(
+                    stdscr,
+                    session,
+                    effective_cfg,
+                    dirty_only=dirty_only,
+                    pane_filter=pane_filter,
+                    interval=interval,
+                )
             )
         )
-    )
+    finally:
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("popup_close", effective_cfg)
+        except Exception:
+            pass
 
 
 def build_diff_parser() -> argparse.ArgumentParser:

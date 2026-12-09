@@ -500,6 +500,12 @@ def zoom_pane_at(
         )
 
     now_fullscreen = not was_fullscreen
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("balance", effective_cfg)
+    except Exception:
+        pass
     return {
         "ok": True,
         "action": "zoom-at",
@@ -680,6 +686,12 @@ def clone_pane_at(
         )
 
     new_id = pane_id_or_err or None
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("pane_add", effective_cfg)
+    except Exception:
+        pass
     return {
         "ok": True,
         "action": "clone-at",

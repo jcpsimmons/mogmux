@@ -311,6 +311,7 @@ def blast_prompt(
     sleeper = time.sleep if sleep_fn is _DEFAULT_SLEEP else sleep_fn
     delay_sec = stagger_val / 1000.0
     results: list[dict[str, Any]] = []
+    any_sent = False
 
     for idx, target in enumerate(target_list):
         raw_id = target.get("pane_id")
@@ -330,6 +331,7 @@ def blast_prompt(
             ok = bool(_send_to_pane(session, term_id, text, press_enter=press_enter))
             sent = ok
             if ok:
+                any_sent = True
                 _record_event(
                     str(session or ""),
                     term_id,
@@ -353,6 +355,14 @@ def blast_prompt(
 
         if not dry_run and delay_sec > 0 and idx < len(target_list) - 1:
             sleeper(delay_sec)
+
+    if any_sent:
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("working")
+        except Exception:
+            pass
 
     return results
 

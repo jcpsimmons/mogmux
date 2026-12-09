@@ -699,18 +699,33 @@ def run_inbox(
     except locale.Error:
         pass
 
-    return int(
-        curses.wrapper(
-            lambda stdscr: _curses_loop(
-                stdscr,
-                session,
-                cfg,
-                include_idle=include_idle,
-                interval=interval,
-                dump_fn=dump_fn,
+    try:
+        from mogmux.atari_sfx import play_cue
+
+        play_cue("popup_open", cfg)
+    except Exception:
+        pass
+
+    try:
+        return int(
+            curses.wrapper(
+                lambda stdscr: _curses_loop(
+                    stdscr,
+                    session,
+                    cfg,
+                    include_idle=include_idle,
+                    interval=interval,
+                    dump_fn=dump_fn,
+                )
             )
         )
-    )
+    finally:
+        try:
+            from mogmux.atari_sfx import play_cue
+
+            play_cue("popup_close", cfg)
+        except Exception:
+            pass
 
 
 def cmd_inbox(args: argparse.Namespace) -> int:
