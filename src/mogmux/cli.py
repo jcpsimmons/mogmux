@@ -23,6 +23,7 @@ from mogmux.config import (
     load_config,
     parse_agents_spec,
 )
+from mogmux.doctor import cmd_doctor
 from mogmux.flasher import run_flasher
 from mogmux.hooks import (
     handle_hook,
@@ -37,7 +38,13 @@ from mogmux.layout import (
     generate_layout_kdl,
     parse_terminal_command,
 )
-from mogmux.state import delete_pane_state, list_pane_states, save_pane_state, state_dir
+from mogmux.state import (
+    delete_pane_state,
+    list_pane_states,
+    prune_stale_pane_states,
+    save_pane_state,
+    state_dir,
+)
 from mogmux.summarizer import run_worker
 from mogmux.watcher import apply_fresh_state, ensure_agy_watcher, run_agy_watcher, sync_agy_clears
 from mogmux.zellij import (
@@ -46,6 +53,7 @@ from mogmux.zellij import (
     close_pane,
     current_tab_info,
     delete_session,
+    extract_live_pane_ids,
     focus_pane_id,
     list_panes,
     list_sessions,
@@ -114,6 +122,9 @@ def _cmd_status(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     session = args.session or os.environ.get("ZELLIJ_SESSION_NAME") or cfg["grid"]["session"]
     panes = list_panes(session)
+    live_ids = extract_live_pane_ids(panes)
+    if live_ids:
+        prune_stale_pane_states(session, live_ids)
     states = {str(s.get("pane_id")): s for s in list_pane_states(session)}
 
     rows: list[dict[str, Any]] = []
@@ -333,6 +344,9 @@ def _cmd_refresh(args: argparse.Namespace) -> int:
         print(f"No open panes found for session {session!r}.", file=sys.stderr)
         return 1
 
+    live_ids = extract_live_pane_ids(panes)
+    if live_ids:
+        prune_stale_pane_states(session, live_ids)
     sync_agy_clears(session, cfg)
     states = {str(s.get("pane_id")): s for s in list_pane_states(session)}
     if any(st.get("agent") == "agy" for st in states.values()):
@@ -692,6 +706,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p_refresh.add_argument("--no-tint", action="store_true", default=argparse.SUPPRESS)
     p_refresh.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_doctor = sub.add_parser(
+        "doctor",
+        help="Check Zellij, config, hooks, summarizer, watcher, and stale state",
+    )
+    p_doctor.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_doctor.add_argument(
+        "--fix",
+        action="store_true",
+        help="Start missing agy watcher and prune orphaned pane states",
+    )
+    p_doctor.add_argument("--json", action="store_true", help="Output JSON report")
+    p_doctor.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_completion = sub.add_parser("completion", help="Print shell completion script (zsh)")
     p_completion.add_argument("shell", choices=["zsh"], help="Target shell")
 
@@ -753,6 +780,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_balance(args)
     if cmd == "refresh":
         return _cmd_refresh(args)
+    if cmd == "doctor":
+        return cmd_doctor(args, mogmux_bin=_resolve_mogmux_bin())
     if cmd == "completion":
         sys.stdout.write(render_completion(args.shell))
         return 0
