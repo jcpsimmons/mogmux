@@ -135,6 +135,7 @@ class SplashTests(unittest.TestCase):
                 mock.patch("mogmux.cli.list_sessions", return_value=[]),
                 mock.patch("mogmux.cli.should_play_splash", return_value=True) as mock_should,
                 mock.patch("mogmux.cli.play_splash") as mock_play,
+                mock.patch("mogmux.cli.ensure_mouse_daemon"),
                 mock.patch("os.execvp"),
             ):
                 main(["--config", "/nonexistent.toml"])
@@ -149,6 +150,7 @@ class SplashTests(unittest.TestCase):
                 mock.patch("mogmux.cli.list_sessions", return_value=[("mogmux", False)]),
                 mock.patch("mogmux.cli.should_play_splash", return_value=False) as mock_should_re,
                 mock.patch("mogmux.cli.play_splash") as mock_play_re,
+                mock.patch("mogmux.cli.ensure_mouse_daemon"),
                 mock.patch("os.execvp"),
             ):
                 main(["--no-splash", "--config", "/nonexistent.toml"])
