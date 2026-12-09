@@ -70,6 +70,7 @@ class FlasherAndColorTests(unittest.TestCase):
                         "mogmux.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
+                    mock.patch("mogmux.attention.set_pane_color", return_value=True),
                 ):
                     run_flasher(
                         "mogmux",
@@ -121,6 +122,7 @@ class FlasherAndColorTests(unittest.TestCase):
                         "mogmux.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
+                    mock.patch("mogmux.attention.set_pane_color", return_value=True),
                 ):
                     run_flasher(
                         "mogmux",
