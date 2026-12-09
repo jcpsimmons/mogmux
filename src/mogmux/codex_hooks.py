@@ -16,12 +16,14 @@ from mogmux.hooks import (
     _clear_flash,
     _default_title,
     _is_ignored_slash_command,
+    _is_title_locked,
     _should_spawn_worker,
     _spawn_flasher,
     _spawn_worker,
 )
 from mogmux.state import delete_pane_state, load_pane_state, save_pane_state
 from mogmux.summarizer import clean_words
+from mogmux.timing import transition_status
 from mogmux.watcher import CLEAR_COMMANDS, apply_fresh_state
 from mogmux.zellij import apply_pane_appearance, pane_focus_state, set_pane_color
 
@@ -204,7 +206,8 @@ def _enter_waiting(
     config_override: str | None,
 ) -> None:
     status_cfg = cfg.get("status", {})
-    state["status"] = "waiting"
+    now = time.time()
+    transition_status(state, "waiting", now=now)
     if not state.get("title"):
         state["title"] = session_title or _default_title(cfg, _AGENT, cwd)
     flash_token = (
@@ -214,7 +217,7 @@ def _enter_waiting(
     )
     if not flash_token:
         _clear_flash(state)
-    state["updated"] = time.time()
+    state["updated"] = now
     save_pane_state(session, pane_id, state)
     apply_pane_appearance(cfg, session, pane_id, _AGENT, "waiting", state["title"])
     if flash_token:
@@ -300,10 +303,12 @@ def handle_codex_hook(
         if source == "clear":
             apply_fresh_state(cfg, session, pane_id, _AGENT, session_id=sid, cwd=cwd)
             return
-        if source == "startup" and not session_title:
+        if source == "startup" and not session_title and not _is_title_locked(state):
             if state.get("status") == "fresh" and state.get("title"):
+                now = time.time()
+                transition_status(state, "fresh", now=now)
                 state["session_id"] = sid
-                state["updated"] = time.time()
+                state["updated"] = now
                 save_pane_state(session, pane_id, state)
                 apply_pane_appearance(
                     cfg,
@@ -318,15 +323,16 @@ def handle_codex_hook(
             apply_fresh_state(cfg, session, pane_id, _AGENT, session_id=sid, cwd=cwd)
             return
         _clear_flash(state)
-        if not (
+        if not _is_title_locked(state) and not (
             source == "compact"
             and state.get("title")
             and state.get("title_source") in ("llm", "session")
         ):
             state["title"] = session_title or _default_title(cfg, _AGENT, cwd)
             state["title_source"] = "session" if session_title else "default"
-        state["status"] = "idle"
-        state["updated"] = time.time()
+        now = time.time()
+        transition_status(state, "idle", now=now)
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
         apply_pane_appearance(
             cfg,
@@ -352,9 +358,13 @@ def handle_codex_hook(
         if prompt.lower() in CLEAR_COMMANDS:
             apply_fresh_state(cfg, session, pane_id, _AGENT, session_id="", cwd=cwd)
             return
+        was_alert = state.get("status") == "waiting" or bool(state.get("flash_token"))
         _clear_flash(state)
-        state["status"] = "working"
-        if not state.get("title") or state.get("title_source") in ("default", "fresh"):
+        now = time.time()
+        transition_status(state, "working", now=now)
+        if not _is_title_locked(state) and (
+            not state.get("title") or state.get("title_source") in ("default", "fresh")
+        ):
             if session_title:
                 state["title"] = session_title
                 state["title_source"] = "session"
@@ -372,14 +382,22 @@ def handle_codex_hook(
                 "cwd": cwd,
                 "session_id": sid,
             }
-            state["busy"] = time.time()
+            state["busy"] = now
             spawn = True
         if prompt and not _is_ignored_slash_command(prompt):
             state["history"] = (history + [prompt[:300]])[-4:]
 
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, _AGENT, "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            _AGENT,
+            "working",
+            state["title"],
+            reset_if_untinted=was_alert,
+        )
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         return
@@ -391,13 +409,23 @@ def handle_codex_hook(
             and not state.get("flash_token")
         ):
             return
+        was_alert = state.get("status") == "waiting" or bool(state.get("flash_token"))
         _clear_flash(state)
-        state["status"] = "working"
+        now = time.time()
+        transition_status(state, "working", now=now)
         if not state.get("title"):
             state["title"] = session_title or _default_title(cfg, _AGENT, cwd)
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, _AGENT, "working", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            _AGENT,
+            "working",
+            state["title"],
+            reset_if_untinted=was_alert,
+        )
         return
 
     if event == "PermissionRequest":
@@ -419,7 +447,9 @@ def handle_codex_hook(
 
     if event == "Stop":
         was_active = state.get("status") in ("working", "waiting")
-        state["status"] = "idle"
+        was_alert = state.get("status") == "waiting" or bool(state.get("flash_token"))
+        now = time.time()
+        transition_status(state, "idle", now=now)
         if not state.get("title"):
             state["title"] = session_title or _default_title(cfg, _AGENT, cwd)
         flash_token: str | None = None
@@ -431,9 +461,17 @@ def handle_codex_hook(
             flash_token = _begin_flash(state, "done")
         else:
             _clear_flash(state)
-        state["updated"] = time.time()
+        state["updated"] = now
         save_pane_state(session, pane_id, state)
-        apply_pane_appearance(cfg, session, pane_id, _AGENT, "idle", state["title"])
+        apply_pane_appearance(
+            cfg,
+            session,
+            pane_id,
+            _AGENT,
+            "idle",
+            state["title"],
+            reset_if_untinted=was_alert and not flash_token,
+        )
         if flash_token:
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override

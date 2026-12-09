@@ -16,8 +16,10 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 
 - **Instant 3×2 grid + `mog balance`:** launch 3 `agy` panes on top and 3 `claude` panes on bottom (or any N×M layout), and run `mog balance` anytime to snap any number of open panes into balanced rows (4→2+2, 5→2+3, 6→3+3) without killing running agents.
 - **Native terminal color scheme by default:** keeps your regular terminal theme untouched for chat readability (`pane_tint = false`), using clean header badges (`🔵` AGY, `🟠` Claude, `🟢` Codex, or ASCII `[AGY]`/`[CC]`/`[CDX]`). Subtle opt-in background tints are still available via `pane_tint = true` or `mog --tint`.
-- **Flashing pane titles when waiting on you:** pane headers flash `🔴 WAIT !` on permission prompts and `ask_question` dialogs, and flash `🟡 READY ·` on unfocused panes when a turn finishes (stopping automatically the moment you focus that pane or send a prompt).
-- **Clean `/clear` reset:** running `/clear` (or `/new` in `agy`) resets the pane title to `○ new session` with a hollow circle instead of the colored agent dot, ready for the next task.
+- **Flashing + light-mode attention cues:** unfocused `waiting` panes snap to crisp warm light mode (`#F5F1E6` / `#16181D`) and flash `🔴 WAIT !` (and unfocused `done` panes snap to cool light mode `#EBF2F7` + flash `🟡 READY ·`), then snap straight back to dark/native colors the instant you focus or respond.
+- **Fast navigation & live dashboard:** run `mog next` to jump straight to the next pane needing you, `mog top` (or `mog status -w`) for an interactive live TUI dashboard, `mog add [agent]` to spawn + auto-balance a new pane, `mog rename` / `mog pin` to lock a manual title, and `mog send` to dispatch commands across panes.
+- **Full `agy` / `claude` / `codex` parity + `Ctrl+Z` job control:** lifecycle hooks for all three CLIs, interactive `zsh` job control (`Ctrl+Z`, `jobs`, `fg`), workspace presets (`mog preset`), `mog setup-zellij`, and `mog doctor --fix`.
+- **Clean `/clear` reset:** running `/clear` (or `/new` in `agy`/`codex`) resets the pane title to `○ new session` with a hollow circle instead of the colored agent dot, ready for the next task.
 - **Live 1-3 word pane titles:** summarized in the background without adding turn latency.
 - **Zero third-party Python dependencies:** Python 3.11+ stdlib only.
 - **Flexible summarizer fallback chain:** OpenRouter, Vercel AI Gateway, OpenAI, Anthropic, `claude -p --model haiku`, custom OpenAI-compatible local/hosted endpoints, or an offline keyword heuristic.
@@ -59,8 +61,27 @@ mog --agents claude:4,codex:2 --cols 3
 # Launch in a specific directory, or replace an existing session
 mog -C ~/code/my-app --fresh
 
-# Inspect live pane titles and states
+# Inspect live pane titles, states, and elapsed age (or launch live TUI dashboard)
 mog status
+mog top                  # or: mog status -w
+
+# Jump directly to the next pane waiting/ready for you
+mog next
+
+# Spawn a new pane in the active tab and auto-balance the grid
+mog add claude -C ~/code/my-app
+
+# Lock a manual pane title (prevent auto-retitle) or unlock it
+mog rename "auth refactor"
+mog unpin
+
+# Batch-send a command or prompt across panes
+mog send --idle "/clear"
+mog send --all "/compact" --yes
+
+# Save and launch named multi-repo workspace presets
+mog preset save work
+mog --preset work
 
 # Snap open tiled panes in the active tab into balanced equal rows (e.g. 5 -> 2 + 3)
 mog balance
@@ -69,6 +90,10 @@ mog balance --cols 1   # equal-height rows
 
 # Re-apply titles and color settings to all open panes (resets tint when pane_tint = false)
 mog refresh
+
+# Diagnostics, automatic stale-pane GC, and optional Zellij UX keybinds
+mog doctor --fix
+mog setup-zellij       # sets mouse_hover_effects false + Alt+Shift shortcuts in Zellij config.kdl
 
 # Print zsh autocompletion script (installed automatically by ./install.sh)
 mog completion zsh
@@ -84,15 +109,16 @@ mog --dry-run
 Run `mog init` to generate `~/.config/mogmux/config.toml`. Highlights:
 
 - **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `pane_tint` (`false` by default to preserve your terminal theme), and `shell_on_exit`.
-- **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `fresh_glyph` (`○`), `fresh_title` (`new session`), `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
+- **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `fresh_glyph` (`○`), `fresh_title` (`new session`), `stall_seconds` (`300`), `stall_glyph` (`⏳`), `notify_on_waiting_seconds`, `attention_style` (`"light"`, `"pulse"`, `"amber"`, or `"none"`), `attention_bg` / `attention_fg`, `ready_bg` / `ready_fg`, `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
+- **`[presets.<name>]`**: saved via `mog preset save <name>` (`session`, `rows`, `slot_cwds`) and launched via `mog --preset <name>`.
 - **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM / Ollama / LM Studio server.
 - **`[agents.<name>]`**: override `command`, `args` (for example `args = ["--dangerously-skip-permissions"]`), `emoji`, `ascii_badge`, `idle_bg`, `working_bg`, and `fg`, or add your own custom agent sections.
 
 ## How It Works
 
 1. `mog` generates a Zellij KDL layout and starts a named session where each pane runs `mog _pane`.
-2. `_pane` sets the initial title + tint, runs your agent CLI directly, and drops to an interactive shell (resetting pane color) if the agent exits.
-3. Lifecycle hooks (`SessionStart`, `PreInvocation`/`UserPromptSubmit`, `PermissionRequest`, `Notification`, `PostToolUse`, `Stop`, `SessionEnd`) only activate when `ZELLIJ_PANE_ID` is present, leaving normal non-Zellij terminals untouched.
+2. `_pane` sets the initial title + tint, launches your agent CLI as a real foreground `zsh` job (supporting `Ctrl+Z`, `jobs`, `fg`), and resets pane color/title when the agent exits.
+3. Lifecycle hooks (`SessionStart`, `PreInvocation`/`UserPromptSubmit`, `PermissionRequest`, `Notification`, `PostToolUse`, `Stop`, `SessionEnd`) for `agy`, `claude`, and `codex` only activate when `ZELLIJ_PANE_ID` is present, leaving normal non-Zellij terminals untouched.
 4. On new or shifted prompts, the hook spawns a detached `mog _worker` that picks a 1-3 word lowercase task label and updates the pane title and color via `zellij action`.
 
 ## Uninstall

@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from mogmux.cli import main
+from mogmux.codex_hooks import install_codex_hooks
 from mogmux.config import DEFAULT_CONFIG_TOML, load_config
 from mogmux.doctor import run_doctor
 from mogmux.hooks import install_agy_hooks, install_claude_hooks
@@ -159,6 +160,7 @@ class DoctorTests(unittest.TestCase):
             "HOME": str(tmp_path),
             "CLAUDE_CONFIG_DIR": str(tmp_path / ".claude"),
             "GEMINI_CONFIG_DIR": str(tmp_path / ".gemini" / "config"),
+            "CODEX_HOME": str(tmp_path / ".codex"),
             "MOGMUX_CONFIG": str(tmp_path / ".config" / "mogmux" / "config.toml"),
             "OPENROUTER_API_KEY": "",
             "AI_GATEWAY_API_KEY": "",
@@ -178,8 +180,10 @@ class DoctorTests(unittest.TestCase):
 
             claude_dir = root / ".claude"
             gemini_dir = root / ".gemini"
+            codex_dir = root / ".codex"
             install_claude_hooks("/usr/local/bin/mog", claude_dir=claude_dir)
             install_agy_hooks("/usr/local/bin/mog", gemini_dir=gemini_dir)
+            install_codex_hooks("/usr/local/bin/mog", codex_dir=codex_dir)
 
             comp_path = root / ".zsh" / "completions" / "_mog"
             comp_path.parent.mkdir(parents=True, exist_ok=True)
@@ -208,6 +212,7 @@ class DoctorTests(unittest.TestCase):
                     "config",
                     "claude_hooks",
                     "agy_hooks",
+                    "codex_hooks",
                     "summarizer",
                     "watcher",
                     "stale_panes",
@@ -390,7 +395,7 @@ class DoctorTests(unittest.TestCase):
                 payload = json.loads(raw_json)
                 self.assertTrue(payload["ok"])
                 self.assertEqual(payload["session"], "beta")
-                self.assertEqual(len(payload["checks"]), 8)
+                self.assertEqual(len(payload["checks"]), 9)
                 self.assertFalse(pane_state_path("beta", "99").exists())
 
                 # Verify text table badges ([OK], [WARN]) without --json
@@ -420,6 +425,9 @@ class DoctorTests(unittest.TestCase):
             gemini_dir = root / ".gemini" / "config"
             gemini_dir.mkdir(parents=True)
             (gemini_dir / "hooks.json").write_text("{bad", encoding="utf-8")
+            codex_dir = root / ".codex"
+            codex_dir.mkdir(parents=True)
+            (codex_dir / "hooks.json").write_text("{bad", encoding="utf-8")
 
             env = self._clean_env(root, {"OPENROUTER_API_KEY": "secret-val"})
             with mock.patch.dict(os.environ, env, clear=False):
@@ -436,6 +444,7 @@ class DoctorTests(unittest.TestCase):
             by_name = {c["name"]: c for c in rep["checks"]}
             self.assertEqual(by_name["claude_hooks"]["status"], "fail")
             self.assertEqual(by_name["agy_hooks"]["status"], "fail")
+            self.assertEqual(by_name["codex_hooks"]["status"], "fail")
 
     def test_partial_hooks_empty_list_panes_fix_and_all_env_keys(self) -> None:
         from mogmux.doctor import _zsh_completion_paths

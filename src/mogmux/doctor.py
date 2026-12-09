@@ -10,7 +10,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from mogmux import hooks
+from mogmux import codex_hooks, hooks
 from mogmux.config import DEFAULT_CONFIG, config_path, load_config
 from mogmux.state import (
     list_pane_states,
@@ -211,6 +211,81 @@ def _check_agy_hooks() -> dict[str, Any]:
         "name": "agy_hooks",
         "status": "ok",
         "detail": f"Installed in {hooks_path} ({len(_EXPECTED_AGY_EVENTS)} events)",
+    }
+
+
+def _check_codex_hooks() -> dict[str, Any]:
+    hooks_path = codex_hooks.codex_hooks_path()
+    if not hooks_path.exists():
+        return {
+            "name": "codex_hooks",
+            "status": "warn",
+            "detail": f"Missing {hooks_path} (run `mog install --only codex`)",
+        }
+    if not hooks_path.is_file():
+        return {
+            "name": "codex_hooks",
+            "status": "fail",
+            "detail": f"Hooks path is not a file: {hooks_path}",
+        }
+    data, err = _load_json_dict(hooks_path)
+    if err is not None or data is None:
+        return {"name": "codex_hooks", "status": "fail", "detail": err or "Unreadable"}
+
+    hook_map = data.get("hooks")
+    if not isinstance(hook_map, dict):
+        return {
+            "name": "codex_hooks",
+            "status": "warn",
+            "detail": f"No mogmux hooks in {hooks_path} (run `mog install --only codex`)",
+        }
+
+    installed_events: list[str] = []
+    missing_events: list[str] = []
+    for event in codex_hooks.CODEX_HOOK_EVENTS:
+        entries = hook_map.get(event)
+        found = False
+        if isinstance(entries, list):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                inner = entry.get("hooks")
+                if isinstance(inner, list):
+                    if any(
+                        isinstance(h, dict)
+                        and codex_hooks._is_mogmux_codex_command(str(h.get("command") or ""))
+                        for h in inner
+                    ):
+                        found = True
+                        break
+                elif codex_hooks._is_mogmux_codex_command(str(entry.get("command") or "")):
+                    found = True
+                    break
+        if found:
+            installed_events.append(event)
+        else:
+            missing_events.append(event)
+
+    if not installed_events:
+        return {
+            "name": "codex_hooks",
+            "status": "warn",
+            "detail": f"No mogmux hooks in {hooks_path} (run `mog install --only codex`)",
+        }
+    if missing_events:
+        return {
+            "name": "codex_hooks",
+            "status": "warn",
+            "detail": (
+                f"Partial hooks in {hooks_path} "
+                f"({len(installed_events)}/{len(codex_hooks.CODEX_HOOK_EVENTS)} events; "
+                f"missing: {', '.join(missing_events)})"
+            ),
+        }
+    return {
+        "name": "codex_hooks",
+        "status": "ok",
+        "detail": f"Installed in {hooks_path} ({len(installed_events)} events)",
     }
 
 
@@ -430,6 +505,7 @@ def run_doctor(
     config_res = _check_config(config_override)
     claude_res = _check_claude_hooks()
     agy_res = _check_agy_hooks()
+    codex_res = _check_codex_hooks()
     summarizer_res = _check_summarizer(cfg)
     # Run stale-pane cleanup before checking watcher so closed agy panes do not trigger a start.
     stale_res = _check_stale_panes(session, fix=fix)
@@ -446,6 +522,7 @@ def run_doctor(
         config_res,
         claude_res,
         agy_res,
+        codex_res,
         summarizer_res,
         watcher_res,
         stale_res,
