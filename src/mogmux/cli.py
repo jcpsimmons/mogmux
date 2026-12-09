@@ -16,6 +16,7 @@ from typing import Any
 
 from mogmux import __version__
 from mogmux.adder import cmd_add
+from mogmux.clone_swap import cmd_clone, cmd_swap
 from mogmux.codex_hooks import install_codex_hooks, uninstall_codex_hooks
 from mogmux.completion import render_completion
 from mogmux.config import (
@@ -967,6 +968,68 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_wt.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
 
+    p_clone = sub.add_parser(
+        "clone",
+        help="Clone a pane's working directory into a new agent pane",
+    )
+    p_clone.add_argument(
+        "agent",
+        nargs="?",
+        help="Agent name to launch (default: same agent as source pane)",
+    )
+    p_clone.add_argument(
+        "-p",
+        "--pane",
+        help="Source Zellij pane ID (e.g. 3 or terminal_3; default: focused pane)",
+    )
+    p_clone.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_clone.add_argument(
+        "-f",
+        "--floating",
+        action="store_true",
+        help="Open as a floating pane (skips grid balance)",
+    )
+    p_clone.add_argument(
+        "--no-balance",
+        action="store_true",
+        help="Do not auto-balance the grid after cloning",
+    )
+    p_clone.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print the zellij action new-pane command without running",
+    )
+    p_clone.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_swap = sub.add_parser(
+        "swap",
+        help="Hot-swap a pane's running agent in place while keeping its cwd",
+    )
+    p_swap.add_argument(
+        "agent",
+        nargs="?",
+        help="Replacement agent name (prompts interactively if omitted in a TTY)",
+    )
+    p_swap.add_argument(
+        "-p",
+        "--pane",
+        help="Target Zellij pane ID (e.g. 3 or terminal_3; default: focused pane)",
+    )
+    p_swap.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_swap.add_argument(
+        "--force",
+        action="store_true",
+        help="Swap even if the target pane is currently working or waiting",
+    )
+    p_swap.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Print the zellij action new-pane command without running",
+    )
+    p_swap.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_refresh = sub.add_parser(
         "refresh",
         help="Re-apply titles and color settings (resets tint when pane_tint is off)",
@@ -1397,6 +1460,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_add(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
     if cmd in ("wt", "worktree"):
         return cmd_wt(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
+    if cmd == "clone":
+        return cmd_clone(args, mogmux_bin=_resolve_mogmux_bin(), balance_fn=_cmd_balance)
+    if cmd == "swap":
+        return cmd_swap(args, mogmux_bin=_resolve_mogmux_bin())
     if cmd == "refresh":
         return _cmd_refresh(args)
     if cmd == "next":
