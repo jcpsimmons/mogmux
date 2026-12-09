@@ -1178,24 +1178,25 @@ def run_mouse_daemon(
                                 _mark_hover_focus(session, next_id)
                                 if term_id and focus_pane_id(session, term_id):
                                     _mark_local_focus(cached_panes, next_id)
-                                    try:
-                                        from mogmux.atari_sfx import play_cue
+                                    if bool((cfg.get("sound") or {}).get("hover_ticks", False)):
+                                        try:
+                                            from mogmux.atari_sfx import play_cue
 
-                                        tiled = sorted(
-                                            (
-                                                normalize_pane_id(p.get("id"))
-                                                for p in tab_panes
-                                                if not p.get("is_plugin")
-                                                and not p.get("is_floating")
-                                                and not p.get("is_suppressed")
-                                                and p.get("id") is not None
-                                            ),
-                                            key=lambda pid_s: (0, int(pid_s)) if pid_s.isdigit() else (1, pid_s),
-                                        )
-                                        slot = (tiled.index(next_id) + 1) if next_id in tiled else 1
-                                        play_cue("hover", cfg, slot=slot)
-                                    except Exception:
-                                        pass
+                                            tiled = sorted(
+                                                (
+                                                    normalize_pane_id(p.get("id"))
+                                                    for p in tab_panes
+                                                    if not p.get("is_plugin")
+                                                    and not p.get("is_floating")
+                                                    and not p.get("is_suppressed")
+                                                    and p.get("id") is not None
+                                                ),
+                                                key=lambda pid_s: (0, int(pid_s)) if pid_s.isdigit() else (1, pid_s),
+                                            )
+                                            slot = (tiled.index(next_id) + 1) if next_id in tiled else 1
+                                            play_cue("hover", cfg, slot=slot)
+                                        except Exception:
+                                            pass
                 except Exception as exc:
                     log(f"[{session}] hover focus tick error: {exc!r}")
             elif hover_focus and front_rect is None:
