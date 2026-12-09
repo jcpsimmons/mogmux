@@ -62,8 +62,10 @@ mog install
 ## Usage
 
 ```sh
-# Launch (or re-attach to) the default 3x2 grid (3 agy + 3 claude)
+# Launch (or re-attach to) the default 3x2 grid, or spin up an extra parallel grid
 mog
+mog --new                # launch an independent session (mogmux-2, mogmux-3, ...) alongside the current one
+mog -s work --agents claude:4
 
 # Custom grid composition & columns
 mog --agents agy:2,claude:2 --cols 2

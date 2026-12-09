@@ -671,6 +671,16 @@ def _cmd_pane(args: argparse.Namespace) -> int:
     return rc
 
 
+def _next_available_session_name(base: str, existing: dict[str, bool]) -> str:
+    """Return ``base`` if unused, else the first ``<base>-<N>`` not in ``existing``."""
+    if base not in existing:
+        return base
+    idx = 2
+    while f"{base}-{idx}" in existing:
+        idx += 1
+    return f"{base}-{idx}"
+
+
 def _cmd_launch(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     preset_cwds: list[str] | None = None
@@ -711,6 +721,8 @@ def _cmd_launch(args: argparse.Namespace) -> int:
     zellij_bin, _ = check_zellij()
 
     existing = dict(list_sessions())
+    if getattr(args, "new", False):
+        session = _next_available_session_name(session, existing)
     is_new_session = (session not in existing) or bool(existing[session]) or bool(args.fresh)
     if should_play_splash(
         cfg,
@@ -732,6 +744,13 @@ def _cmd_launch(args: argparse.Namespace) -> int:
                 )
             delete_session(session)
         else:
+            if os.environ.get("ZELLIJ_SESSION_NAME") == session:
+                print(
+                    f"Already inside Zellij session {session!r}. "
+                    "Use 'mog --new' or 'mog -s <name>' to start another grid.",
+                    file=sys.stderr,
+                )
+                return 1
             ensure_mouse_daemon(session, config_path=args.config, cfg=cfg)
             os.execvp(zellij_bin, [zellij_bin, "attach", session])
             return 0
@@ -774,6 +793,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         help="Per-slot working directory (repeatable, in slot order)",
     )
+    parser.add_argument("-N", "--new", action="store_true", help="Launch a new independent session (e.g. mogmux-2) instead of attaching")
     parser.add_argument("--fresh", action="store_true", help="Replace any existing session")
     parser.add_argument("--dry-run", action="store_true", help="Print generated KDL layout and exit")
     parser.add_argument("--tint", action="store_true", help="Enable subtle pane background tinting")
@@ -790,6 +810,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_launch.add_argument("--cols", type=int)
     p_launch.add_argument("-C", "--cwd")
     p_launch.add_argument("--slot-cwd", action="append")
+    p_launch.add_argument("-N", "--new", action="store_true", default=argparse.SUPPRESS, help="Launch a new independent session (e.g. mogmux-2) instead of attaching")
     p_launch.add_argument("--fresh", action="store_true")
     p_launch.add_argument("--dry-run", action="store_true")
     p_launch.add_argument("--tint", action="store_true")

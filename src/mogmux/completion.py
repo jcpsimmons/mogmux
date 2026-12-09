@@ -79,6 +79,7 @@ _mog() {
     '(-C --cwd)'{-C,--cwd}'[Working directory for all panes]:directory:_files -/' \
     '*--slot-cwd[Per-slot working directory]:directory:_files -/' \
     '--preset[Launch a saved workspace preset]:preset:_mog_presets' \
+    '(-N --new)'{-N,--new}'[Launch a new independent session (e.g. mogmux-2) instead of attaching]' \
     '--fresh[Replace any existing session]' \
     '--dry-run[Print generated KDL layout and exit]' \
     '--tint[Enable subtle pane background tinting]' \
@@ -103,6 +104,7 @@ _mog() {
             '(-C --cwd)'{-C,--cwd}'[Working directory for all panes]:directory:_files -/' \
             '*--slot-cwd[Per-slot working directory]:directory:_files -/' \
             '--preset[Launch a saved workspace preset]:preset:_mog_presets' \
+            '(-N --new)'{-N,--new}'[Launch a new independent session (e.g. mogmux-2) instead of attaching]' \
             '--fresh[Replace any existing session]' \
             '--dry-run[Print generated KDL layout and exit]' \
             '--tint[Enable subtle pane background tinting]' \

@@ -921,6 +921,66 @@ class AttentionVisualTests(unittest.TestCase):
                 self.assertEqual(st2.get("title"), "better title")
                 self.assertEqual(st2.get("flash_token"), "tok-keep")
 
+    def test_run_flasher_done_applies_white_even_if_hovered_from_tick_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pane_state(
+                    "mogmux",
+                    "8",
+                    {
+                        "pane_id": "8",
+                        "session": "mogmux",
+                        "agent": "agy",
+                        "status": "idle",
+                        "title": "done hovered",
+                        "flash_token": "tok-h0",
+                        "flash_mode": "done",
+                        "focus_source": "hover",
+                    },
+                )
+                color_calls: list[dict] = []
+                ticks = [0]
+
+                def fake_sleep(_s: float) -> None:
+                    ticks[0] += 1
+                    if ticks[0] >= 2:
+                        # Simulate real click clearing focus_source -> exits next tick
+                        st = load_pane_state("mogmux", "8")
+                        st.pop("focus_source", None)
+                        save_pane_state("mogmux", "8", st)
+
+                def fake_set_color(
+                    session: str | None,
+                    pane_id: str,
+                    bg: str = "",
+                    fg: str = "",
+                    reset: bool = False,
+                ) -> bool:
+                    color_calls.append({"bg": bg, "fg": fg, "reset": reset})
+                    return True
+
+                with (
+                    mock.patch("mogmux.flasher.pane_focus_state", return_value="focused"),
+                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
+                    mock.patch("mogmux.attention.set_pane_color", side_effect=fake_set_color),
+                ):
+                    run_flasher(
+                        "mogmux",
+                        "8",
+                        "tok-h0",
+                        mode="done",
+                        config_override=str(Path(tmp) / "missing.toml"),
+                        sleep_fn=fake_sleep,
+                    )
+
+                self.assertEqual(
+                    color_calls,
+                    [
+                        {"bg": "#EBF2F7", "fg": "#16181D", "reset": False},
+                        {"bg": "", "fg": "", "reset": True},
+                    ],
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -788,6 +788,100 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
         ):
             self.assertTrue(focus_pane_id("mogmux", "terminal_3"))
 
+    def test_fast_trackpad_tap_via_click_counter_and_ignores_background_clicks(self) -> None:
+        from mogmux.mouse_daemon import run_mouse_daemon
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = load_config(Path(tmp) / "missing.toml")
+            cfg["mouse"]["wispr_auto_enter"] = False
+            cfg["mouse"]["hover_dwell_ms"] = 120
+            panes = [
+                {
+                    "id": 1,
+                    "is_plugin": False,
+                    "is_floating": False,
+                    "is_suppressed": False,
+                    "is_focused": True,
+                    "terminal_command": "mog _pane --agent agy",
+                    "pane_x": 0,
+                    "pane_y": 0,
+                    "pane_columns": 80,
+                    "pane_rows": 40,
+                    "tab_id": 0,
+                },
+            ]
+            tabs = [{"tab_id": 0, "active": True, "are_floating_panes_visible": False}]
+            wt_pane = {
+                "is_active": True,
+                "title": "mogmux | Tab #1",
+                "size": {"cols": 80, "rows": 40, "pixel_width": 800, "pixel_height": 800, "dpi": 72},
+            }
+            # Sequence:
+            # iter 0: initial click count=10 (WezTerm not frontmost -> synced)
+            # iter 1: another app frontmost, click count increments to 11 (must NOT clear!)
+            # iter 2: WezTerm frontmost again, click count=11 (no clear!)
+            # iter 3: WezTerm frontmost, fast trackpad tap increments click count 11->12 even while left_down=False (clears!)
+            front_seq = [None, None, (0.0, 0.0, 800.0, 800.0), (0.0, 0.0, 800.0, 800.0)]
+            click_seq = [10, 11, 11, 12]
+
+            with (
+                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
+                mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", side_effect=front_seq),
+                mock.patch("mogmux.mouse_daemon.get_left_click_count", side_effect=[10] + click_seq),
+                mock.patch("mogmux.mouse_daemon.get_mouse_location", return_value=(100.0, 100.0)),
+                mock.patch("mogmux.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
+                mock.patch("mogmux.mouse_daemon.list_panes", return_value=panes),
+                mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
+                mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
+                mock.patch("mogmux.mouse_daemon.is_mouse_button_down", return_value=False),
+                mock.patch("mogmux.mouse_daemon._acknowledge_pane_click", return_value=True) as mock_ack,
+                mock.patch("mogmux.mouse_daemon.time.sleep"),
+            ):
+                rc = run_mouse_daemon("mogmux", cfg, max_iterations=4)
+
+            self.assertEqual(rc, 0)
+            mock_ack.assert_called_once_with("mogmux", "1", cfg)
+
+    def test_cli_new_flag_picks_next_session_and_guards_nested_same_session(self) -> None:
+        from mogmux.cli import _next_available_session_name, main
+
+        self.assertEqual(_next_available_session_name("mogmux", {}), "mogmux")
+        self.assertEqual(_next_available_session_name("mogmux", {"mogmux": False}), "mogmux-2")
+        self.assertEqual(
+            _next_available_session_name("mogmux", {"mogmux": False, "mogmux-2": True, "mogmux-3": False}),
+            "mogmux-4",
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "c.toml"
+            cfg_file.write_text("[grid]\n", encoding="utf-8")
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {"MOGMUX_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": "mogmux"},
+                    clear=False,
+                ),
+                mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                mock.patch("mogmux.cli.list_sessions", return_value=[("mogmux", False)]),
+                mock.patch("mogmux.cli.should_play_splash", return_value=False),
+                mock.patch("mogmux.cli.ensure_mouse_daemon"),
+                mock.patch("os.execvp") as mock_exec,
+            ):
+                # Without --new inside active 'mogmux' session -> cleanly refuses nested attach
+                err_buf = io.StringIO()
+                with mock.patch("sys.stderr", err_buf):
+                    rc_nested = main(["--config", str(cfg_file)])
+                self.assertEqual(rc_nested, 1)
+                self.assertIn("--new", err_buf.getvalue())
+                mock_exec.assert_not_called()
+
+                # With --new -> launches independent mogmux-2 session
+                rc_new = main(["--new", "--no-splash", "--config", str(cfg_file)])
+                self.assertEqual(rc_new, 0)
+                exec_args = mock_exec.call_args[0][1]
+                self.assertIn("--new-session-with-layout", exec_args)
+                self.assertEqual(exec_args[-2:], ["--session", "mogmux-2"])
+
 
 if __name__ == "__main__":
     unittest.main()

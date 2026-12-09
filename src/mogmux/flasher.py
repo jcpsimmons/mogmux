@@ -120,7 +120,12 @@ def run_flasher(
                     save_pane_state(session, pane_id, st)
                 except OSError:
                     pass
-            if mode == "done" and focus == "focused" and st.get("focus_source") != "hover":
+            hover_only = (
+                mode == "done"
+                and focus == "focused"
+                and st.get("focus_source") == "hover"
+            )
+            if mode == "done" and focus == "focused" and not hover_only:
                 _restore_and_clear(
                     st, reset_visual=visual_active or style not in ("none", "title")
                 )
@@ -166,13 +171,22 @@ def run_flasher(
                 )
                 alert_triggered = True
 
+            effective_focus = (
+                "unfocused"
+                if (
+                    mode == "done"
+                    and focus == "focused"
+                    and st.get("focus_source") == "hover"
+                )
+                else focus
+            )
             if mode == "waiting" and focus == "focused" and clear_on_focus:
                 if visual_active:
                     _clear_visual(agent, status)
                     cleared_visual_on_focus = True
                 elif ever_highlighted:
                     cleared_visual_on_focus = True
-            elif not cleared_visual_on_focus and should_highlight_pane(cfg, mode, focus):
+            elif not cleared_visual_on_focus and should_highlight_pane(cfg, mode, effective_focus):
                 if style == "pulse":
                     if tick % 2 == 0:
                         applied = apply_attention_visual(

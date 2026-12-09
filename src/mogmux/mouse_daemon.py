@@ -120,6 +120,8 @@ def _load_cg_cf() -> tuple[Any, Any]:
     cg.CGEventGetLocation.restype = _CGPoint
     cg.CGEventSourceButtonState.argtypes = [ctypes.c_int32, ctypes.c_uint32]
     cg.CGEventSourceButtonState.restype = ctypes.c_bool
+    cg.CGEventSourceCounterForEventType.argtypes = [ctypes.c_int32, ctypes.c_uint32]
+    cg.CGEventSourceCounterForEventType.restype = ctypes.c_uint32
     cf.CFRelease.argtypes = [ctypes.c_void_p]
     cf.CFRelease.restype = None
     return cg, cf
@@ -155,6 +157,17 @@ def is_mouse_button_down(button_index: int) -> bool:
         return bool(cg.CGEventSourceButtonState(0, int(button_index)))
     except Exception:
         return False
+
+
+def get_left_click_count() -> int | None:
+    """Return the monotonic macOS left-mouse-down counter, or ``None`` if unavailable."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        cg, _cf = _load_cg_cf()
+        return int(cg.CGEventSourceCounterForEventType(0, 1))
+    except Exception:
+        return None
 
 
 def _find_wezterm_bin(wezterm_bin: str | None = None) -> str | None:
@@ -926,15 +939,14 @@ def _mark_local_focus(panes: list[dict[str, Any]], target_norm_id: str) -> None:
 
 
 def _mark_hover_focus(session: str, pane_id: str) -> None:
-    """Tag active ``done`` flash state as hover-focused so the flasher waits for a click."""
+    """Tag pane state as hover-focused so any active or starting ``done`` flash waits for click."""
     st = load_pane_state(session, pane_id)
-    if st and st.get("flash_token") and st.get("flash_mode") == "done":
-        if st.get("focus_source") != "hover":
-            st["focus_source"] = "hover"
-            try:
-                save_pane_state(session, pane_id, st)
-            except OSError:
-                pass
+    if st and st.get("focus_source") != "hover":
+        st["focus_source"] = "hover"
+        try:
+            save_pane_state(session, pane_id, st)
+        except OSError:
+            pass
 
 
 def _acknowledge_pane_click(session: str, pane_id: str, cfg: dict[str, Any]) -> bool:
@@ -1026,6 +1038,7 @@ def run_mouse_daemon(
     last_session_ts = time.monotonic()
     consecutive_session_misses = 0
     prev_left_down = False
+    last_left_clicks = get_left_click_count()
     hover_focus = bool(mouse_cfg.get("hover_focus", True))
     wispr_auto_enter = bool(mouse_cfg.get("wispr_auto_enter", True))
 
@@ -1118,8 +1131,16 @@ def run_mouse_daemon(
                                             target_pane_id = norm_id
 
                             left_down = is_mouse_button_down(0)
-                            clicked_edge = left_down and not prev_left_down
+                            cur_clicks = get_left_click_count()
+                            counter_clicked = (
+                                cur_clicks is not None
+                                and last_left_clicks is not None
+                                and cur_clicks != last_left_clicks
+                            )
+                            clicked_edge = (left_down and not prev_left_down) or counter_clicked
                             prev_left_down = left_down
+                            if cur_clicks is not None:
+                                last_left_clicks = cur_clicks
                             if clicked_edge:
                                 clicked_id = target_pane_id or current_focused_id
                                 if clicked_id:
@@ -1146,9 +1167,15 @@ def run_mouse_daemon(
                     log(f"[{session}] hover focus tick error: {exc!r}")
             elif hover_focus and front_rect is None:
                 prev_left_down = False
+                cur_clicks = get_left_click_count()
+                if cur_clicks is not None:
+                    last_left_clicks = cur_clicks
                 tracker.step(now, None, None, None)
             else:
                 prev_left_down = False
+                cur_clicks = get_left_click_count()
+                if cur_clicks is not None:
+                    last_left_clicks = cur_clicks
 
             if wispr_auto_enter:
                 try:
