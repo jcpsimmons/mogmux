@@ -18,26 +18,77 @@ from mogmux.state import state_dir
 FPS = 24
 DEFAULT_DURATION = 1.6
 
-# High-contrast chiseled Gigachad portrait (34 cols x 18 rows, 2:1 cell ratio).
+# High-contrast chiseled Gigachad portrait (40 cols x 21 rows, 2:1 cell ratio monochrome fallback).
 GIGACHAD_ART: tuple[str, ...] = (
-    "        ▄▄▄████████████▄▄         ",
-    "      ▄███████████████████▄       ",
-    "     ███████████████████████      ",
-    "    █████▀▀▀▀       ▀▀▀▀█████     ",
-    "    ███▀  ▄▄▄▄▄   ▄▄▄▄▄  ▀███     ",
-    "    ██▌  ▀█▓█▀█   █▀█▓█▀  ▐██     ",
-    "    ▐█    ▀▀▀  █ █  ▀▀▀    █▌     ",
-    "     █   ░▒   ▐███▌   ▒░   █      ",
-    "     █  ░▒░   ▄███▄   ░▒░  █      ",
-    "     █▄ ░▒  ▄█▀▀▀▀▀█▄  ▒░ ▄█      ",
-    "     ▀█▓▄  █▓ ▄▄▄▄▄ ▓█  ▄▓█▀      ",
-    "      ▀█▓█ █▓▓█████▓▓█ █▓█▀       ",
-    "       ▀█▓▓▄▀███████▀▄▓▓█▀        ",
-    "        ▀██▓▓███████▓▓██▀         ",
-    "         ▀██▓▓█████▓▓██▀          ",
-    "       ▄▄███▓▓▓▓▓▓▓▓▓███▄▄        ",
-    "    ▄███████▓▓▓▓▓▓▓▓▓███████▄     ",
-    "  ▄██████████▓▓▓▓▓▓▓██████████▄   ",
+    "                 ▄▄▄▄▄▄                 ",
+    "             ▄░░░░░░░▒░░░▄▄             ",
+    "            ▒▒░░░▒▒▒▒▒▒░░░░▄            ",
+    "           ▒▓▓▒▒▒▒▒▓▓▓▒░░░░░            ",
+    "           █▓▒▒░░░▒▒▓▓▓▒▒░░░░           ",
+    "          ▄▒▒▒▒░░░░▒▒▓▓▓▒░▒▒░           ",
+    "          ▒░░▒▓▒░░░▒▓▓▓▓▓▒▓▓▒           ",
+    "          ▓▒▒▓▓▓░░▒▒▒▓▓▓▒▒▓▒▒           ",
+    "          █▒▒▒░░░░░▒▒░░▒▒▒▓▓            ",
+    "           ▒▒▓▒▒▒▒░░░░░░▒▒▒▓            ",
+    "           ▒▒▓░░░░░░░░░░▒▒▒▓            ",
+    "           ▄▒▒░░░░░░░░░░▒▒▓▓            ",
+    "           ▀▒░░░░░░░░░▒▓▓▓▓▓▄           ",
+    "            ▀░░░░░░░▒▓▓▓▓▓▓▓▓▓▄▄        ",
+    "               ▀█▓▒▒▒▓▓▓▓▓▓▓▓▓▓▒▒▒▒▒▄▄  ",
+    "                ██▓▒▒▓▒▒▓▓▓▓▓▓▓▒▒░▒▒▒▒▒▒",
+    "              ▄▄███▒▒▒▒▒▓▓▓▓▓▓▓▒░░░░░░▒▒",
+    "           ▄▓▓▓▓███▒▒▒▒▒▓▒▒▒▒▒▒▒▒▒▒▒▒▒░░",
+    "         ▄██▓▓▒▓███▓░▒▓▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░▒",
+    "     ▄▓▓▒▒▒▓█▓▓▓▒▒▒▓▒▓▓▓▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒",
+    "▄██▓▓▓▓▒▒▒▓▓▓▓▓▓▒▒▒▒▒▓▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒",
+)
+
+# 2x-vertical luminance pixels (40 cols x 42 px -> 21 half-block terminal rows).
+_PIXEL_ALPHABET = "0123456789abcdefghijklmnopqrstuv"
+_GLINT_PORTRAIT_POS = (9, 13)
+GIGACHAD_PIXELS: tuple[str, ...] = (
+    "                                        ",
+    "                 432435                 ",
+    "              20003557545               ",
+    "             10010136965458             ",
+    "            6322258ab975335             ",
+    "            cgbabcehig954545            ",
+    "           9licabdgjjib44642            ",
+    "           ilfa9abfijie85444            ",
+    "           ojeeaa9bhjlhb85226           ",
+    "           qida41259gjli95315           ",
+    "           jd832147bfikmb5525           ",
+    "          823gf30066bijme6bga           ",
+    "          e20gj60259ehkmhcnkd           ",
+    "          957ekd348eikkjfbkde           ",
+    "          jbchlf448dhiji9cmf6           ",
+    "          qheifi639dcggf9alge           ",
+    "          vddc76421cc799b8jk            ",
+    "          ubba424404b25ac8ij            ",
+    "           fdb6ce9045069acgk            ",
+    "           a8nigb8243035ddek            ",
+    "           8anba94032035cbdl            ",
+    "           aae222003203576fl            ",
+    "            8e411104203439ll            ",
+    "           k983000251014elmm            ",
+    "           lb520146501ahklnm            ",
+    "            f71235622cgiilmnl           ",
+    "            e6112213cgghikmnlg          ",
+    "             610124agiiiikmnmhfg        ",
+    "               fui79gjihjlmnmjfedeee    ",
+    "                vtbafjfgjmmnmjhecdcbcd  ",
+    "                vve9eiefjlmmnkkc9aabbbbd",
+    "                vun9cfcfjllmmlid75689abb",
+    "                vspc9dbejkkmllhd6335689a",
+    "              npvsng9a9fihikjigc74345678",
+    "            nppmutmf989fhdeeddca75567775",
+    "           oomjfuvqd88cef8878999abcefc62",
+    "          qqkhfgvvth79iba9decbaaabddd826",
+    "         opmkhfinnvn7flfgcaba9988aba956c",
+    "      mlhegkokifddjm9knnfb89999aabba98be",
+    "     ljfcacnomligeafglkfdc99bccbbaa98acd",
+    " oonmlifcaekhkjhea9afkfca9addddcbaa99acc",
+    "sqoomifcdhjhfegfc977gmfbaaceffdcaa9aaabc",
 )
 
 # 6-line chiseled block-letter MOGMUX wordmark (48 cols x 6 rows).
@@ -69,8 +120,10 @@ def _pad_center(text: str, width: int) -> str:
     return (" " * left) + text + (" " * right)
 
 
-def _compose_scene(cols: int, rows: int) -> tuple[list[str], str, tuple[int, int] | None]:
-    """Compose centered canvas lines, layout mode, and optional sparkle coord `(row, col)`."""
+def _compose_scene(
+    cols: int, rows: int
+) -> tuple[list[str], str, tuple[int, int] | None, tuple[int, int] | None]:
+    """Compose centered canvas lines, layout mode, optional glint coord, and portrait origin `(row, col)`."""
     wide_art_w = len(GIGACHAD_ART[0])
     wide_logo_w = len(MOGMUX_LOGO[0])
     gap = 4
@@ -78,6 +131,7 @@ def _compose_scene(cols: int, rows: int) -> tuple[list[str], str, tuple[int, int
 
     content_lines: list[str] = []
     glint_local: tuple[int, int] | None = None
+    art_origin: tuple[int, int] | None = None
 
     if cols >= total_wide_w + 4 and rows >= len(GIGACHAD_ART) + 4:
         # Side-by-side: Gigachad portrait on left, MOGMUX wordmark + tagline on right.
@@ -87,11 +141,13 @@ def _compose_scene(cols: int, rows: int) -> tuple[list[str], str, tuple[int, int
             logo_idx = i - top_pad
             right = logo_block[logo_idx] if 0 <= logo_idx < len(logo_block) else (" " * wide_logo_w)
             content_lines.append(f"{art_line}{' ' * gap}{right}")
-        glint_local = (12, 23)
+        glint_local = _GLINT_PORTRAIT_POS
+        art_origin = (0, 0)
         mode = "wide"
     elif cols >= wide_logo_w + 4 and rows >= len(GIGACHAD_ART) + len(MOGMUX_LOGO) + 5:
         # Stacked: Gigachad above full MOGMUX wordmark.
         block_w = max(wide_art_w, wide_logo_w)
+        art_c0 = (block_w - wide_art_w) // 2
         for art_line in GIGACHAD_ART:
             content_lines.append(_pad_center(art_line, block_w))
         content_lines.append("")
@@ -100,7 +156,8 @@ def _compose_scene(cols: int, rows: int) -> tuple[list[str], str, tuple[int, int
         content_lines.append("")
         content_lines.append(_pad_center(TAGLINE, block_w))
         content_lines.append(_pad_center(SKIP_HINT, block_w))
-        glint_local = (12, (block_w - wide_art_w) // 2 + 23)
+        glint_local = (_GLINT_PORTRAIT_POS[0], art_c0 + _GLINT_PORTRAIT_POS[1])
+        art_origin = (0, art_c0)
         mode = "stacked"
     elif cols >= wide_logo_w + 2 and rows >= len(MOGMUX_LOGO) + 4:
         # Medium-short terminal: wordmark + tagline.
@@ -110,6 +167,7 @@ def _compose_scene(cols: int, rows: int) -> tuple[list[str], str, tuple[int, int
         content_lines.append(_pad_center(TAGLINE, wide_logo_w))
         content_lines.append(_pad_center(SKIP_HINT, wide_logo_w))
         glint_local = (1, 12)
+        art_origin = None
         mode = "logo"
     else:
         # Compact fallback for tiny panes.
@@ -119,15 +177,34 @@ def _compose_scene(cols: int, rows: int) -> tuple[list[str], str, tuple[int, int
         if rows >= len(COMPACT_LOGO) + 3:
             content_lines.append(_pad_center(TAGLINE, min(compact_w, max(1, cols - 2))))
         glint_local = None
+        art_origin = None
         mode = "compact"
 
     if len(content_lines) > rows:
         content_lines = content_lines[:rows]
-    return content_lines, mode, glint_local
+    return content_lines, mode, glint_local, art_origin
 
 
 def _rgb(r: int, g: int, b: int) -> str:
     return f"\x1b[38;2;{r};{g};{b}m"
+
+
+def _pixel_rgb(ch: str, shimmer_dist: float | None) -> tuple[int, int, int]:
+    lvl = _PIXEL_ALPHABET.index(ch)
+    lum = 30.0 + (lvl / 31.0) * 222.0
+    r = int(lum * 0.96)
+    g = int(lum * 0.99)
+    b = min(255, int(lum * 1.05))
+    if shimmer_dist is not None:
+        if shimmer_dist < 2.2:
+            r = min(255, r + 55)
+            g = min(255, g + 48)
+            b = min(255, b + 20)
+        elif shimmer_dist < 5.0:
+            r = min(255, r + 24)
+            g = min(255, g + 26)
+            b = min(255, b + 28)
+    return r, g, b
 
 
 def _color_for_char(
@@ -172,7 +249,7 @@ def render_splash_frame(
     idx = max(0, min(total - 1, int(frame_idx)))
     progress = 1.0 if total == 1 else idx / (total - 1)
 
-    content, _mode, glint_local = _compose_scene(cols, rows)
+    content, _mode, glint_local, art_origin = _compose_scene(cols, rows)
     scene_h = len(content)
     scene_w = max((len(line) for line in content), default=0)
     top_margin = max(0, (rows - scene_h) // 2)
@@ -190,6 +267,8 @@ def render_splash_frame(
         shimmer_pos = -6.0 + sweep_t * (span + 12.0)
 
     show_glint = glint_local is not None and 0.50 <= progress <= 0.68
+    art_w = len(GIGACHAD_ART[0])
+    art_h = len(GIGACHAD_ART)
 
     lines_out: list[str] = []
     for r in range(rows):
@@ -213,10 +292,12 @@ def render_splash_frame(
             continue
 
         row_chars = list(raw_line)
+        glint_col: int | None = None
         if show_glint and glint_local is not None and local_r == glint_local[0]:
             gc = glint_local[1]
             if 0 <= gc < len(row_chars):
                 row_chars[gc] = "✦"
+                glint_col = gc
 
         if not use_color:
             rendered_chars: list[str] = []
@@ -233,9 +314,69 @@ def render_splash_frame(
 
         buf: list[str] = [" " * left_margin]
         last_style = ""
+        in_art_row = (
+            art_origin is not None
+            and art_origin[0] <= local_r < art_origin[0] + art_h
+        )
+        pr = (local_r - art_origin[0]) if (in_art_row and art_origin is not None) else -1
+        art_c0 = art_origin[1] if art_origin is not None else 0
+
         for c_idx, ch in enumerate(row_chars):
             if left_margin + c_idx >= cols:
                 break
+
+            shimmer_dist = (
+                abs((c_idx + local_r * 1.4) - shimmer_pos)
+                if shimmer_pos is not None
+                else None
+            )
+
+            if in_art_row and art_c0 <= c_idx < art_c0 + art_w:
+                pc = c_idx - art_c0
+                top_px = GIGACHAD_PIXELS[2 * pr][pc]
+                bot_px = GIGACHAD_PIXELS[2 * pr + 1][pc]
+                if top_px == " " and bot_px == " ":
+                    if last_style:
+                        buf.append("\x1b[0m")
+                        last_style = ""
+                    buf.append(" ")
+                    continue
+
+                if glint_col == c_idx:
+                    if bot_px != " ":
+                        br, bg, bb = _pixel_rgb(bot_px, shimmer_dist)
+                        style = f"\x1b[1;38;2;255;235;140;48;2;{br};{bg};{bb}m"
+                    else:
+                        style = "\x1b[1;38;2;255;235;140;49m"
+                    out_ch = "✦"
+                elif dissolving and ((local_r + c_idx + idx) % 3 != 0):
+                    sample_px = top_px if top_px != " " else bot_px
+                    sr, sg, sb = _pixel_rgb(sample_px, shimmer_dist)
+                    style = f"\x1b[38;2;{sr};{sg};{sb};49m"
+                    out_ch = _DISSOLVE_CHARS[(c_idx + idx) % len(_DISSOLVE_CHARS)]
+                elif top_px != " " and bot_px != " ":
+                    tr, tg, tb = _pixel_rgb(top_px, shimmer_dist)
+                    br, bg, bb = _pixel_rgb(bot_px, shimmer_dist)
+                    style = f"\x1b[38;2;{tr};{tg};{tb};48;2;{br};{bg};{bb}m"
+                    out_ch = "▀"
+                elif top_px != " ":
+                    tr, tg, tb = _pixel_rgb(top_px, shimmer_dist)
+                    style = f"\x1b[38;2;{tr};{tg};{tb};49m"
+                    out_ch = "▀"
+                else:
+                    br, bg, bb = _pixel_rgb(bot_px, shimmer_dist)
+                    style = f"\x1b[38;2;{br};{bg};{bb};49m"
+                    out_ch = "▄"
+
+                if style != last_style:
+                    buf.append(style)
+                    last_style = style
+                buf.append(out_ch)
+                if out_ch == "✦":
+                    buf.append("\x1b[0m")
+                    last_style = ""
+                continue
+
             if ch == " ":
                 if last_style:
                     buf.append("\x1b[0m")
@@ -248,13 +389,8 @@ def render_splash_frame(
                 out_ch = _DISSOLVE_CHARS[(c_idx + idx) % len(_DISSOLVE_CHARS)]
 
             if out_ch == "✦":
-                style = "\x1b[1;38;2;255;235;140m"
+                style = "\x1b[1;38;2;255;235;140;49m"
             else:
-                shimmer_dist = (
-                    abs((c_idx + local_r * 1.4) - shimmer_pos)
-                    if shimmer_pos is not None
-                    else None
-                )
                 style = _color_for_char(
                     out_ch,
                     is_tagline=is_tagline,

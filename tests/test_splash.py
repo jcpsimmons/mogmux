@@ -11,7 +11,10 @@ from unittest import mock
 from mogmux.cli import main
 from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
 from mogmux.splash import (
+    GIGACHAD_ART,
+    GIGACHAD_PIXELS,
     TAGLINE,
+    _PIXEL_ALPHABET,
     play_splash,
     render_splash_frame,
     should_play_splash,
@@ -88,6 +91,23 @@ class SplashTests(unittest.TestCase):
         lines = compact.splitlines()
         self.assertLessEqual(len(lines), 12)
         self.assertTrue(all(len(ln) <= 40 for ln in lines))
+
+    def test_gigachad_pixel_and_halfblock_rendering(self) -> None:
+        self.assertEqual(len(GIGACHAD_ART), 21)
+        self.assertTrue(all(len(row) == 40 for row in GIGACHAD_ART))
+        self.assertEqual(len(GIGACHAD_PIXELS), 42)
+        self.assertTrue(all(len(row) == 40 for row in GIGACHAD_PIXELS))
+        valid_chars = set(_PIXEL_ALPHABET) | {" "}
+        self.assertTrue(all(set(row) <= valid_chars for row in GIGACHAD_PIXELS))
+
+        colored = render_splash_frame(23, 24, 120, 40, use_color=True)
+        self.assertIn("\x1b[38;2;", colored)
+        self.assertIn(";48;2;", colored)
+        self.assertIn("▀", colored)
+
+        plain = render_splash_frame(23, 24, 120, 40, use_color=False)
+        self.assertNotIn("\x1b[", plain)
+        self.assertIn(GIGACHAD_ART[5].strip(), plain)
 
     def test_play_splash_early_keypress_and_first_run_sentinel(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

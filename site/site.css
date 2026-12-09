@@ -532,8 +532,8 @@ figure.code .c { color: var(--comment); }
 }
 .zsplash pre {
   margin: 0;
-  font-size: clamp(0.42rem, 1.05vw, 0.72rem);
-  line-height: 1.08;
+  font-size: clamp(0.35rem, 0.9vw, 0.64rem);
+  line-height: 1.0;
   color: var(--ident);
   white-space: pre;
   text-align: left;

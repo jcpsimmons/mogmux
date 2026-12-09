@@ -84,25 +84,50 @@
     };
     var STATUS_GLYPH = { working: '\u25cf', idle: '\u2713', done: '\u2713', waiting: '!', fresh: '\u25cb' };
 
-    var GIGACHAD_ART = [
-      '        \u2584\u2584\u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2584\u2584         ',
-      '      \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2584       ',
-      '     \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588      ',
-      '    \u2588\u2588\u2588\u2588\u2588\u2580\u2580\u2580\u2580       \u2580\u2580\u2580\u2580\u2588\u2588\u2588\u2588\u2588     ',
-      '    \u2588\u2588\u2588\u2580  \u2584\u2584\u2584\u2584\u2584   \u2584\u2584\u2584\u2584\u2584  \u2580\u2588\u2588\u2588     ',
-      '    \u2588\u2588\u258c  \u2580\u2588\u2593\u2588\u2580\u2588   \u2588\u2580\u2588\u2593\u2588\u2580  \u2590\u2588\u2588     ',
-      '    \u2590\u2588    \u2580\u2580\u2580  \u2588 \u2588  \u2580\u2580\u2580    \u2588\u258c     ',
-      '     \u2588   \u2591\u2592   \u2590\u2588\u2588\u2588\u258c   \u2592\u2591   \u2588      ',
-      '     \u2588  \u2591\u2592\u2591   \u2584\u2588\u2588\u2588\u2584   \u2591\u2592\u2591  \u2588      ',
-      '     \u2588\u2584 \u2591\u2592  \u2584\u2588\u2580\u2580\u2580\u2580\u2580\u2588\u2584  \u2592\u2591 \u2584\u2588      ',
-      '     \u2580\u2588\u2593\u2584  \u2588\u2593 \u2584\u2584\u2584\u2584\u2584 \u2593\u2588  \u2584\u2593\u2588\u2580      ',
-      '      \u2580\u2588\u2593\u2588 \u2588\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2593\u2593\u2588 \u2588\u2593\u2588\u2580       ',
-      '       \u2580\u2588\u2593\u2593\u2584\u2580\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2580\u2584\u2593\u2593\u2588\u2580        ',
-      '        \u2580\u2588\u2588\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2593\u2593\u2588\u2588\u2580         ',
-      '         \u2580\u2588\u2588\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2593\u2593\u2588\u2588\u2580          ',
-      '       \u2584\u2584\u2588\u2588\u2588\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2588\u2588\u2588\u2584\u2584        ',
-      '    \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2584     ',
-      '  \u2584\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2584   '
+    var _PIXEL_ALPHABET = '0123456789abcdefghijklmnopqrstuv';
+    var GIGACHAD_PIXELS = [
+      '                                        ',
+      '                 432435                 ',
+      '              20003557545               ',
+      '             10010136965458             ',
+      '            6322258ab975335             ',
+      '            cgbabcehig954545            ',
+      '           9licabdgjjib44642            ',
+      '           ilfa9abfijie85444            ',
+      '           ojeeaa9bhjlhb85226           ',
+      '           qida41259gjli95315           ',
+      '           jd832147bfikmb5525           ',
+      '          823gf30066bijme6bga           ',
+      '          e20gj60259ehkmhcnkd           ',
+      '          957ekd348eikkjfbkde           ',
+      '          jbchlf448dhiji9cmf6           ',
+      '          qheifi639dcggf9alge           ',
+      '          vddc76421cc799b8jk            ',
+      '          ubba424404b25ac8ij            ',
+      '           fdb6ce9045069acgk            ',
+      '           a8nigb8243035ddek            ',
+      '           8anba94032035cbdl            ',
+      '           aae222003203576fl            ',
+      '            8e411104203439ll            ',
+      '           k983000251014elmm            ',
+      '           lb520146501ahklnm            ',
+      '            f71235622cgiilmnl           ',
+      '            e6112213cgghikmnlg          ',
+      '             610124agiiiikmnmhfg        ',
+      '               fui79gjihjlmnmjfedeee    ',
+      '                vtbafjfgjmmnmjhecdcbcd  ',
+      '                vve9eiefjlmmnkkc9aabbbbd',
+      '                vun9cfcfjllmmlid75689abb',
+      '                vspc9dbejkkmllhd6335689a',
+      '              npvsng9a9fihikjigc74345678',
+      '            nppmutmf989fhdeeddca75567775',
+      '           oomjfuvqd88cef8878999abcefc62',
+      '          qqkhfgvvth79iba9decbaaabddd826',
+      '         opmkhfinnvn7flfgcaba9988aba956c',
+      '      mlhegkokifddjm9knnfb89999aabba98be',
+      '     ljfcacnomligeafglkfdc99bccbbaa98acd',
+      ' oonmlifcaekhkjhea9afkfca9addddcbaa99acc',
+      'sqoomifcdhjhfegfc977gmfbaaceffdcaa9aaabc'
     ];
     var MOGMUX_LOGO = [
       '\u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557\u2588\u2588\u2557   \u2588\u2588\u2557\u2588\u2588\u2557  \u2588\u2588\u2557',
@@ -587,6 +612,27 @@
       else if (kind === 'focus') { focusQuery = ''; setCmdText('mog focus  # fuzzy pane jump + zoom (Alt+Shift+f)'); renderFocusPopup(); }
     }
 
+    function pixelRgb(ch, shimmerDist) {
+      var lvl = _PIXEL_ALPHABET.indexOf(ch);
+      if (lvl < 0) { lvl = 15; }
+      var lum = 30.0 + (lvl / 31.0) * 222.0;
+      var r = Math.floor(lum * 0.96);
+      var g = Math.floor(lum * 0.99);
+      var b = Math.min(255, Math.floor(lum * 1.05));
+      if (shimmerDist !== null) {
+        if (shimmerDist < 2.2) {
+          r = Math.min(255, r + 55);
+          g = Math.min(255, g + 48);
+          b = Math.min(255, b + 20);
+        } else if (shimmerDist < 5.0) {
+          r = Math.min(255, r + 24);
+          g = Math.min(255, g + 26);
+          b = Math.min(255, b + 28);
+        }
+      }
+      return 'rgb(' + r + ',' + g + ',' + b + ')';
+    }
+
     function playSplashIntro() {
       clearTimers(splashTimers);
       closePopup(true);
@@ -594,39 +640,64 @@
       setCmdText('mog splash  # fullscreen Gigachad ANSI boot + Atari 2600 fanfare');
       SFX.splashIntro();
 
-      var totalSteps = 12;
-      var dissolvedLines = [];
-      for (var r = 0; r < GIGACHAD_ART.length; r++) {
-        var logoPart = (r >= 5 && r < 5 + MOGMUX_LOGO.length) ? ('    ' + MOGMUX_LOGO[r - 5]) :
-          (r === 12 ? '    6-UP AGENT GRID   //   v0.4' : (r === 14 ? '    [click or Esc to enter grid]' : ''));
-        dissolvedLines.push(GIGACHAD_ART[r] + logoPart);
-      }
+      var textRows = Math.floor(GIGACHAD_PIXELS.length / 2);
+      var artW = GIGACHAD_PIXELS[0].length;
+      var totalSteps = 16;
+      var dissolveChars = '\u2591\u2592\u2593\u2588';
 
       overlayEl.innerHTML = '<div class="zsplash" id="zsplash-box" title="Click or press Esc to skip"><pre id="zsplash-pre"></pre></div>';
       overlayEl.hidden = false;
       var preEl = d.getElementById('zsplash-pre');
       d.getElementById('zsplash-box').addEventListener('click', function () { closePopup(); renderGrid(); });
 
+      function rightPart(r) {
+        if (r >= 6 && r < 6 + MOGMUX_LOGO.length) { return '    ' + MOGMUX_LOGO[r - 6]; }
+        if (r === 13) { return '    6-UP AGENT GRID   //   v0.4'; }
+        if (r === 15) { return '    [click or Esc to enter grid]'; }
+        return '';
+      }
+
       function renderSplashFrame(step) {
         if (!preEl || activePopup !== 'splash') { return; }
-        var ratio = step / totalSteps;
+        var progress = step / totalSteps;
+        var revealFrac = progress < 0.45 ? Math.min(1.0, progress / 0.45) : 1.0;
+        var revealRows = revealFrac * textRows;
+        var shimmerPos = (progress >= 0.40 && progress <= 0.95)
+          ? (-6.0 + ((progress - 0.40) / 0.55) * (artW + MOGMUX_LOGO[0].length + 4 + textRows * 1.4 + 12.0))
+          : null;
+        var showGlint = progress >= 0.55 && progress <= 0.85;
         var out = [];
-        for (var i = 0; i < dissolvedLines.length; i++) {
-          var line = dissolvedLines[i];
+
+        for (var r = 0; r < textRows; r++) {
+          if (r > revealRows) { out.push(''); continue; }
+          var dissolving = revealFrac < 1.0 && (revealRows - r) < 1.3;
+          var topRow = GIGACHAD_PIXELS[r * 2];
+          var botRow = GIGACHAD_PIXELS[r * 2 + 1];
           var rowHtml = '';
-          for (var j = 0; j < line.length; j++) {
-            var ch = line[j];
-            if (ch === ' ') { rowHtml += ' '; continue; }
-            var hash = ((i * 31 + j * 17) % 100) / 100;
-            if (step < totalSteps && hash > ratio) {
-              rowHtml += (hash - ratio < 0.14) ? '\u2591' : ' ';
-            } else if (i === 12 && j >= 38 && step >= totalSteps - 1) {
-              rowHtml += '<span class="glint">' + escHtml(ch) + '</span>';
-            } else if (j >= 38) {
-              rowHtml += '<span class="word">' + escHtml(ch) + '</span>';
+
+          for (var c = 0; c < artW; c++) {
+            var topPx = topRow[c];
+            var botPx = botRow[c];
+            if (topPx === ' ' && botPx === ' ') { rowHtml += ' '; continue; }
+            var sdist = shimmerPos !== null ? Math.abs((c + r * 1.4) - shimmerPos) : null;
+            if (showGlint && r === 9 && c === 13) {
+              var bgAttr = botPx !== ' ' ? ';background:' + pixelRgb(botPx, sdist) : '';
+              rowHtml += '<span class="glint" style="' + bgAttr.replace(/^;/, '') + '">\u2726</span>';
+            } else if (dissolving && ((r + c + step) % 3 !== 0)) {
+              var sample = topPx !== ' ' ? topPx : botPx;
+              rowHtml += '<span style="color:' + pixelRgb(sample, sdist) + '">' + dissolveChars[(c + step) % 4] + '</span>';
+            } else if (topPx !== ' ' && botPx !== ' ') {
+              rowHtml += '<span style="color:' + pixelRgb(topPx, sdist) + ';background:' + pixelRgb(botPx, sdist) + '">\u2580</span>';
+            } else if (topPx !== ' ') {
+              rowHtml += '<span style="color:' + pixelRgb(topPx, sdist) + '">\u2580</span>';
             } else {
-              rowHtml += escHtml(ch);
+              rowHtml += '<span style="color:' + pixelRgb(botPx, sdist) + '">\u2584</span>';
             }
+          }
+
+          var rp = rightPart(r);
+          if (rp && (!dissolving || progress >= 0.45)) {
+            rowHtml += '<span class="' + (r === 13 ? 'glint' : 'word') + '">' + escHtml(rp) + '</span>';
           }
           out.push(rowHtml);
         }
@@ -635,12 +706,12 @@
 
       for (var s = 1; s <= totalSteps; s++) {
         (function (step) {
-          splashTimers.push(setTimeout(function () { renderSplashFrame(step); }, step * 65));
+          splashTimers.push(setTimeout(function () { renderSplashFrame(step); }, step * 70));
         })(s);
       }
       splashTimers.push(setTimeout(function () {
         if (activePopup === 'splash') { closePopup(true); renderGrid(); setCmdText('mog  # grid ready'); }
-      }, 2100));
+      }, 2600));
     }
 
     function tickFlash() {
