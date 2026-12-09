@@ -48,6 +48,7 @@ from mogmux.layout import (
     generate_layout_kdl,
     parse_terminal_command,
 )
+from mogmux.mouse_clear import cmd_clear_at, cmd_setup_wezterm
 from mogmux.navigator import VALID_STATUSES, cmd_next
 from mogmux.peek import cmd_digest, cmd_peek
 from mogmux.presets import apply_preset_to_config, cmd_preset, validate_preset_name
@@ -1469,6 +1470,73 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Remove the mogmux block from Zellij config.kdl",
     )
 
+    p_clear_at = sub.add_parser(
+        "clear-at",
+        help="Send /clear (or custom command) to the agent pane at cell or cursor position",
+    )
+    p_clear_at.add_argument("--col", type=int, help="0-based terminal column")
+    p_clear_at.add_argument("--row", type=int, help="0-based terminal row")
+    p_clear_at.add_argument(
+        "--from-cursor",
+        action="store_true",
+        help="Resolve target cell from current macOS mouse cursor and WezTerm window",
+    )
+    p_clear_at.add_argument("--cols", type=int, help="Terminal viewport columns")
+    p_clear_at.add_argument("--rows", type=int, help="Terminal viewport rows")
+    p_clear_at.add_argument("--pane-px", help="Pane pixel dimensions WxH")
+    p_clear_at.add_argument("--win-px", help="Window pixel dimensions WxH")
+    p_clear_at.add_argument("--dpi", type=float, help="Display DPI (e.g. 144)")
+    p_clear_at.add_argument("--tab-bar", help="Whether WezTerm tab bar is visible (0|1)")
+    p_clear_at.add_argument("--tab-bar-bottom", help="Whether WezTerm tab bar is at bottom (0|1)")
+    p_clear_at.add_argument("--title", help="Pane title string (used to infer session)")
+    p_clear_at.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
+    p_clear_at.add_argument("--command", default="/clear", help="Command to send (default: /clear)")
+    p_clear_at.add_argument(
+        "--any",
+        action="store_true",
+        help="Allow targeting non-agent panes (shells, popups)",
+    )
+    p_clear_at.add_argument(
+        "--no-clear-line",
+        action="store_true",
+        help="Skip sending Ctrl+U before writing the command",
+    )
+    p_clear_at.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Resolve target pane without sending keystrokes",
+    )
+    p_clear_at.add_argument("--json", action="store_true", help="Output JSON")
+    p_clear_at.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
+    p_setup_wezterm = sub.add_parser(
+        "setup-wezterm",
+        help="Install right-click /clear mouse binding into ~/.wezterm.lua",
+    )
+    p_setup_wezterm.add_argument(
+        "--path",
+        help="Path to WezTerm config (default: ~/.wezterm.lua)",
+    )
+    p_setup_wezterm.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Preview changes without modifying ~/.wezterm.lua",
+    )
+    p_setup_wezterm.add_argument(
+        "--remove",
+        action="store_true",
+        help="Remove the mogmux right-click block from ~/.wezterm.lua",
+    )
+    p_setup_wezterm.add_argument(
+        "--print",
+        action="store_true",
+        dest="print_block",
+        help="Print the WezTerm Lua snippet and exit",
+    )
+    p_setup_wezterm.add_argument("--config", default=argparse.SUPPRESS, help="Path to config.toml")
+
     p_preset = sub.add_parser("preset", help="Save, inspect, delete, or run workspace presets")
     p_preset.set_defaults(_preset_parser=p_preset)
     preset_sub = p_preset.add_subparsers(dest="preset_action")
@@ -1633,6 +1701,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_splash(args)
     if cmd == "setup-zellij":
         return cmd_setup_zellij(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "clear-at":
+        return cmd_clear_at(args)
+    if cmd == "setup-wezterm":
+        return cmd_setup_wezterm(args)
     if cmd == "preset":
         return cmd_preset(args, launch_fn=_cmd_launch)
     if cmd == "alert":
