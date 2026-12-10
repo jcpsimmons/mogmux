@@ -354,14 +354,290 @@
       }
     }
 
+    var div3dRaf = null;
     function closePopup(silent) {
       clearTimers(splashTimers);
+      if (div3dRaf !== null) { cancelAnimationFrame(div3dRaf); div3dRaf = null; }
       if (activePopup && !silent) { SFX.popupClose(); }
       activePopup = null;
       if (overlayEl) {
         overlayEl.hidden = true;
         overlayEl.innerHTML = '';
       }
+    }
+
+    function renderDivergePopup() {
+      var nodes = [
+        { id: 'root', pid: null, slot: '', title: 'Storage Arch', lane: 'main', topic: 'Local Store', status: 'split', x: 0, y: -2.4, z: 0 },
+        { id: 'A', pid: 'root', slot: 'A', title: 'SQLite Cache', lane: 'main', topic: 'Local Store', status: 'split', x: -2.6, y: -1.1, z: -0.9 },
+        { id: 'B', pid: 'root', slot: 'B', title: 'Redis Streams', lane: 'tangent', topic: 'Edge Sync', status: 'active', x: 2.6, y: -1.1, z: 0.9 },
+        { id: 'AA', pid: 'A', slot: 'A', title: 'WAL + FTS5', lane: 'main', topic: 'Query Engine', status: 'active', x: -3.9, y: 0.3, z: -1.6 },
+        { id: 'AB', pid: 'A', slot: 'B', title: 'LMDB ZeroCopy', lane: 'main', topic: 'Local Store', status: 'waiting_split', x: -1.2, y: 0.3, z: 0.3, pendingA: 'MMap Read', pendingB: 'Slab Pool' },
+        { id: 'BA', pid: 'B', slot: 'A', title: 'CRDT Delta', lane: 'dead_end', topic: 'Wire Proto', status: 'pruned', x: 1.5, y: 0.3, z: 1.9 },
+        { id: 'BB', pid: 'B', slot: 'B', title: 'PubSub Fanout', lane: 'tangent', topic: 'Edge Sync', status: 'active', x: 3.7, y: 0.3, z: -0.3 },
+        { id: 'ABA', pid: 'AB', slot: 'A', title: 'DuckDB Parquet', lane: 'main', topic: 'Query Engine', status: 'crowned', x: -2.1, y: 1.7, z: -0.9 },
+        { id: 'ABB', pid: 'AB', slot: 'B', title: 'Adaptive TTL', lane: 'tangent', topic: 'Edge Sync', status: 'active', x: 0.1, y: 1.7, z: 1.3 },
+        { id: 'ABAB', pid: 'ABA', slot: 'B', title: 'Vector Hybrid', lane: 'main', topic: 'Query Engine', status: 'active', x: -3.0, y: 2.8, z: -1.7 }
+      ];
+      var selectedId = 'AB';
+      var hoveredId = '';
+      var mergeAnchor = '';
+      var tangentMode = 'all';
+      var cam = { yaw: 0.55, pitch: 0.30, dist: 11.4 };
+      var statusNote = 'Drag to orbit, wheel to zoom, click any card to inspect.';
+
+      overlayEl.innerHTML =
+        '<div class="div3d-wrap" role="dialog" aria-label="mog diverge 3D Teletext viewer">' +
+          '<div class="div3d-bar">' +
+            '<span>MOGMUX // DIVERGENCE [L3: TELETEXT 3D] &middot; gated mode (max_depth=3, max_live=6)</span>' +
+            '<button type="button" class="zfloat-close" id="div3d-close">Esc / close</button>' +
+          '</div>' +
+          '<div class="div3d-tools">' +
+            '<button type="button" class="div3d-btn" id="div3d-split">[y] Fork A/B</button>' +
+            '<button type="button" class="div3d-btn" id="div3d-tang">[t] Tangents: all</button>' +
+            '<button type="button" class="div3d-btn" id="div3d-merge">[b] Merge Pair</button>' +
+            '<button type="button" class="div3d-btn" id="div3d-reset">[r] Reset Orbit</button>' +
+            '<button type="button" class="div3d-btn warn" id="div3d-stop">[K] Stop Run</button>' +
+          '</div>' +
+          '<canvas class="div3d-canvas" id="div3d-canvas" width="860" height="420"></canvas>' +
+          '<div class="div3d-foot"><span id="div3d-status">' + escHtml(statusNote) + '</span><span>drag: orbit | wheel: zoom | click: focus</span></div>' +
+        '</div>';
+      overlayEl.hidden = false;
+
+      var canvas = d.getElementById('div3d-canvas');
+      var ctx = canvas.getContext('2d');
+      var statusEl = d.getElementById('div3d-status');
+      var tangBtn = d.getElementById('div3d-tang');
+      var rects = [];
+
+      function byId(id) {
+        for (var i = 0; i < nodes.length; i++) { if (nodes[i].id === id) { return nodes[i]; } }
+        return null;
+      }
+      function projectPt(px, py, pz) {
+        var cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+        var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+        var x1 = px * cy - pz * sy;
+        var z1 = px * sy + pz * cy;
+        var y2 = py * cp - z1 * sp;
+        var z2 = py * sp + z1 * cp + cam.dist;
+        if (z2 <= 1.2) { return null; }
+        var scale = 520 / z2;
+        return { sx: 315 + x1 * scale * 1.15, sy: 205 + y2 * scale * 0.92, z: z2 };
+      }
+      function paletteFor(n) {
+        if (n.status === 'crowned') { return { hdr: '#ffec48', hfg: '#000', bd: '#ffec48', sh: '#901878' }; }
+        if (n.id === hoveredId || n.id === selectedId) { return { hdr: '#00dcf8', hfg: '#000', bd: '#00ecff', sh: '#007c94' }; }
+        if (n.lane === 'dead_end' || n.status === 'pruned') { return { hdr: '#c2121e', hfg: '#fff', bd: '#ec283a', sh: '#7c121a' }; }
+        if (n.lane === 'tangent') {
+          return tangentMode === 'dim'
+            ? { hdr: '#3c1844', hfg: '#baa0cc', bd: '#643072', sh: '#26102c' }
+            : { hdr: '#c418b8', hfg: '#fff', bd: '#f044e4', sh: '#7c1474' };
+        }
+        return { hdr: '#009ec4', hfg: '#fff', bd: '#00d4f0', sh: '#007898' };
+      }
+      function drawScene() {
+        if (!ctx || activePopup !== 'diverge') { return; }
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, 860, 420);
+
+        // Floor perspective grid
+        ctx.strokeStyle = '#128a2e';
+        ctx.lineWidth = 1;
+        var gv = [-5, -2.5, 0, 2.5, 5];
+        for (var gi = 0; gi < gv.length; gi++) {
+          var a1 = projectPt(gv[gi], 3.3, -5), a2 = projectPt(gv[gi], 3.3, 5);
+          if (a1 && a2) { ctx.beginPath(); ctx.moveTo(a1.sx, a1.sy); ctx.lineTo(a2.sx, a2.sy); ctx.stroke(); }
+          var b1 = projectPt(-5, 3.3, gv[gi]), b2 = projectPt(5, 3.3, gv[gi]);
+          if (b1 && b2) { ctx.beginPath(); ctx.moveTo(b1.sx, b1.sy); ctx.lineTo(b2.sx, b2.sy); ctx.stroke(); }
+        }
+
+        // Project visible nodes & draw wireframe edges
+        var projMap = {};
+        var visNodes = [];
+        for (var i = 0; i < nodes.length; i++) {
+          var n = nodes[i];
+          if (tangentMode === 'hide' && (n.lane === 'tangent' || n.lane === 'dead_end') && n.id !== selectedId && n.id !== 'root') { continue; }
+          var pr = projectPt(n.x, n.y, n.z);
+          if (pr) { projMap[n.id] = pr; visNodes.push(n); }
+        }
+        for (var j = 0; j < visNodes.length; j++) {
+          var cn = visNodes[j];
+          var srcs = cn.mergedFrom ? cn.mergedFrom : (cn.pid ? [cn.pid] : []);
+          for (var si = 0; si < srcs.length; si++) {
+            var p0 = projMap[srcs[si]], p1 = projMap[cn.id];
+            if (!p0 || !p1) { continue; }
+            var onCrown = (cn.id === 'ABA' || cn.id === 'AB' || cn.id === 'A');
+            ctx.strokeStyle = cn.lane === 'dead_end' ? '#ff3040' : (onCrown ? '#ffe430' : (cn.lane === 'tangent' ? '#c820b8' : '#00d4f0'));
+            ctx.lineWidth = onCrown ? 2.2 : 1.3;
+            ctx.beginPath();
+            ctx.moveTo(p0.sx, p0.sy);
+            ctx.lineTo(p1.sx, p1.sy);
+            ctx.stroke();
+          }
+        }
+
+        // Back-to-front Teletext EGA node cards
+        visNodes.sort(function (a, b) { return projMap[b.id].z - projMap[a.id].z; });
+        rects = [];
+        ctx.font = '12px "BigBlueTerm437", monospace';
+        for (var k = 0; k < visNodes.length; k++) {
+          var nd = visNodes[k];
+          var pt = projMap[nd.id];
+          var bw = 114, bh = 42;
+          var x = Math.max(8, Math.min(620 - bw, Math.round(pt.sx - bw / 2)));
+          var y = Math.max(10, Math.min(408 - bh, Math.round(pt.sy - bh / 2)));
+          var pal = paletteFor(nd);
+          ctx.fillStyle = pal.sh;
+          ctx.fillRect(x + 4, y + 4, bw, bh);
+          ctx.fillStyle = '#000';
+          ctx.fillRect(x, y, bw, bh);
+          ctx.fillStyle = pal.hdr;
+          ctx.fillRect(x, y, bw, 16);
+          ctx.strokeStyle = pal.bd;
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x, y, bw, bh);
+          ctx.fillStyle = pal.hfg;
+          ctx.fillText('[' + nd.id + '] ' + (nd.status === 'crowned' ? '* WIN' : (nd.lane === 'dead_end' ? '! DEAD' : nd.slot || 'M')), x + 6, y + 12);
+          ctx.fillStyle = '#fff';
+          ctx.fillText(nd.title.slice(0, 15), x + 6, y + 32);
+          rects.push({ id: nd.id, x: x, y: y, w: bw, h: bh });
+        }
+
+        // Docked Inspector panel on right
+        var fn = byId(hoveredId || selectedId) || nodes[0];
+        ctx.fillStyle = '#000';
+        ctx.fillRect(634, 12, 214, 214);
+        ctx.fillStyle = '#009ec4';
+        ctx.fillRect(634, 12, 214, 20);
+        ctx.strokeStyle = '#00ccec';
+        ctx.strokeRect(634, 12, 214, 214);
+        ctx.fillStyle = '#fff';
+        ctx.fillText('INSPECTOR - [' + fn.id + ']', 642, 26);
+        ctx.fillStyle = '#9ce4f8';
+        ctx.fillText(fn.status + ' | ' + fn.lane, 642, 48);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(fn.title, 642, 68);
+        ctx.fillStyle = '#36ec44';
+        ctx.fillText('topic: ' + fn.topic, 642, 88);
+        if (fn.pendingA && fn.pendingB) {
+          ctx.fillStyle = '#ffe430';
+          ctx.fillText('Next [y]:', 642, 118);
+          ctx.fillStyle = '#d4d7dd';
+          ctx.fillText('A: ' + fn.pendingA, 642, 136);
+          ctx.fillText('B: ' + fn.pendingB, 642, 154);
+        } else {
+          ctx.fillStyle = '#9ce4f8';
+          ctx.fillText('Click [y] Forge or', 642, 126);
+          ctx.fillText('[b] Merge on any leaf', 642, 144);
+        }
+        ctx.fillStyle = '#00dcf8';
+        ctx.fillText('yaw=' + Math.round((cam.yaw * 180 / Math.PI) % 360) + ' zoom=' + cam.dist.toFixed(1), 642, 208);
+
+        if (statusEl) { statusEl.textContent = statusNote; }
+      }
+
+      var dragging = false, dragTotal = 0, lx = 0, ly = 0;
+      canvas.addEventListener('pointerdown', function (e) {
+        dragging = true; dragTotal = 0; lx = e.clientX; ly = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', function (e) {
+        var r = canvas.getBoundingClientRect();
+        var cx = (e.clientX - r.left) * (860 / r.width);
+        var cy = (e.clientY - r.top) * (420 / r.height);
+        if (dragging) {
+          var dx = e.clientX - lx, dy = e.clientY - ly;
+          lx = e.clientX; ly = e.clientY;
+          dragTotal += Math.abs(dx) + Math.abs(dy);
+          cam.yaw += dx * 0.012;
+          cam.pitch = Math.max(-1.2, Math.min(1.2, cam.pitch + dy * 0.01));
+          drawScene();
+          return;
+        }
+        var hit = '';
+        for (var hi = rects.length - 1; hi >= 0; hi--) {
+          var rc = rects[hi];
+          if (cx >= rc.x && cx <= rc.x + rc.w && cy >= rc.y && cy <= rc.y + rc.h) { hit = rc.id; break; }
+        }
+        if (hit !== hoveredId) { hoveredId = hit; drawScene(); }
+      });
+      canvas.addEventListener('pointerup', function (e) {
+        if (!dragging) { return; }
+        dragging = false;
+        if (dragTotal < 5) {
+          var r = canvas.getBoundingClientRect();
+          var cx = (e.clientX - r.left) * (860 / r.width);
+          var cy = (e.clientY - r.top) * (420 / r.height);
+          for (var hi = rects.length - 1; hi >= 0; hi--) {
+            var rc = rects[hi];
+            if (cx >= rc.x && cx <= rc.x + rc.w && cy >= rc.y && cy <= rc.y + rc.h) {
+              selectedId = rc.id;
+              SFX.tick();
+              statusNote = 'Focused [' + rc.id + '] (' + (byId(rc.id) ? byId(rc.id).title : '') + ')';
+              drawScene();
+              break;
+            }
+          }
+        }
+      });
+      canvas.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        cam.dist = Math.max(5.5, Math.min(22, cam.dist * (e.deltaY > 0 ? 1.08 : 0.92)));
+        drawScene();
+      }, { passive: false });
+
+      d.getElementById('div3d-close').addEventListener('click', function () { closePopup(); });
+      d.getElementById('div3d-reset').addEventListener('click', function () {
+        cam = { yaw: 0.55, pitch: 0.30, dist: 11.4 };
+        SFX.tick();
+        statusNote = 'Camera reset.';
+        drawScene();
+      });
+      tangBtn.addEventListener('click', function () {
+        tangentMode = tangentMode === 'all' ? 'dim' : (tangentMode === 'dim' ? 'hide' : 'all');
+        tangBtn.textContent = '[t] Tangents: ' + tangentMode;
+        SFX.tick();
+        drawScene();
+      });
+      d.getElementById('div3d-split').addEventListener('click', function () {
+        var par = byId(selectedId);
+        if (!par || nodes.length >= 16) { SFX.tick(1.5, 0.04, 0.14); statusNote = 'Select a leaf (under cap) to fork A/B.'; drawScene(); return; }
+        if (byId(par.id + 'A') || byId(par.id + 'B')) { statusNote = '[' + par.id + '] already forked.'; drawScene(); return; }
+        par.status = 'split';
+        nodes.push({ id: par.id + 'A', pid: par.id, slot: 'A', title: par.pendingA || 'Path A Fork', lane: 'main', topic: par.topic, status: 'active', x: par.x - 1.1, y: par.y + 1.1, z: par.z - 0.8 });
+        nodes.push({ id: par.id + 'B', pid: par.id, slot: 'B', title: par.pendingB || 'Path B Fork', lane: 'tangent', topic: 'Explore', status: 'active', x: par.x + 1.1, y: par.y + 1.1, z: par.z + 0.8 });
+        SFX.balanceSnap();
+        statusNote = 'Forked [' + par.id + '] -> ' + par.id + 'A + ' + par.id + 'B';
+        drawScene();
+      });
+      d.getElementById('div3d-merge').addEventListener('click', function () {
+        if (!mergeAnchor) {
+          mergeAnchor = selectedId;
+          SFX.tick();
+          statusNote = 'Merge anchor [' + mergeAnchor + '] set; select another card & press Merge.';
+          drawScene();
+          return;
+        }
+        if (mergeAnchor === selectedId) { mergeAnchor = ''; statusNote = 'Merge cancelled.'; drawScene(); return; }
+        var na = byId(mergeAnchor), nb = byId(selectedId);
+        var mid = 'M1';
+        if (na && nb && !byId(mid)) {
+          nodes.push({ id: mid, pid: na.id, mergedFrom: [na.id, nb.id], slot: 'M', title: 'Synth ' + na.id + '+' + nb.id, lane: 'main', topic: 'Synthesis', status: 'active', x: (na.x + nb.x) / 2, y: Math.max(na.y, nb.y) + 1.0, z: (na.z + nb.z) / 2 });
+          selectedId = mid;
+          SFX.doneChime();
+          statusNote = 'Merged [' + na.id + ' + ' + nb.id + '] -> [' + mid + ']';
+        }
+        mergeAnchor = '';
+        drawScene();
+      });
+      d.getElementById('div3d-stop').addEventListener('click', function () {
+        SFX.rightClickClear();
+        closePopup(true);
+        setCmdText('mog diverge stop --all  # emergency killswitch stopped session safely');
+      });
+
+      drawScene();
     }
 
     function renderInboxPopup() {
@@ -558,6 +834,7 @@
       if (kind === 'inbox') { setCmdText('mog inbox  # floating triage popup (Alt+Shift+i)'); renderInboxPopup(); }
       else if (kind === 'top') { setCmdText('mog top  # live floating mission control (Alt+Shift+t)'); renderTopPopup(); }
       else if (kind === 'focus') { focusQuery = ''; setCmdText('mog focus  # fuzzy pane jump + zoom (Alt+Shift+f)'); renderFocusPopup(); }
+      else if (kind === 'diverge') { setCmdText('mog diverge 3d --demo  # Teletext BBS 3D branch explorer'); renderDivergePopup(); }
     }
 
     var poniesPromise = null;
@@ -826,6 +1103,7 @@
       if (e.key === 't') { openPopup('top'); }
       else if (e.key === 'i') { openPopup('inbox'); }
       else if (e.key === 'f') { openPopup('focus'); }
+      else if (e.key === 'd') { openPopup('diverge'); }
       else if (e.key === 'n' && nextBtn) { nextBtn.click(); }
       else if (e.key === 's') { playSplashIntro(); }
     });
