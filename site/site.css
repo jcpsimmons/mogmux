@@ -209,7 +209,7 @@ details.more[open] > summary { margin-bottom: 0.25rem; }
 /* ---------- end of buffer & footer ---------- */
 .eob { font-family: var(--mono); color: var(--eob); max-width: var(--measure); margin: 5rem auto 0; padding: 0 var(--gutter); line-height: 1.3; user-select: none; }
 .eob span { display: block; }
-footer { max-width: var(--measure); margin: 1.5rem auto 0; padding: 0 var(--gutter) 2.5rem; color: var(--dim); font-size: 0.875rem; }
+footer { max-width: calc(var(--measure) + 2 * var(--gutter)); margin: 3rem auto 0; padding: 0 var(--gutter) 2.5rem; color: var(--dim); font-size: 0.875rem; }
 footer p { margin: 0 0 0.5rem; }
 footer a { color: var(--text); }
 
@@ -660,6 +660,35 @@ footer a { color: var(--text); }
 .zpane-badge.zname { font-weight: 700; margin-right: 0.6ch; }
 .zpane[data-status="waiting"] .zpane-badge.zname, .zpane[data-status="done"] .zpane-badge.zname { color: inherit; }
 
+/* ---------- simple layout (index + play) ---------- */
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; max-width: var(--wide); margin: 0 auto; padding: 1rem var(--gutter); }
+.topbar .brand { font-family: var(--mono); font-size: 1.25rem; color: var(--constant); text-decoration: none; }
+.topbar nav { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+.topbar nav a { color: var(--text); text-decoration: none; font-weight: 500; }
+.topbar nav a:hover { color: var(--constant); text-decoration: underline; }
+body.simple { padding-bottom: 0; }
+body.simple .wordmark { font-size: 3rem; margin-bottom: 1rem; }
+body.simple .pitch { max-width: 32ch; font-size: 1.75rem; }
+.steps { list-style: none; counter-reset: step; padding: 0; margin: 0; }
+.steps > li { counter-increment: step; position: relative; padding: 1.25rem 0 1.25rem 3.25rem; border-top: 1px solid var(--rule); }
+.steps > li::before { content: counter(step); position: absolute; left: 0; top: 1.2rem; width: 2.1rem; height: 2.1rem; display: grid; place-items: center; border-radius: 50%; background: var(--constant); color: var(--ink); font-weight: 700; }
+.steps h3 { font-size: 1.1875rem; margin: 0 0 0.35rem; }
+.steps figure { margin: 0.75rem 0 0; }
+.more-link { margin-top: 1.5rem; color: var(--dim); }
+a.story-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.play-intro { max-width: var(--measure); margin: 1.5rem auto 0; }
+.play-intro h1 { font-family: var(--mono); font-weight: 400; font-size: 2rem; color: var(--constant); margin: 0 0 0.75rem; }
+.play-intro kbd { font-family: var(--code); font-size: 0.85em; color: var(--text); border: 1px solid var(--rule); padding: 0 0.35em; }
+
+/* the walkthrough grid is the page's picture: make it read at a glance */
+body.simple .sim[data-mode="story"] { font-family: var(--code); }
+body.simple .sim[data-mode="story"] .zpane { font-size: 0.9375rem; min-height: 6.5rem; }
+body.simple .sim[data-mode="story"] .zpane-head { font-size: 0.9375rem; padding-top: 0.4rem; padding-bottom: 0.4rem; }
+body.simple .sim[data-mode="story"] .zpane-body .prompt { font-size: 0.9375rem; }
+body.simple .sim[data-mode="story"] .zpane-body .detail { font-size: 0.875rem; }
+body.simple .sim[data-mode="story"] .zpane-age { display: none; }
+body.simple .story-text { font-size: 1.3125rem; }
+
 /* ---------- pony splash (rendered by mogmux's bundled ponysay) ---------- */
 .zsplash .zpony {
   margin: 0; font-family: var(--code); white-space: pre; color: var(--type);
@@ -712,6 +741,8 @@ footer a { color: var(--text); }
   .cmds td { display: block; border-top: 0; padding-top: 0.25rem; }
   .cmds tr { display: block; }
   .oneliner code { font-size: 0.8rem; }
+  body.simple .pitch { font-size: 1.375rem; }
+  .topbar nav { gap: 1rem; }
 }
 
 @media (min-width: 48rem) {

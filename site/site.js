@@ -928,7 +928,7 @@
       }).observe(simEl);
     }
 
-    enterStory();
+    if (simEl && simEl.getAttribute('data-start') === 'free') { enterFree(); } else { enterStory(); }
   }
 
   /* ---------- mobile menu ---------- */
