@@ -59,7 +59,9 @@ from mogmux.pet_eye import (
     EYE_MODES,
     EXPORT_FORMATS,
     EyeTrackRecorder,
+    _atomic_write_text as _eye_atomic_write,
     apply_calibration,
+    build_layout_calibration_targets,
     compute_calibration_offset,
     ensure_eye_tracker_binary,
     export_eye_track,
@@ -1182,6 +1184,8 @@ def run_pet_daemon(
     calibrating_duration = 2.0
     calibrating_settle = 0.35
     calibrating_samples: list[dict[str, Any]] = []
+    cal_stream_path: Path | None = None
+    cal_stream_until = -1.0
     eye_error_whispered = False
     eye_follow_x: float | None = None
     eye_follow_y: float | None = None
@@ -1485,6 +1489,19 @@ def run_pet_daemon(
                         calibrating_samples = []
                         payload["whisper"] = "CALIBRATING..."
                         payload["whisper_ttl"] = dur + 1.0
+                    elif sub == "cal_stream_start":
+                        raw_sp = str(act.get("path") or "").strip()
+                        if raw_sp:
+                            cal_stream_path = Path(raw_sp)
+                            cal_stream_until = now + 60.0
+                    elif sub == "cal_stream_stop":
+                        cal_stream_path = None
+                        cal_stream_until = -1.0
+                        eye_cfg = load_pet_eye_config(session)
+                        eye_follow_x = None
+                        eye_follow_y = None
+                        payload["whisper"] = "EYE CALIBRATED ★"
+                        payload["whisper_ttl"] = 3.0
                     elif sub in ("on", "eyes", "follow", "off"):
                         label_map = {
                             "on": "EYE TRACK ON",
@@ -1495,10 +1512,15 @@ def run_pet_daemon(
                         payload["whisper"] = label_map.get(sub, "EYE MODE")
                         payload["whisper_ttl"] = 2.5
 
+            if cal_stream_path is not None and now > cal_stream_until:
+                cal_stream_path = None
+                cal_stream_until = -1.0
+
             eye_mode = str(eye_cfg.get("mode") or "off")
             need_eye_proc = (
                 (eye_mode != "off" and not target.get("hide"))
                 or calibrating_until > now
+                or (cal_stream_path is not None and cal_stream_until > now)
             )
             if not need_eye_proc:
                 if eye_recorder is not None:
@@ -1568,6 +1590,23 @@ def run_pet_daemon(
                         and sample.get("detected")
                     ):
                         calibrating_samples.append(raw_rec)
+                    if cal_stream_path is not None and now <= cal_stream_until and sample.get("detected"):
+                        try:
+                            cal_stream_path.parent.mkdir(parents=True, exist_ok=True)
+                            with cal_stream_path.open("a", encoding="utf-8") as csf:
+                                csf.write(
+                                    json.dumps(
+                                        {
+                                            "ts": sample.get("ts") or time.time(),
+                                            "detected": True,
+                                            "raw_gaze_x": raw_gx,
+                                            "raw_gaze_y": raw_gy,
+                                        }
+                                    )
+                                    + "\n"
+                                )
+                        except OSError:
+                            pass
 
                     gx, gy, nx, ny = apply_calibration(raw_gx, raw_gy, eye_cfg)
                     calibrated = dict(sample)
@@ -1589,6 +1628,7 @@ def run_pet_daemon(
                 )
                 eye_cfg["cal_x"] = cal_x
                 eye_cfg["cal_y"] = cal_y
+                eye_cfg["cal_affine"] = None
                 save_pet_eye_config(session, eye_cfg)
                 payload["whisper"] = "EYE CALIBRATED ★"
                 payload["whisper_ttl"] = 3.0
@@ -1664,7 +1704,10 @@ def run_pet_daemon(
             if stop_requested:
                 break
 
-            time.sleep(0.1 if (front_rect is not None or calibrating_until > now) else 0.3)
+            if cal_stream_path is not None or calibrating_until > now:
+                time.sleep(0.06)
+            else:
+                time.sleep(0.1 if front_rect is not None else 0.3)
     finally:
         if eye_recorder is not None:
             try:
@@ -1834,6 +1877,7 @@ def _handle_pet_eye(
         if opt == "reset":
             eye_cfg["cal_x"] = 0.0
             eye_cfg["cal_y"] = 0.0
+            eye_cfg["cal_affine"] = None
             save_pet_eye_config(session, eye_cfg)
             queue_pet_action(session, {"action": "eye", "sub": "reload"})
             msg = f"Reset eye calibration for {session!r}"
@@ -1846,15 +1890,54 @@ def _handle_pet_eye(
         def _queue_cal(target_session: str, dur_sec: float = 2.0) -> None:
             queue_pet_action(target_session, {"action": "eye", "sub": "calibrate", "duration": dur_sec})
 
+        def _start_cal_stream(target_session: str, stream_file: Path) -> None:
+            queue_pet_action(
+                target_session,
+                {"action": "eye", "sub": "cal_stream_start", "path": str(stream_file)},
+            )
+
+        def _stop_cal_stream(target_session: str) -> None:
+            queue_pet_action(target_session, {"action": "eye", "sub": "cal_stream_stop"})
+
         def _daemon_up(target_session: str) -> bool:
             return bool(_probe_pet_lock(target_session)[0])
 
+        targets_file = state_dir() / "pet" / f"{_safe_segment(session)}.eye.targets.json"
+
+        def _snapshot_targets() -> list[dict[str, Any]]:
+            if opt == "center":
+                return [{"label": "CENTER", "nx": 0.5, "ny": 0.5}]
+            try:
+                panes = list_panes(session)
+                tabs = list_tabs(session)
+                tab_panes, _floating = _filter_active_tab_panes(panes, tabs)
+                return build_layout_calibration_targets(tab_panes or panes)
+            except Exception:
+                return build_layout_calibration_targets([])
+
         if getattr(args, "tui", False):
+            loaded_targets: list[dict[str, Any]] | None = None
+            if targets_file.is_file():
+                try:
+                    raw_t = json.loads(targets_file.read_text(encoding="utf-8"))
+                    if isinstance(raw_t, list) and raw_t:
+                        loaded_targets = raw_t
+                except Exception:
+                    loaded_targets = None
+                try:
+                    targets_file.unlink()
+                except OSError:
+                    pass
+            if loaded_targets is None:
+                loaded_targets = _snapshot_targets()
             try:
                 run_eye_calibration_tui(
                     session,
                     queue_calibrate_fn=_queue_cal,
                     is_daemon_running_fn=_daemon_up,
+                    targets=loaded_targets,
+                    start_stream_fn=_start_cal_stream,
+                    stop_stream_fn=_stop_cal_stream,
                 )
             finally:
                 raw_pane = os.environ.get("ZELLIJ_PANE_ID", "").strip()
@@ -1869,6 +1952,8 @@ def _handle_pet_eye(
             return 0
 
         if not use_json and not getattr(args, "no_tui", False):
+            cal_targets = _snapshot_targets()
+            _eye_atomic_write(targets_file, json.dumps(cal_targets) + "\n")
             mog_bin = shutil.which("mog")
             cal_cmd = [mog_bin] if mog_bin else [sys.executable, "-m", "mogmux"]
             cal_cmd.extend(["pet", "eye", "calibrate", "--tui", "-s", session])
@@ -1889,8 +1974,12 @@ def _handle_pet_eye(
             )
             if ok:
                 print(EYE_CALIBRATION_DISCLAIMER)
-                print(f"Opened Zellij eye calibration pane ({pane_res}).")
+                print(f"Opened Zellij eye calibration pane ({pane_res}, {len(cal_targets)} points).")
                 return 0
+            try:
+                targets_file.unlink()
+            except OSError:
+                pass
             _queue_cal(session, 2.0)
             print(EYE_CALIBRATION_DISCLAIMER)
             print(f"Queued eye calibration for {session!r} ({pane_res})")

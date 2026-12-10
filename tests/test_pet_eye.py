@@ -30,9 +30,11 @@ from mogmux.pet_eye import (
     EyeTrackRecorder,
     _poll_tui_key,
     apply_calibration,
+    build_layout_calibration_targets,
     compute_calibration_offset,
     ensure_eye_tracker_binary,
     export_eye_track,
+    fit_affine_calibration,
     list_cameras,
     list_eye_tracks,
     load_eye_track,
@@ -690,6 +692,152 @@ class TestPetEyeCLI(unittest.TestCase):
                     rc = cmd_pet(parser.parse_args(["eye", "calibrate", "--tui", "-s", "demo"]))
                 self.assertEqual(rc, 0)
                 mock_close.assert_called_once_with("demo", "terminal_25")
+
+    def test_multipoint_affine_calibration_and_stream(self) -> None:
+        # 1. Exact 2D affine recovery with cross-axis tilt + offset
+        # True map: nx = 0.45 + 0.80 * rx + 0.15 * ry; ny = 0.55 - 0.10 * rx - 0.90 * ry
+        sample_inputs = [
+            (0.0, 0.0),
+            (-0.4, 0.3),
+            (0.4, 0.3),
+            (-0.4, -0.3),
+            (0.4, -0.3),
+        ]
+        pairs = []
+        for rx, ry in sample_inputs:
+            tnx = 0.45 + 0.80 * rx + 0.15 * ry
+            tny = 0.55 - 0.10 * rx - 0.90 * ry
+            pairs.append((rx, ry, tnx, tny))
+        coeffs, mean_err = fit_affine_calibration(pairs, ridge=1e-4)
+        self.assertLess(mean_err, 1e-2)
+        gx, gy, nx, ny = apply_calibration(0.4, -0.3, {"cal_affine": coeffs})
+        expected_nx = 0.45 + 0.80 * 0.4 + 0.15 * (-0.3)
+        expected_ny = 0.55 - 0.10 * 0.4 - 0.90 * (-0.3)
+        self.assertAlmostEqual(nx, expected_nx, places=3)
+        self.assertAlmostEqual(ny, expected_ny, places=3)
+        self.assertAlmostEqual(gx, expected_nx * 2.0 - 1.0, places=3)
+        self.assertAlmostEqual(gy, 1.0 - expected_ny * 2.0, places=3)
+
+        # Degenerate collinear 2-point input must stay nonsingular
+        col_coeffs, _ = fit_affine_calibration([(-0.3, 0.1, 0.2, 0.5), (0.3, 0.1, 0.8, 0.5)])
+        self.assertEqual(len(col_coeffs), 6)
+
+        # Fallback when cal_affine is None
+        _, _, fnx, fny = apply_calibration(0.0, 0.0, {"cal_affine": None, "cal_x": 0.0, "cal_y": 0.0, "gain_x": 1.0, "gain_y": 1.0})
+        self.assertAlmostEqual(fnx, 0.5, places=4)
+        self.assertAlmostEqual(fny, 0.5, places=4)
+
+        # 2. Layout target builder: Center + per-pane centers, plus single-pane corner fallback
+        panes_grid = [
+            {"id": 1, "title": "editor", "is_plugin": False, "is_floating": False, "pane_x": 0, "pane_y": 0, "pane_columns": 50, "pane_rows": 20},
+            {"id": 2, "title": "logs", "is_plugin": False, "is_floating": False, "pane_x": 50, "pane_y": 0, "pane_columns": 50, "pane_rows": 20},
+            {"id": 3, "title": "tests", "is_plugin": False, "is_floating": False, "pane_x": 0, "pane_y": 20, "pane_columns": 100, "pane_rows": 20},
+        ]
+        targets = build_layout_calibration_targets(panes_grid)
+        self.assertEqual(targets[0]["label"], "CENTER")
+        self.assertEqual(len(targets), 4)
+        self.assertAlmostEqual(targets[1]["nx"], 0.25, places=2)
+        self.assertAlmostEqual(targets[1]["ny"], 0.25, places=2)
+        self.assertAlmostEqual(targets[3]["nx"], 0.5, places=2)
+        self.assertAlmostEqual(targets[3]["ny"], 0.75, places=2)
+
+        single_pane = [{"id": 1, "is_plugin": False, "is_floating": False, "pane_x": 0, "pane_y": 0, "pane_columns": 100, "pane_rows": 40}]
+        fallback_targets = build_layout_calibration_targets(single_pane)
+        self.assertGreaterEqual(len(fallback_targets), 5)
+
+        # 3. Render non-center target + done/pending markers
+        rendered = render_calibration_frame(
+            100,
+            40,
+            progress=0.5,
+            target_nx=0.2,
+            target_ny=0.8,
+            all_targets=targets,
+            active_index=2,
+        )
+        self.assertIn("✓", rendered)
+        self.assertIn("·", rendered)
+
+        # 4. Multi-point TUI reads live stream samples per target and fits cal_affine
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                stream_file = Path(tmp) / "cal_stream.jsonl"
+                started: list[Path] = []
+                stopped: list[str] = []
+                target_pts = [
+                    {"label": "CENTER", "nx": 0.5, "ny": 0.5},
+                    {"label": "TOP-LEFT", "nx": 0.2, "ny": 0.2},
+                    {"label": "BOTTOM-RIGHT", "nx": 0.8, "ny": 0.8},
+                ]
+                out_stream = io.StringIO()
+                call_idx = [-1]
+
+                def _fake_read(path: Path, off: int):
+                    call_idx[0] += 1
+                    # 2 reads per point: capture loop + tail
+                    pt_i = min(len(target_pts) - 1, call_idx[0] // 2)
+                    t = target_pts[pt_i]
+                    return (
+                        [{"detected": True, "raw_gaze_x": t["nx"] - 0.5, "raw_gaze_y": -(t["ny"] - 0.5)}],
+                        off,
+                    )
+
+                with mock.patch("mogmux.pet_eye._read_new_stream_samples", side_effect=_fake_read):
+                    rc = run_eye_calibration_tui(
+                        "demo",
+                        queue_calibrate_fn=lambda _s, _d: None,
+                        is_daemon_running_fn=lambda _s: True,
+                        targets=target_pts,
+                        start_stream_fn=lambda _s, p: started.append(p),
+                        stop_stream_fn=lambda s: stopped.append(s),
+                        settle_seconds=0.0,
+                        capture_seconds_per_point=0.05,
+                        hold_done_seconds=0.0,
+                        stream=out_stream,
+                        stream_path=stream_file,
+                    )
+
+                self.assertEqual(rc, 0)
+                self.assertEqual(len(started), 1)
+                self.assertEqual(stopped, ["demo"])
+                saved_cfg = load_pet_eye_config("demo")
+                self.assertIsNotNone(saved_cfg["cal_affine"])
+                self.assertEqual(len(saved_cfg["cal_affine"]), 6)
+
+                # 5. Daemon cal_stream_start / cal_stream_stop appends raw samples cleanly
+                save_pet_enabled("demo", True)
+                save_pet_eye_config("demo", {"mode": "follow", "record": False})
+                daemon_stream = Path(tmp) / "daemon_cal.jsonl"
+                queue_pet_action("demo", {"action": "eye", "sub": "cal_stream_start", "path": str(daemon_stream)})
+                fake_overlay = _FakeOverlayProc()
+                fake_eye = _FakeEyeProc(
+                    [
+                        {"ts": 50.0, "detected": True, "gaze_x": 0.25, "gaze_y": -0.35, "nx": 0.625, "ny": 0.675, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None},
+                    ]
+                )
+                with (
+                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
+                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("mogmux.pet.list_panes", return_value=single_pane),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=[10.0, 11.0, 12.0, 13.0]),
+                    mock.patch("mogmux.pet.time.sleep"),
+                ):
+                    rc = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=1,
+                        spawn_overlay_fn=lambda _p: fake_overlay,
+                        binary_path=Path("/fake/pet"),
+                        spawn_eye_fn=lambda _p, _cfg: fake_eye,
+                        eye_binary_path=Path("/fake/eye"),
+                    )
+                self.assertEqual(rc, 0)
+                lines = [json.loads(ln) for ln in daemon_stream.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                self.assertEqual(len(lines), 1)
+                self.assertAlmostEqual(lines[0]["raw_gaze_x"], 0.25, places=4)
+                self.assertAlmostEqual(lines[0]["raw_gaze_y"], -0.35, places=4)
 
     @unittest.skipUnless(sys.platform == "darwin" and bool(shutil.which("swiftc")), "macOS swiftc required")
     def test_native_swift_binary_self_test_and_cameras(self) -> None:

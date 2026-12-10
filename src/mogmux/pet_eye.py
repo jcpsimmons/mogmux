@@ -47,6 +47,7 @@ DEFAULT_EYE_CONFIG: dict[str, Any] = {
     "cal_y": 0.0,
     "gain_x": 1.25,
     "gain_y": 1.25,
+    "cal_affine": None,
     "updated_at": 0.0,
 }
 
@@ -221,6 +222,15 @@ def load_pet_eye_config(session: str, base_dir: Path | str | None = None) -> dic
     cfg["cal_y"] = _clamp(float(cfg.get("cal_y", 0.0) or 0.0), -1.0, 1.0)
     cfg["gain_x"] = _clamp(float(cfg.get("gain_x", 1.25) or 1.25), 0.2, 4.0)
     cfg["gain_y"] = _clamp(float(cfg.get("gain_y", 1.25) or 1.25), 0.2, 4.0)
+    raw_aff = cfg.get("cal_affine")
+    if isinstance(raw_aff, (list, tuple)) and len(raw_aff) == 6:
+        try:
+            parsed = [float(v) for v in raw_aff]
+            cfg["cal_affine"] = parsed if all(math.isfinite(v) for v in parsed) else None
+        except (TypeError, ValueError):
+            cfg["cal_affine"] = None
+    else:
+        cfg["cal_affine"] = None
     return cfg
 
 
@@ -245,9 +255,18 @@ def apply_calibration(
     raw_gaze_y: float,
     cfg: dict[str, Any],
 ) -> tuple[float, float, float, float]:
-    """Apply flip, zero-point offset, and sensitivity gain to raw gaze ``[-1, 1]``."""
+    """Apply flip and single-point or 2D affine calibration to raw gaze ``[-1, 1]``."""
     rx = -float(raw_gaze_x) if cfg.get("flip_x") else float(raw_gaze_x)
     ry = -float(raw_gaze_y) if cfg.get("flip_y") else float(raw_gaze_y)
+    aff = cfg.get("cal_affine")
+    if isinstance(aff, (list, tuple)) and len(aff) == 6:
+        a0, a1, a2, b0, b1, b2 = (float(v) for v in aff)
+        nx = _clamp(a0 + a1 * rx + a2 * ry, 0.0, 1.0)
+        ny = _clamp(b0 + b1 * rx + b2 * ry, 0.0, 1.0)
+        gx = _clamp(nx * 2.0 - 1.0, -1.0, 1.0)
+        gy = _clamp(1.0 - ny * 2.0, -1.0, 1.0)
+        return gx, gy, nx, ny
+
     cal_x = float(cfg.get("cal_x", 0.0) or 0.0)
     cal_y = float(cfg.get("cal_y", 0.0) or 0.0)
     gain_x = float(cfg.get("gain_x", 1.25) or 1.25)
@@ -258,6 +277,155 @@ def apply_calibration(
     nx = _clamp((gx + 1.0) * 0.5, 0.0, 1.0)
     ny = _clamp((1.0 - gy) * 0.5, 0.0, 1.0)
     return gx, gy, nx, ny
+
+
+def _solve_linear_3x3(mat: list[list[float]], rhs: list[float]) -> list[float]:
+    """Solve a 3x3 linear system using Gaussian elimination with partial pivoting."""
+    a = [list(row) for row in mat]
+    b = list(rhs)
+    for col in range(3):
+        piv = max(range(col, 3), key=lambda r: abs(a[r][col]))
+        if piv != col:
+            a[col], a[piv] = a[piv], a[col]
+            b[col], b[piv] = b[piv], b[col]
+        diag = a[col][col]
+        if abs(diag) < 1e-12:
+            a[col][col] = 1e-12 if diag >= 0 else -1e-12
+            diag = a[col][col]
+        for r in range(col + 1, 3):
+            factor = a[r][col] / diag
+            for c in range(col, 3):
+                a[r][c] -= factor * a[col][c]
+            b[r] -= factor * b[col]
+    x = [0.0, 0.0, 0.0]
+    for r in range(2, -1, -1):
+        s = b[r] - sum(a[r][c] * x[c] for c in range(r + 1, 3))
+        x[r] = s / a[r][r]
+    return x
+
+
+def fit_affine_calibration(
+    pairs: Sequence[tuple[float, float, float, float]],
+    *,
+    ridge: float = 0.03,
+) -> tuple[list[float], float]:
+    """Fit ridge-regularized 2D affine transform ``(raw_x, raw_y) -> (nx, ny)``."""
+    prior = [0.5, 0.625, 0.0, 0.5, 0.0, -0.625]
+    if not pairs:
+        return (list(prior), 0.0)
+
+    r_val = max(1e-4, float(ridge))
+    xtx = [[0.0, 0.0, 0.0] for _ in range(3)]
+    xty_nx = [0.0, 0.0, 0.0]
+    xty_ny = [0.0, 0.0, 0.0]
+
+    for rx, ry, tnx, tny in pairs:
+        fv = (1.0, float(rx), float(ry))
+        for i in range(3):
+            for j in range(3):
+                xtx[i][j] += fv[i] * fv[j]
+            xty_nx[i] += fv[i] * float(tnx)
+            xty_ny[i] += fv[i] * float(tny)
+
+    # Regularize only slopes toward prior (never intercept a0/b0)
+    xtx[1][1] += r_val
+    xtx[2][2] += r_val
+    xty_nx[1] += r_val * 0.625
+    xty_ny[2] += r_val * -0.625
+
+    wx = _solve_linear_3x3(xtx, xty_nx)
+    wy = _solve_linear_3x3(xtx, xty_ny)
+
+    a0 = _clamp(wx[0], -2.0, 3.0)
+    a1 = _clamp(wx[1], -4.0, 4.0)
+    a2 = _clamp(wx[2], -4.0, 4.0)
+    b0 = _clamp(wy[0], -2.0, 3.0)
+    b1 = _clamp(wy[1], -4.0, 4.0)
+    b2 = _clamp(wy[2], -4.0, 4.0)
+    coeffs = [round(a0, 6), round(a1, 6), round(a2, 6), round(b0, 6), round(b1, 6), round(b2, 6)]
+
+    total_err = 0.0
+    for rx, ry, tnx, tny in pairs:
+        px = _clamp(a0 + a1 * float(rx) + a2 * float(ry), 0.0, 1.0)
+        py = _clamp(b0 + b1 * float(rx) + b2 * float(ry), 0.0, 1.0)
+        total_err += math.hypot(px - float(tnx), py - float(tny))
+    mean_err = round(total_err / len(pairs), 5)
+    return coeffs, mean_err
+
+
+def build_layout_calibration_targets(
+    panes: Sequence[dict[str, Any]],
+    *,
+    max_panes: int = 12,
+) -> list[dict[str, Any]]:
+    """Build calibration targets: CENTER plus the center of each tiled pane in layout."""
+    targets: list[dict[str, Any]] = [{"label": "CENTER", "nx": 0.5, "ny": 0.5}]
+    visible = [
+        p
+        for p in panes
+        if isinstance(p, dict)
+        and not p.get("is_plugin")
+        and not p.get("is_suppressed")
+        and not p.get("is_floating")
+    ]
+
+    max_col = 0
+    max_row = 0
+    for p in visible:
+        try:
+            px = int(p.get("pane_x") or 0)
+            py = int(p.get("pane_y") or 0)
+            pw = int(p.get("pane_columns") or 0)
+            ph = int(p.get("pane_rows") or 0)
+        except (TypeError, ValueError):
+            continue
+        max_col = max(max_col, px + max(0, pw))
+        max_row = max(max_row, py + max(0, ph))
+
+    if max_col > 0 and max_row > 0:
+        ordered = sorted(
+            visible,
+            key=lambda p: (int(p.get("pane_y") or 0), int(p.get("pane_x") or 0), str(p.get("id") or "")),
+        )
+        added = 0
+        for p in ordered:
+            if added >= max_panes:
+                break
+            try:
+                px = float(p.get("pane_x") or 0)
+                py = float(p.get("pane_y") or 0)
+                pw = float(p.get("pane_columns") or 0)
+                ph = float(p.get("pane_rows") or 0)
+            except (TypeError, ValueError):
+                continue
+            if pw <= 0 or ph <= 0:
+                continue
+            cx = round(_clamp((px + pw * 0.5) / max_col, 0.06, 0.94), 4)
+            cy = round(_clamp((py + ph * 0.5) / max_row, 0.06, 0.94), 4)
+            if any(math.hypot(cx - t["nx"], cy - t["ny"]) < 0.06 for t in targets):
+                continue
+            pid = p.get("id")
+            raw_title = " ".join(str(p.get("title") or "").split())
+            if len(raw_title) > 20:
+                raw_title = raw_title[:19] + "…"
+            label = f"PANE {pid}" if pid is not None else f"PANE {added + 1}"
+            if raw_title:
+                label = f"{label} · {raw_title}"
+            targets.append({"label": label, "nx": cx, "ny": cy, "pane_id": pid})
+            added += 1
+
+    if len(targets) < 3:
+        corners = (
+            ("TOP-LEFT", 0.15, 0.15),
+            ("TOP-RIGHT", 0.85, 0.15),
+            ("BOTTOM-LEFT", 0.15, 0.85),
+            ("BOTTOM-RIGHT", 0.85, 0.85),
+        )
+        for label, nx, ny in corners:
+            if not any(math.hypot(nx - t["nx"], ny - t["ny"]) < 0.06 for t in targets):
+                targets.append({"label": label, "nx": nx, "ny": ny})
+
+    return targets
 
 
 def compute_calibration_offset(
@@ -1011,11 +1179,17 @@ def render_calibration_frame(
     status: str = "",
     done: bool = False,
     disclaimer: str = EYE_CALIBRATION_DISCLAIMER,
+    target_nx: float = 0.5,
+    target_ny: float = 0.5,
+    all_targets: Sequence[dict[str, Any]] | None = None,
+    active_index: int = 0,
 ) -> str:
-    """Render one fullscreen pitch-black Zellij frame with centered X and disclaimer."""
+    """Render one fullscreen pitch-black Zellij frame with positioned X and layout markers."""
     w = max(20, int(cols))
     h = max(10, int(rows))
     prog = _clamp(float(progress), 0.0, 1.0)
+    tnx = _clamp(float(target_nx), 0.02, 0.98)
+    tny = _clamp(float(target_ny), 0.02, 0.98)
 
     black_bg = "\x1b[48;2;0;0;0m"
     blank_row = " " * w
@@ -1023,33 +1197,43 @@ def render_calibration_frame(
     for r in range(1, h + 1):
         parts.append(f"\x1b[{r};1H{black_bg}{blank_row}")
 
-    cx = w // 2
-    cy = h // 2
+    usable_top = 2
+    usable_bot = max(usable_top + 1, h - 3)
+    usable_h = usable_bot - usable_top
+
+    if all_targets:
+        for idx, tgt in enumerate(all_targets):
+            if idx == active_index:
+                continue
+            mx = max(2, min(w - 1, int(round(float(tgt.get("nx", 0.5)) * (w - 1))) + 1))
+            my = max(usable_top, min(usable_bot, usable_top + int(round(float(tgt.get("ny", 0.5)) * usable_h))))
+            if idx < active_index:
+                parts.append(f"\x1b[{my};{mx}H{black_bg}\x1b[1;38;2;0;230;140m✓\x1b[0m")
+            else:
+                parts.append(f"\x1b[{my};{mx}H{black_bg}\x1b[38;2;85;100;120m·\x1b[0m")
+
+    cx = max(1, min(w, int(round(tnx * (w - 1))) + 1))
+    cy = max(usable_top, min(usable_bot, usable_top + int(round(tny * usable_h))))
     white_bold = "\x1b[1;38;2;255;255;255m"
-    if h >= 14 and w >= 24:
-        top_r = max(2, cy - len(_BIG_X_ART) // 2)
-        left_c = max(1, cx - len(_BIG_X_ART[0]) // 2 + 1)
+    if h >= 14 and w >= 24 and usable_h >= len(_BIG_X_ART):
+        top_r = max(usable_top, min(usable_bot - len(_BIG_X_ART) + 1, cy - len(_BIG_X_ART) // 2))
+        left_c = max(1, min(w - len(_BIG_X_ART[0]) + 1, cx - len(_BIG_X_ART[0]) // 2))
         for idx, art_row in enumerate(_BIG_X_ART):
             parts.append(f"\x1b[{top_r + idx};{left_c}H{black_bg}{white_bold}{art_row}\x1b[0m")
-        x_top = top_r
-        x_bot = top_r + len(_BIG_X_ART) - 1
     else:
         parts.append(f"\x1b[{cy};{cx}H{black_bg}{white_bold}X\x1b[0m")
-        x_top = cy
-        x_bot = cy
 
-    warn_row = max(1, x_top - 3)
-    parts.append(_center_text(warn_row, disclaimer, w, "\x1b[1;38;2;255;196;64m"))
+    parts.append(_center_text(1, disclaimer, w, "\x1b[1;38;2;255;196;64m"))
 
     status_label = status or ("CALIBRATED ★" if done else "LOOK AT THE X  •  CALIBRATING")
     status_color = "\x1b[1;38;2;0;255;156m" if done else "\x1b[1;38;2;0;245;255m"
-    status_row = min(h - 2, x_bot + 2)
+    status_row = max(2, h - 2)
     parts.append(_center_text(status_row, status_label, w, status_color))
 
     bar_w = min(24, max(10, w - 14))
     filled = int(round(prog * bar_w))
     bar = "[" + ("█" * filled) + ("░" * (bar_w - filled)) + f"] {int(round(prog * 100.0)):3d}%"
-    bar_row = min(h - 1, status_row + 1)
+    bar_row = max(3, h - 1)
     parts.append(_center_text(bar_row, bar, w, "\x1b[38;2;168;216;255m"))
 
     if h > bar_row:
@@ -1153,18 +1337,48 @@ def _sample_direct_calibration(
     return (cal_x, cal_y)
 
 
+def _read_new_stream_samples(path: Path, offset: int) -> tuple[list[dict[str, Any]], int]:
+    """Read newly appended JSONL eye samples from ``path`` starting at byte ``offset``."""
+    if not path.is_file():
+        return ([], offset)
+    size = path.stat().st_size
+    if size <= offset:
+        return ([], offset)
+    samples: list[dict[str, Any]] = []
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        fh.seek(offset)
+        chunk = fh.read()
+        new_offset = fh.tell()
+    for line in chunk.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and obj.get("detected"):
+            samples.append(obj)
+    return (samples, new_offset)
+
+
 def run_eye_calibration_tui(
     session: str,
     *,
     queue_calibrate_fn: Callable[[str, float], Any],
     is_daemon_running_fn: Callable[[str], bool] | None = None,
     base_dir: Path | str | None = None,
-    settle_seconds: float = 1.2,
+    settle_seconds: float = 0.9,
     duration_seconds: float = 2.0,
     hold_done_seconds: float = 0.65,
     stream: Any = None,
+    targets: Sequence[dict[str, Any]] | None = None,
+    start_stream_fn: Callable[[str, Path], Any] | None = None,
+    stop_stream_fn: Callable[[str], Any] | None = None,
+    capture_seconds_per_point: float = 1.0,
+    stream_path: Path | None = None,
 ) -> int:
-    """Display a Zellij floating-pane pitch-black calibration screen with centered X."""
+    """Display a Zellij floating-pane pitch-black calibration UI (single or multi-point)."""
     out = stream if stream is not None else sys.stdout
     stdin_fd: int | None = None
     saved_termios: Any = None
@@ -1178,7 +1392,16 @@ def run_eye_calibration_tui(
             stdin_fd = None
             saved_termios = None
 
-    def _draw(progress: float, status: str, *, done: bool = False) -> None:
+    def _draw(
+        progress: float,
+        status: str,
+        *,
+        done: bool = False,
+        target_nx: float = 0.5,
+        target_ny: float = 0.5,
+        all_targets: Sequence[dict[str, Any]] | None = None,
+        active_index: int = 0,
+    ) -> None:
         tsize = shutil.get_terminal_size(fallback=(100, 32))
         frame = render_calibration_frame(
             tsize.columns,
@@ -1186,15 +1409,159 @@ def run_eye_calibration_tui(
             progress=progress,
             status=status,
             done=done,
+            target_nx=target_nx,
+            target_ny=target_ny,
+            all_targets=all_targets,
+            active_index=active_index,
         )
         out.write(frame)
         out.flush()
+
+    direct_proc: Any = None
+    temp_dir: tempfile.TemporaryDirectory[str] | None = None
+    stream_started = False
 
     try:
         out.write("\x1b[?1049h\x1b[?25l\x1b[48;2;0;0;0m\x1b[2J")
         out.flush()
 
-        # Phase 1: Focus settle countdown on the X
+        target_list = list(targets) if targets else []
+        if len(target_list) >= 2:
+            if stream_path is None:
+                temp_dir = tempfile.TemporaryDirectory(prefix="mogmux-cal-")
+                active_stream_path = Path(temp_dir.name) / "cal_stream.jsonl"
+            else:
+                active_stream_path = Path(stream_path)
+            active_stream_path.parent.mkdir(parents=True, exist_ok=True)
+            active_stream_path.touch(exist_ok=True)
+
+            daemon_up = True if is_daemon_running_fn is None else bool(is_daemon_running_fn(session))
+            if daemon_up and start_stream_fn is not None:
+                start_stream_fn(session, active_stream_path)
+                stream_started = True
+            elif not daemon_up:
+                bin_path = ensure_eye_tracker_binary()
+                if bin_path is not None:
+                    eye_cfg_now = load_pet_eye_config(session, base_dir)
+                    cmd = [str(bin_path), "--fps", str(float(eye_cfg_now.get("fps") or 15.0))]
+                    cam = str(eye_cfg_now.get("camera") or "").strip()
+                    if cam:
+                        cmd.extend(["--camera", cam])
+                    direct_proc = subprocess.Popen(
+                        cmd,
+                        stdin=subprocess.DEVNULL,
+                        stdout=active_stream_path.open("a", encoding="utf-8", buffering=1),
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                        encoding="utf-8",
+                    )
+
+            eye_cfg = load_pet_eye_config(session, base_dir)
+            flip_x = bool(eye_cfg.get("flip_x", False))
+            flip_y = bool(eye_cfg.get("flip_y", False))
+            pairs: list[tuple[float, float, float, float]] = []
+            total_pts = len(target_list)
+
+            for idx, tgt in enumerate(target_list):
+                tnx = float(tgt.get("nx", 0.5))
+                tny = float(tgt.get("ny", 0.5))
+                label = str(tgt.get("label") or f"POINT {idx + 1}")
+
+                # Settle eyes on X before capturing
+                settle_end = time.monotonic() + max(0.0, settle_seconds)
+                while True:
+                    rem = settle_end - time.monotonic()
+                    if rem <= 0:
+                        break
+                    overall = idx / total_pts
+                    _draw(
+                        overall,
+                        f"POINT {idx + 1}/{total_pts} · {label} · LOOK AT THE X ({rem:.1f}s)",
+                        target_nx=tnx,
+                        target_ny=tny,
+                        all_targets=target_list,
+                        active_index=idx,
+                    )
+                    key = _poll_tui_key(stdin_fd, min(0.08, rem))
+                    if key == "cancel":
+                        return 1
+                    if key == "skip":
+                        break
+
+                # Capture samples from current file offset onwards
+                byte_pos = active_stream_path.stat().st_size if active_stream_path.is_file() else 0
+                point_samples: list[dict[str, Any]] = []
+                cap_start = time.monotonic()
+                cap_end = cap_start + max(0.15, capture_seconds_per_point)
+                while True:
+                    new_rows, byte_pos = _read_new_stream_samples(active_stream_path, byte_pos)
+                    point_samples.extend(new_rows)
+                    now_t = time.monotonic()
+                    pt_frac = _clamp((now_t - cap_start) / max(0.1, capture_seconds_per_point), 0.0, 1.0)
+                    overall = (idx + pt_frac) / total_pts
+                    _draw(
+                        overall,
+                        f"POINT {idx + 1}/{total_pts} · {label} · CAPTURING ({len(point_samples)} samples)",
+                        target_nx=tnx,
+                        target_ny=tny,
+                        all_targets=target_list,
+                        active_index=idx,
+                    )
+                    if now_t >= cap_end:
+                        break
+                    key = _poll_tui_key(stdin_fd, 0.06)
+                    if key == "cancel":
+                        return 1
+
+                # Flush any final samples that landed right at cap_end
+                tail_rows, byte_pos = _read_new_stream_samples(active_stream_path, byte_pos)
+                point_samples.extend(tail_rows)
+                if point_samples:
+                    med_x, med_y = compute_calibration_offset(
+                        point_samples, flip_x=flip_x, flip_y=flip_y
+                    )
+                    pairs.append((med_x, med_y, tnx, tny))
+
+            if len(pairs) >= 2:
+                coeffs, mean_err = fit_affine_calibration(pairs)
+                eye_cfg["cal_affine"] = coeffs
+                eye_cfg["cal_x"] = pairs[0][0]
+                eye_cfg["cal_y"] = pairs[0][1]
+                save_pet_eye_config(session, eye_cfg, base_dir)
+                _draw(
+                    1.0,
+                    f"CALIBRATED ★  ({len(pairs)} pts · avg err {mean_err * 100.0:.1f}%)",
+                    done=True,
+                    target_nx=0.5,
+                    target_ny=0.5,
+                    all_targets=target_list,
+                    active_index=total_pts,
+                )
+            elif len(pairs) == 1:
+                eye_cfg["cal_affine"] = None
+                eye_cfg["cal_x"] = pairs[0][0]
+                eye_cfg["cal_y"] = pairs[0][1]
+                save_pet_eye_config(session, eye_cfg, base_dir)
+                _draw(
+                    1.0,
+                    f"CALIBRATED ★  (center cal_x={pairs[0][0]:+.3f}, cal_y={pairs[0][1]:+.3f})",
+                    done=True,
+                    target_nx=0.5,
+                    target_ny=0.5,
+                    all_targets=target_list,
+                    active_index=total_pts,
+                )
+            else:
+                _draw(1.0, "NO FACE SAMPLES CAPTURED — CHECK CAMERA PERMISSION", done=False)
+                if hold_done_seconds > 0:
+                    time.sleep(hold_done_seconds)
+                return 1
+
+            if hold_done_seconds > 0:
+                time.sleep(hold_done_seconds)
+            return 0
+
+        # Single-point center calibration path
         settle_end = time.monotonic() + max(0.0, settle_seconds)
         while True:
             rem = settle_end - time.monotonic()
@@ -1207,7 +1574,6 @@ def run_eye_calibration_tui(
             if key == "skip":
                 break
 
-        # Phase 2: Run calibration capture via daemon or direct fallback
         before_cfg = load_pet_eye_config(session, base_dir)
         before_ts = float(before_cfg.get("updated_at") or 0.0)
         daemon_up = True if is_daemon_running_fn is None else bool(is_daemon_running_fn(session))
@@ -1242,6 +1608,22 @@ def run_eye_calibration_tui(
             time.sleep(hold_done_seconds)
         return 0
     finally:
+        if stream_started and stop_stream_fn is not None:
+            try:
+                stop_stream_fn(session)
+            except Exception:
+                pass
+        if direct_proc is not None:
+            try:
+                direct_proc.terminate()
+                direct_proc.wait(timeout=1.0)
+            except Exception:
+                pass
+        if temp_dir is not None:
+            try:
+                temp_dir.cleanup()
+            except Exception:
+                pass
         if saved_termios is not None and stdin_fd is not None and termios is not None:
             try:
                 termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_termios)
