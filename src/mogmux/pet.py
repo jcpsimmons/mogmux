@@ -83,7 +83,7 @@ from mogmux.state import (
     normalize_pane_id,
     state_dir,
 )
-from mogmux.zellij import close_pane, focus_pane_id, list_panes, list_sessions, list_tabs, new_pane
+from mogmux.zellij import close_pane, focus_pane_id, list_panes, list_sessions, list_tabs, new_pane, set_pane_border_style
 
 _PET_ACTIONS = (
     "status",
@@ -1193,8 +1193,19 @@ def run_pet_daemon(
     gaze_filter_x = OneEuroFilter(min_cutoff=1.2, beta=2.4)
     gaze_filter_y = OneEuroFilter(min_cutoff=1.2, beta=2.4)
     gaze_focus_tracker = GazePaneFocusTracker(dwell_seconds=0.22, cooldown_seconds=0.15)
+    styled_focus_pane: str | None = None
     eye_spawned_fps: float | None = None
     eye_error_whispered = False
+
+    def _set_focus_border(pane_norm: str | None) -> None:
+        nonlocal styled_focus_pane
+        if pane_norm == styled_focus_pane:
+            return
+        if styled_focus_pane is not None:
+            set_pane_border_style(session, f"terminal_{styled_focus_pane}", "single")
+        if pane_norm is not None:
+            set_pane_border_style(session, f"terminal_{pane_norm}", "heavy")
+        styled_focus_pane = pane_norm
     eye_follow_x: float | None = None
     eye_follow_y: float | None = None
 
@@ -1551,6 +1562,7 @@ def run_pet_daemon(
                     gaze_filter_x.reset()
                     gaze_filter_y.reset()
                     gaze_focus_tracker.reset()
+                    _set_focus_border(None)
             else:
                 target_fps = float(eye_cfg.get("fps") or 24.0)
                 if eye_proc is not None and (
@@ -1680,6 +1692,7 @@ def run_pet_daemon(
                 payload["eye_reticle"] = eye_mode == "focus"
                 if eye_mode != "focus":
                     gaze_focus_tracker.reset()
+                    _set_focus_border(None)
                 if latest_eye is not None:
                     payload["eye_gaze_x"] = round(float(latest_eye.get("gaze_x", 0.0)), 4)
                     payload["eye_gaze_y"] = round(float(latest_eye.get("gaze_y", 0.0)), 4)
@@ -1702,7 +1715,7 @@ def run_pet_daemon(
                         target_fx, target_fy = _clamp_to_window(raw_fx, raw_fy, (wx, wy, ww, wh))
                         payload["x"] = target_fx
                         payload["y"] = target_fy
-                        hit_id, hit_rect = locate_gaze_pane(
+                        hit_id, _ = locate_gaze_pane(
                             target_fx,
                             target_fy,
                             cached_panes,
@@ -1720,12 +1733,13 @@ def run_pet_daemon(
                             current_focused_id=cur_focused,
                         )
                         payload["eye_dwell"] = round(dwell, 3)
-                        if hit_rect is not None:
-                            payload["eye_pane_rect"] = [round(v, 1) for v in hit_rect]
                         if focus_id:
                             if focus_pane_id(session, f"terminal_{focus_id}"):
                                 _acknowledge_pane_click(session, focus_id, cfg)
+                                _set_focus_border(focus_id)
                                 last_panes_ts = -1.0
+                        elif cur_focused is not None:
+                            _set_focus_border(cur_focused)
                     elif (
                         eye_mode == "follow"
                         and front_rect is not None
@@ -1754,6 +1768,7 @@ def run_pet_daemon(
                 payload["eye_rec"] = False
                 payload["eye_reticle"] = False
                 gaze_focus_tracker.reset()
+                _set_focus_border(None)
 
             if (cal_stream_path is not None and now <= cal_stream_until) or calibrating_until > now:
                 payload["hide"] = True
@@ -1797,6 +1812,7 @@ def run_pet_daemon(
             else:
                 time.sleep(0.1 if front_rect is not None else 0.3)
     finally:
+        _set_focus_border(None)
         if eye_recorder is not None:
             try:
                 eye_recorder.finish()

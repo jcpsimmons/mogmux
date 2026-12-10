@@ -49,7 +49,6 @@ struct PetCommand: Decodable {
     let eyeMode: String?
     let eyeRec: Bool?
     let eyeReticle: Bool?
-    let eyePaneRect: [Double]?
     let eyeDwell: Double?
 }
 
@@ -3504,77 +3503,6 @@ final class EyeReticleCanvasView: NSView {
     }
 }
 
-final class EyePaneHighlightView: NSView {
-    var dwell: Double = 0.0
-    var phase: Double = 0.0
-
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.clear(bounds)
-        guard bounds.width > 12.0, bounds.height > 12.0 else { return }
-
-        let locked = dwell >= 0.99
-        let pulse = 0.72 + 0.28 * sin(phase * 7.0)
-        let rect = bounds.insetBy(dx: 5.5, dy: 5.5)
-
-        // Bolder translucent pink wash
-        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.66, alpha: CGFloat(locked ? 0.11 : 0.045)))
-        ctx.fill(rect)
-
-        // Outer neon pink bloom stroke when focused/locked
-        if locked {
-            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.68, alpha: 0.32))
-            ctx.setLineWidth(11.0)
-            ctx.stroke(rect)
-        }
-
-        // Primary thick neon pink border
-        let borderAlpha = locked ? 0.98 : (0.65 + 0.20 * pulse)
-        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.68, alpha: CGFloat(borderAlpha)))
-        ctx.setLineWidth(locked ? 6.0 : 3.0)
-        ctx.stroke(rect)
-
-        // Crisp inner bright pink highlight when locked
-        if locked {
-            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.76, blue: 0.92, alpha: 0.72))
-            ctx.setLineWidth(1.5)
-            ctx.stroke(rect.insetBy(dx: 2.0, dy: 2.0))
-        }
-
-        // Bold corner brackets
-        let arm: CGFloat = min(28.0, min(rect.width, rect.height) * 0.24)
-        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.608, blue: 0.878, alpha: CGFloat(locked ? 1.0 : 0.88)))
-        ctx.setLineWidth(locked ? 6.0 : 3.5)
-        ctx.setLineCap(.square)
-
-        let minX = rect.minX
-        let maxX = rect.maxX
-        let minY = rect.minY
-        let maxY = rect.maxY
-
-        // TL
-        ctx.move(to: CGPoint(x: minX, y: minY + arm))
-        ctx.addLine(to: CGPoint(x: minX, y: minY))
-        ctx.addLine(to: CGPoint(x: minX + arm, y: minY))
-        // TR
-        ctx.move(to: CGPoint(x: maxX - arm, y: minY))
-        ctx.addLine(to: CGPoint(x: maxX, y: minY))
-        ctx.addLine(to: CGPoint(x: maxX, y: minY + arm))
-        // BL
-        ctx.move(to: CGPoint(x: minX, y: maxY - arm))
-        ctx.addLine(to: CGPoint(x: minX, y: maxY))
-        ctx.addLine(to: CGPoint(x: minX + arm, y: maxY))
-        // BR
-        ctx.move(to: CGPoint(x: maxX - arm, y: maxY))
-        ctx.addLine(to: CGPoint(x: maxX, y: maxY))
-        ctx.addLine(to: CGPoint(x: maxX, y: maxY - arm))
-        ctx.strokePath()
-    }
-}
-
 final class PetOverlayController {
     private let spritePadX: Double = 96.0
     private let spritePadY: Double = 82.0
@@ -3595,8 +3523,6 @@ final class PetOverlayController {
     private let missile = MissileCommandEngine()
     private let reticleWindow: OverlayWindow
     private let reticleCanvas: EyeReticleCanvasView
-    private let paneHighlightWindow: OverlayWindow
-    private let paneHighlightCanvas: EyePaneHighlightView
     private var lastCities: [CityState] = []
 
     private var currentX: Double = 0.0
@@ -3676,7 +3602,6 @@ final class PetOverlayController {
     private var reticleTargetY: Double = 0.0
     private var reticleHasPos: Bool = false
     private var reticleDwell: Double = 0.0
-    private var reticlePaneRect: (Double, Double, Double, Double)? = nil
 
     private static func makeAuxWindow(size: Double) -> OverlayWindow {
         let win = OverlayWindow(
@@ -3744,10 +3669,6 @@ final class PetOverlayController {
         missileCanvas.engine = missile
         missileWindow.contentView = missileCanvas
 
-        paneHighlightWindow = PetOverlayController.makeAuxWindow(size: 200.0)
-        paneHighlightCanvas = EyePaneHighlightView(frame: NSRect(x: 0, y: 0, width: 200.0, height: 200.0))
-        paneHighlightWindow.contentView = paneHighlightCanvas
-
         reticleWindow = PetOverlayController.makeAuxWindow(size: 52.0)
         reticleCanvas = EyeReticleCanvasView(frame: NSRect(x: 0, y: 0, width: 52.0, height: 52.0))
         reticleWindow.contentView = reticleCanvas
@@ -3777,7 +3698,6 @@ final class PetOverlayController {
             breakoutWindow.orderOut(nil)
             missileWindow.orderOut(nil)
             reticleWindow.orderOut(nil)
-            paneHighlightWindow.orderOut(nil)
             if !isHidden {
                 isHidden = true
                 window.orderOut(nil)
@@ -3789,16 +3709,11 @@ final class PetOverlayController {
             reticleMode = er
             if !er {
                 reticleHasPos = false
-                reticlePaneRect = nil
                 reticleWindow.orderOut(nil)
-                paneHighlightWindow.orderOut(nil)
             }
         }
         if let ed = cmd.eyeDwell, ed.isFinite {
             reticleDwell = max(0.0, min(1.0, ed))
-        }
-        if let pr = cmd.eyePaneRect, pr.count == 4, pr[2] > 10.0, pr[3] > 10.0 {
-            reticlePaneRect = (pr[0], pr[1], pr[2], pr[3])
         }
 
         if let wx = cmd.winX, let wy = cmd.winY, let ww = cmd.winW, let wh = cmd.winH,
@@ -4420,20 +4335,6 @@ final class PetOverlayController {
         let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1080.0)
 
         if reticleMode {
-            if let rect = reticlePaneRect {
-                let nsY = primaryHeight - (rect.1 + rect.3)
-                paneHighlightWindow.setFrame(NSRect(x: rect.0, y: nsY, width: rect.2, height: rect.3), display: false)
-                paneHighlightCanvas.frame = NSRect(x: 0.0, y: 0.0, width: rect.2, height: rect.3)
-                paneHighlightCanvas.dwell = reticleDwell
-                paneHighlightCanvas.phase = nowPhase
-                if !paneHighlightWindow.isVisible {
-                    paneHighlightWindow.orderFrontRegardless()
-                }
-                paneHighlightCanvas.needsDisplay = true
-            } else if paneHighlightWindow.isVisible {
-                paneHighlightWindow.orderOut(nil)
-            }
-
             if reticleHasPos {
                 reticleX += (reticleTargetX - reticleX) * 0.60
                 reticleY += (reticleTargetY - reticleY) * 0.60

@@ -320,6 +320,23 @@ def close_pane(session: str | None, pane_id: str) -> bool:
     return _run_quiet(cmd)
 
 
+def set_pane_border_style(
+    session: str | None,
+    pane_id: str,
+    border_style: str,
+) -> bool:
+    """Change a pane's native Zellij border line style (e.g. ``heavy``, ``single``)."""
+    cmd = _base_cmd(session) + [
+        "action",
+        "set-pane-border-style",
+        "-p",
+        str(pane_id),
+        "--border-style",
+        str(border_style),
+    ]
+    return _run_quiet(cmd)
+
+
 def focus_pane_id(session: str | None, pane_id: str) -> bool:
     """Focus a specific Zellij pane by ID (e.g. ``terminal_0``)."""
     cmd = _base_cmd(session) + ["action", "focus-pane-id", str(pane_id)]

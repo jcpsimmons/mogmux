@@ -950,6 +950,7 @@ class TestPetEyeCLI(unittest.TestCase):
                     mock.patch("mogmux.pet.list_pane_states", return_value=[]),
                     mock.patch("mogmux.pet.focus_pane_id", return_value=True) as mock_focus,
                     mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True) as mock_ack,
+                    mock.patch("mogmux.pet.set_pane_border_style", return_value=True) as mock_border,
                     mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
                     mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
                 ):
@@ -967,9 +968,18 @@ class TestPetEyeCLI(unittest.TestCase):
                 sent = [json.loads(line) for line in fake_overlay.stdin.lines]
                 self.assertEqual(sent[0]["eye_mode"], "focus")
                 self.assertTrue(sent[0]["eye_reticle"])
-                self.assertEqual(sent[0]["eye_pane_rect"], [500.0, 0.0, 500.0, 800.0])
+                self.assertNotIn("eye_pane_rect", sent[0])
                 mock_focus.assert_called_once_with("demo", "terminal_2")
                 mock_ack.assert_called_once_with("demo", "2", DEFAULT_CONFIG)
+                self.assertEqual(
+                    mock_border.call_args_list,
+                    [
+                        mock.call("demo", "terminal_1", "heavy"),
+                        mock.call("demo", "terminal_1", "single"),
+                        mock.call("demo", "terminal_2", "heavy"),
+                        mock.call("demo", "terminal_2", "single"),
+                    ],
+                )
 
     @unittest.skipUnless(sys.platform == "darwin" and bool(shutil.which("swiftc")), "macOS swiftc required")
     def test_native_swift_binary_self_test_and_cameras(self) -> None:
