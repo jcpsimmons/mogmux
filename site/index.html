@@ -39,8 +39,8 @@
 <main id="main">
   <div class="hero">
     <h1 class="wordmark">mogmux<span class="stripe" aria-hidden="true"><i></i><i></i><i></i></span></h1>
-    <p class="pitch">Run a pile of AI coding agents in one terminal and see at a glance which one needs you.</p>
-    <p class="sub">Six terminal tabs all named "claude" is no way to live. mogmux tiles Claude Code, Codex and agy into one grid. Each pane is titled with what its agent is doing, and lights up when the agent finishes or is waiting on you.</p>
+    <p class="pitch">Run every coding agent you've got in one terminal, and keep your own setup.</p>
+    <p class="sub">Every few weeks somebody ships another agent app that wants you to move in, learn its workflow and do things its way. mogmux does less on purpose. It tiles the real Claude Code, Codex and agy CLIs into a Zellij grid, titles each pane with what its agent is doing, and lights the pane up when the agent finishes or needs an answer. Your shell and your dotfiles don't change.</p>
     <div class="oneliner">
       <code id="oneliner-cmd">brew install jcpsimmons/tap/mogmux</code>
       <button type="button" class="copybtn" data-copy="oneliner-cmd">copy</button>
@@ -69,6 +69,16 @@
     </figcaption>
   </figure>
 
+  <section class="prose" id="why" aria-labelledby="why-h">
+    <h2 id="why-h">What it leaves alone</h2>
+    <ul class="leaves">
+      <li><strong>Your agents.</strong> Claude Code, Codex and agy run as themselves, with their own flags, logins and updates. mogmux doesn't wrap them or swap in its own chat box.</li>
+      <li><strong>Your workflow.</strong> Any mix of agents in any grid. Run <code>mog --agents claude:4,codex:2</code> or write the rows into your config. It has no opinion about how you prompt, branch or review.</li>
+      <li><strong>Your config.</strong> One TOML file at <code>~/.config/mogmux/config.toml</code>. Every action is a plain <code>mog</code> command, so you can bind it, script it or pipe it.</li>
+      <li><strong>Your machine.</strong> No account to make. Nothing past the Python standard library. MIT licensed, so fork it when you disagree with me.</li>
+    </ul>
+  </section>
+
   <section class="prose" id="install" aria-labelledby="start-h">
     <h2 id="start-h">Get started</h2>
     <ol class="steps">
@@ -80,7 +90,7 @@ mog init &amp;&amp; mog install</code></pre></figure>
       </li>
       <li>
         <h3>Start the grid</h3>
-        <p>Type <code>mog</code>. You get six agents in a 3&times;2 grid. Give each one a task the way you normally would.</p>
+        <p>Type <code>mog</code>. You get six agents in a 3&times;2 grid. Give each one a task the way you already do.</p>
       </li>
       <li>
         <h3>Jump to whoever needs you</h3>

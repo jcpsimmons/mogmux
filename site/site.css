@@ -724,6 +724,16 @@ body.simple .wordmark { font-size: clamp(3.25rem, 9vw, 6.5rem); line-height: 0.9
   .pin { width: 1.5rem; height: 1.5rem; font-size: 0.85rem; }
 }
 
+.leaves { list-style: none; padding: 0; margin: 0; }
+.leaves li { padding: 1rem 0 1rem 1.25rem; border-top: 1px solid var(--rule); position: relative; color: var(--dim); }
+.leaves li::before { content: ""; position: absolute; left: 0; top: 1.45rem; width: 0.5rem; height: 0.5rem; background: var(--claude); }
+.leaves li:nth-child(2)::before { background: var(--codex); }
+.leaves li:nth-child(3)::before { background: var(--agy); }
+.leaves li:nth-child(4)::before { background: var(--statement); }
+.leaves strong { color: var(--text); }
+.leaves code { font-family: var(--code); font-size: 0.875em; color: var(--text); }
+#why { margin-top: 4rem; }
+
 /* ---------- pony splash (rendered by mogmux's bundled ponysay) ---------- */
 .zsplash .zpony {
   margin: 0; font-family: var(--code); white-space: pre; color: var(--type);
