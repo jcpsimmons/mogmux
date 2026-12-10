@@ -2,6 +2,13 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+struct CityState: Decodable {
+    let id: String
+    let label: String
+    let status: String
+    let repo: String?
+}
+
 struct PetCommand: Decodable {
     let x: Double?
     let y: Double?
@@ -32,6 +39,9 @@ struct PetCommand: Decodable {
     let toy: String?
     let props: [String]?
     let travel: String?
+    let game: String?
+    let gameHighScore: Int?
+    let cities: [CityState]?
 }
 
 struct TrailPoint {
@@ -684,6 +694,7 @@ final class PetCanvasView: NSView {
     var tier: Int = 0
     var accent: String = "day"
     var labelText: String = ""
+    var labelChangedAt: Double = 0.0
     var whisperText: String = ""
     var whisperStartedAt: Double = 0.0
     var whisperUntil: Double = 0.0
@@ -932,6 +943,19 @@ final class PetCanvasView: NSView {
                 ctx.fill(CGRect(x: pxPos - 4, y: pyPos + 1, width: 8, height: 8))
                 ctx.setFillColor(activeSkin.primaryAccent)
                 ctx.fill(CGRect(x: pxPos - 3, y: pyPos + 4, width: 6, height: 2))
+            case "breaker":
+                ctx.setFillColor(activeSkin.primaryAccent)
+                ctx.fill(CGRect(x: pxPos - 7, y: pyPos + 7, width: 14, height: 3))
+                let bxOff = CGFloat(sin(phase * 5.0) * 4.0)
+                let byOff = CGFloat(-abs(cos(phase * 5.0)) * 5.0)
+                ctx.setFillColor(activeSkin.secondaryAccent)
+                ctx.fill(CGRect(x: pxPos - 1.5 + bxOff, y: pyPos + 2 + byOff, width: 3, height: 3))
+            case "commander":
+                ctx.setFillColor(activeSkin.primaryAccent)
+                ctx.fill(CGRect(x: pxPos - 6, y: pyPos + 4, width: 12, height: 6))
+                ctx.fill(CGRect(x: pxPos - 1, y: pyPos - 2, width: 2, height: 6))
+                ctx.setFillColor(activeSkin.secondaryAccent)
+                ctx.fill(CGRect(x: pxPos - 3, y: pyPos + 1, width: 6, height: 3))
             case "holo":
                 let hy = pyPos - 4 + CGFloat(sin(phase * 4.0) * 2.0)
                 ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.88))
@@ -1727,7 +1751,7 @@ final class PetCanvasView: NSView {
 
     private static var badgeFontCache: [CGFloat: NSFont] = [:]
 
-    private static func resolveBadgeFont(size: CGFloat) -> NSFont {
+    static func resolveBadgeFont(size: CGFloat) -> NSFont {
         if let cached = badgeFontCache[size] {
             return cached
         }
@@ -1777,10 +1801,11 @@ final class PetCanvasView: NSView {
                 ? CGColor(srgbRed: 0.00, green: 0.85, blue: 0.95, alpha: 0.95)
                 : CGColor(srgbRed: 1.00, green: 0.72, blue: 0.00, alpha: 0.95)
             let borderColor = CGColor(srgbRed: 0.08, green: 0.06, blue: 0.15, alpha: 1.0)
-            let text = labelText.isEmpty ? "!" : String(labelText.prefix(14))
-            let font = PetCanvasView.resolveBadgeFont(size: 14.0)
+            let text = labelText.isEmpty ? "!" : labelText
+            let font = PetCanvasView.resolveBadgeFont(size: 13.5)
             let textSize = (text as NSString).size(withAttributes: [.font: font])
-            let bubbleWidth = max(34.0, ceil(textSize.width) + 18.0)
+            let maxAlertW = min(176.0, max(34.0, bounds.width - 10.0))
+            let bubbleWidth = min(maxAlertW, max(34.0, ceil(textSize.width) + 18.0))
             let bubbleHeight = max(24.0, ceil(textSize.height) + 10.0)
             let bx = max(3.0, min(bounds.width - bubbleWidth - 3.0, centerX - bubbleWidth * 0.5))
             let bubbleRect = CGRect(x: bx, y: topY, width: bubbleWidth, height: bubbleHeight)
@@ -1795,7 +1820,17 @@ final class PetCanvasView: NSView {
             ctx.setFillColor(bgColor)
             ctx.fill(CGRect(x: centerX - 3, y: topY + bubbleHeight - 1, width: 6, height: 4))
 
-            drawBadgeText(text, in: bubbleRect, color: NSColor(srgbRed: 0.05, green: 0.04, blue: 0.12, alpha: 1.0), fontSize: 14.0)
+            drawMarqueeText(
+                text,
+                in: bubbleRect.insetBy(dx: 7.0, dy: 2.0),
+                font: font,
+                color: NSColor(srgbRed: 0.05, green: 0.04, blue: 0.12, alpha: 1.0),
+                elapsed: max(0.0, phase - labelChangedAt),
+                speed: 46.0,
+                pauseSec: 0.65,
+                separator: "   ·   ",
+                ctx: ctx
+            )
 
         case .working:
             let beat = Int(phase * 4.0) % 2
@@ -1841,22 +1876,13 @@ final class PetCanvasView: NSView {
 
         if !whisperText.isEmpty && phase < whisperUntil {
             let fullText = String(whisperText.prefix(88))
-            let elapsedW = max(0.0, phase - whisperStartedAt)
-            let revealedCount = min(fullText.count, max(1, Int(elapsedW * 42.0) + 1))
-            let shownText = String(fullText.prefix(revealedCount))
-            let lines = wrapWhisperLines(shownText, maxChars: 26, maxLines: 3)
-            let fullLines = wrapWhisperLines(fullText, maxChars: 26, maxLines: 3)
             let font = PetCanvasView.resolveBadgeFont(size: 12.5)
-            let lineHeight = ceil(("M" as NSString).size(withAttributes: [.font: font]).height) + 2.0
-            var maxW: CGFloat = 46.0
-            for ln in fullLines {
-                let sz = (ln as NSString).size(withAttributes: [.font: font])
-                maxW = max(maxW, ceil(sz.width))
-            }
-            let bw = min(bounds.width - 6.0, max(54.0, maxW + 18.0))
-            let bh = max(24.0, lineHeight * CGFloat(max(1, fullLines.count)) + 10.0)
-            let bx = max(3.0, min(bounds.width - bw - 3.0, centerX - bw * 0.5))
-            let extraClearance: CGFloat = (mood == .alert) ? (bh + 10.0) : (mood == .celebrate ? (bh + 4.0) : (bh - 16.0))
+            let textSize = (fullText as NSString).size(withAttributes: [.font: font])
+            let maxBubbleW = min(max(60.0, bounds.width - 10.0), 260.0)
+            let bw = min(maxBubbleW, max(60.0, ceil(textSize.width) + 20.0))
+            let bh: CGFloat = max(26.0, ceil(textSize.height) + 10.0)
+            let bx = max(4.0, min(bounds.width - bw - 4.0, centerX - bw * 0.5))
+            let extraClearance: CGFloat = (mood == .alert) ? (bh + 12.0) : (mood == .celebrate ? (bh + 6.0) : 6.0)
             let wy = max(3.0, topY - extraClearance)
             let rect = CGRect(x: bx, y: wy, width: bw, height: bh)
             let fade = CGFloat(min(1.0, max(0.0, (whisperUntil - phase) * 2.0)))
@@ -1880,45 +1906,53 @@ final class PetCanvasView: NSView {
             ctx.fill(CGRect(x: tailX, y: wy + bh, width: 6.0, height: 4.0))
             ctx.fill(CGRect(x: tailX + 1.0, y: wy + bh + 4.0, width: 3.0, height: 2.0))
 
-            let style = NSMutableParagraphStyle()
-            style.alignment = .center
             let textColor = NSColor(srgbRed: 0.96, green: 0.98, blue: 1.00, alpha: fade)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: textColor,
-                .paragraphStyle: style,
-            ]
-            for (idx, line) in lines.enumerated() {
-                let ly = wy + 5.0 + CGFloat(idx) * lineHeight
-                let lineRect = CGRect(x: bx + 6.0, y: ly, width: bw - 12.0, height: lineHeight)
-                (line as NSString).draw(in: lineRect, withAttributes: attrs)
-            }
+            drawMarqueeText(
+                fullText,
+                in: rect.insetBy(dx: 8.0, dy: 2.0),
+                font: font,
+                color: textColor,
+                elapsed: max(0.0, phase - whisperStartedAt),
+                speed: 56.0,
+                pauseSec: 0.90,
+                separator: "   ★   ",
+                ctx: ctx
+            )
         }
     }
 
-    private func wrapWhisperLines(_ text: String, maxChars: Int = 26, maxLines: Int = 3) -> [String] {
-        let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        if words.isEmpty { return [] }
-        var lines: [String] = []
-        var current = ""
-        for word in words {
-            if current.isEmpty {
-                current = String(word.prefix(maxChars))
-            } else if current.count + 1 + word.count <= maxChars {
-                current += " " + word
-            } else {
-                lines.append(current)
-                if lines.count >= maxLines {
-                    current = ""
-                    break
-                }
-                current = String(word.prefix(maxChars))
-            }
+    private func drawMarqueeText(
+        _ text: String,
+        in rect: CGRect,
+        font: NSFont,
+        color: NSColor,
+        elapsed: Double,
+        speed: CGFloat = 54.0,
+        pauseSec: Double = 0.85,
+        separator: String = "   ★   ",
+        ctx: CGContext
+    ) {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+        ]
+        let textSize = (text as NSString).size(withAttributes: attrs)
+        let ty = rect.origin.y + max(0.0, (rect.height - textSize.height) * 0.5)
+        if textSize.width <= rect.width {
+            let dx = max(0.0, (rect.width - textSize.width) * 0.5)
+            (text as NSString).draw(at: NSPoint(x: rect.origin.x + dx, y: ty), withAttributes: attrs)
+            return
         }
-        if !current.isEmpty && lines.count < maxLines {
-            lines.append(current)
-        }
-        return lines
+
+        ctx.saveGState()
+        ctx.clip(to: rect)
+        let fullLoop = text + separator
+        let loopW = (fullLoop as NSString).size(withAttributes: attrs).width
+        let scrollElapsed = max(0.0, elapsed - pauseSec)
+        let offset = CGFloat((scrollElapsed * Double(speed)).truncatingRemainder(dividingBy: max(1.0, Double(loopW))))
+        (fullLoop as NSString).draw(at: NSPoint(x: rect.origin.x - offset, y: ty), withAttributes: attrs)
+        (fullLoop as NSString).draw(at: NSPoint(x: rect.origin.x - offset + loopW, y: ty), withAttributes: attrs)
+        ctx.restoreGState()
     }
 
     private func drawPixelStar(ctx: CGContext, x: CGFloat, y: CGFloat, color: CGColor) {
@@ -2112,6 +2146,1278 @@ final class ToyCanvasView: NSView {
     }
 }
 
+struct BreakoutBrick {
+    var x: Double
+    var y: Double
+    var w: Double
+    var h: Double
+    var hp: Int
+    var maxHp: Int
+    var points: Int
+    var color: CGColor
+}
+
+struct BreakoutBall {
+    var x: Double
+    var y: Double
+    var vx: Double
+    var vy: Double
+    var trail: [(Double, Double)] = []
+}
+
+struct BreakoutCapsule {
+    var x: Double
+    var y: Double
+    var kind: String // "W", "M", "L", "+"
+}
+
+struct BreakoutLaser {
+    var x: Double
+    var y: Double
+}
+
+struct BreakoutShard {
+    var x: Double
+    var y: Double
+    var vx: Double
+    var vy: Double
+    var color: CGColor
+    var bornAt: Double
+}
+
+final class BreakoutEngine {
+    var active: Bool = false
+    var autoPlay: Bool = false
+    var arenaX: Double = 80.0
+    var arenaY: Double = 80.0
+    var arenaW: Double = 640.0
+    var arenaH: Double = 420.0
+
+    var score: Int = 0
+    var highScore: Int = 0
+    var wave: Int = 1
+    var lives: Int = 3
+    var combo: Int = 0
+    var bricksBroken: Int = 0
+
+    var paddleX: Double = 320.0
+    var paddleY: Double = 396.0
+    var basePaddleW: Double = 96.0
+    var paddleW: Double = 96.0
+    var wideUntil: Double = 0.0
+    var laserUntil: Double = 0.0
+    var nextLaserAt: Double = 0.0
+
+    var bricks: [BreakoutBrick] = []
+    var balls: [BreakoutBall] = []
+    var capsules: [BreakoutCapsule] = []
+    var lasers: [BreakoutLaser] = []
+    var shards: [BreakoutShard] = []
+
+    var bannerText: String = ""
+    var bannerUntil: Double = 0.0
+    var gameOverAt: Double? = nil
+    var paddleHitThisTick: Bool = false
+    var ballDirX: Double = 1.0
+
+    func updateWinRect(_ wr: (Double, Double, Double, Double)) {
+        let nx = wr.0 + 14.0
+        let ny = wr.1 + 30.0
+        let nw = max(320.0, wr.2 - 28.0)
+        let nh = max(220.0, wr.3 - 44.0)
+        if abs(nw - arenaW) > 12.0 || abs(nh - arenaH) > 12.0 {
+            let scaleX = nw / max(1.0, arenaW)
+            for idx in bricks.indices {
+                bricks[idx].x *= scaleX
+                bricks[idx].w *= scaleX
+            }
+            paddleX *= scaleX
+        }
+        arenaX = nx
+        arenaY = ny
+        arenaW = nw
+        arenaH = nh
+        paddleY = arenaH - 18.0
+        paddleX = min(max(paddleW * 0.5 + 8.0, paddleX), arenaW - paddleW * 0.5 - 8.0)
+    }
+
+    func start(auto: Bool, wr: (Double, Double, Double, Double), hiScore: Int, nowPhase: Double) {
+        active = true
+        autoPlay = auto
+        score = 0
+        highScore = max(highScore, hiScore)
+        wave = 1
+        lives = 3
+        combo = 0
+        bricksBroken = 0
+        wideUntil = 0.0
+        laserUntil = 0.0
+        gameOverAt = nil
+        capsules.removeAll()
+        lasers.removeAll()
+        shards.removeAll()
+        updateWinRect(wr)
+        paddleW = basePaddleW
+        paddleX = arenaW * 0.5
+        buildWave(1, nowPhase: nowPhase)
+        spawnBall()
+        bannerText = auto ? "AUTO BREAKOUT · WAVE 1" : "BREAKOUT · WAVE 1"
+        bannerUntil = nowPhase + 2.2
+    }
+
+    func stop() {
+        active = false
+        balls.removeAll()
+        bricks.removeAll()
+        capsules.removeAll()
+        lasers.removeAll()
+        shards.removeAll()
+        gameOverAt = nil
+    }
+
+    private func spawnBall() {
+        let b = BreakoutBall(
+            x: paddleX,
+            y: paddleY - 14.0,
+            vx: (Bool.random() ? 1.0 : -1.0) * 190.0,
+            vy: -275.0
+        )
+        balls.append(b)
+    }
+
+    func buildWave(_ w: Int, nowPhase: Double) {
+        bricks.removeAll()
+        let cols = 10
+        let rows = 5
+        let sidePad = 18.0
+        let gap = 4.0
+        let bw = (arenaW - sidePad * 2.0 - Double(cols - 1) * gap) / Double(cols)
+        let bh = 14.0
+        let topStart = 44.0
+        let rowColors: [CGColor] = [
+            CGColor(srgbRed: 1.00, green: 0.18, blue: 0.42, alpha: 0.94),
+            CGColor(srgbRed: 1.00, green: 0.54, blue: 0.08, alpha: 0.94),
+            CGColor(srgbRed: 1.00, green: 0.85, blue: 0.14, alpha: 0.94),
+            CGColor(srgbRed: 0.20, green: 0.96, blue: 0.56, alpha: 0.94),
+            CGColor(srgbRed: 0.00, green: 0.92, blue: 1.00, alpha: 0.94),
+        ]
+        let rowPoints = [50, 40, 30, 20, 10]
+        let pat = (w - 1) % 4
+        let invaderMask: [[Int]] = [
+            [0, 0, 1, 0, 0, 0, 0, 1, 0, 0],
+            [0, 0, 0, 1, 1, 1, 1, 0, 0, 0],
+            [0, 1, 1, 0, 1, 1, 0, 1, 1, 0],
+            [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            [0, 1, 0, 1, 0, 0, 1, 0, 1, 0],
+        ]
+
+        for r in 0..<rows {
+            for c in 0..<cols {
+                var include = true
+                var hp = 1
+                if pat == 1 {
+                    include = invaderMask[r][c] == 1
+                } else if pat == 2 {
+                    hp = (r == 0) ? 2 : 1
+                } else if pat == 3 {
+                    include = abs(Double(c) - 4.5) + abs(Double(r) - 2.0) <= 4.5
+                }
+                if !include { continue }
+                let bx = sidePad + Double(c) * (bw + gap)
+                let by = topStart + Double(r) * (bh + gap)
+                bricks.append(
+                    BreakoutBrick(
+                        x: bx,
+                        y: by,
+                        w: bw,
+                        h: bh,
+                        hp: hp,
+                        maxHp: hp,
+                        points: rowPoints[r],
+                        color: rowColors[r]
+                    )
+                )
+            }
+        }
+        _ = nowPhase
+    }
+
+    func step(nowPhase: Double, mouseCGX: Double) -> (score: Int, wave: Int, bricks: Int)? {
+        guard active else { return nil }
+        let dt = 1.0 / 45.0
+        paddleHitThisTick = false
+
+        shards.removeAll { (nowPhase - $0.bornAt) >= 0.45 }
+        for idx in shards.indices {
+            shards[idx].x += shards[idx].vx * dt
+            shards[idx].y += shards[idx].vy * dt
+            shards[idx].vy += 180.0 * dt
+        }
+
+        if let ended = gameOverAt {
+            if (nowPhase - ended) >= 3.2 {
+                let finalResult = (score: score, wave: wave, bricks: bricksBroken)
+                stop()
+                return finalResult
+            }
+            return nil
+        }
+
+        paddleW = (nowPhase < wideUntil) ? min(arenaW * 0.42, basePaddleW * 1.55) : basePaddleW
+        let minPX = paddleW * 0.5 + 8.0
+        let maxPX = arenaW - paddleW * 0.5 - 8.0
+
+        // Steer paddle via mouse or autonomous AI
+        let targetPX: Double
+        if autoPlay {
+            if let cap = capsules.sorted(by: { $0.y > $1.y }).first, cap.y > arenaH * 0.45 {
+                targetPX = cap.x
+            } else if let targetBall = balls.sorted(by: { ($0.vy > 0 ? 1000.0 : 0.0) + $0.y > ($1.vy > 0 ? 1000.0 : 0.0) + $1.y }).first {
+                targetPX = targetBall.x + sin(nowPhase * 2.4) * 14.0
+            } else {
+                targetPX = arenaW * 0.5
+            }
+            let clamped = min(max(targetPX, minPX), maxPX)
+            paddleX += (clamped - paddleX) * 0.22
+        } else {
+            targetPX = min(max(mouseCGX - arenaX, minPX), maxPX)
+            paddleX += (targetPX - paddleX) * 0.48
+        }
+
+        // Dual laser power-up
+        if nowPhase < laserUntil && nowPhase >= nextLaserAt {
+            nextLaserAt = nowPhase + 0.38
+            lasers.append(BreakoutLaser(x: paddleX - paddleW * 0.34, y: paddleY - 12.0))
+            lasers.append(BreakoutLaser(x: paddleX + paddleW * 0.34, y: paddleY - 12.0))
+        }
+        var keptLasers: [BreakoutLaser] = []
+        for var lz in lasers {
+            lz.y -= 420.0 * dt
+            if lz.y < 32.0 { continue }
+            var hit = false
+            for idx in bricks.indices {
+                let br = bricks[idx]
+                if lz.x >= br.x && lz.x <= br.x + br.w && lz.y >= br.y && lz.y <= br.y + br.h {
+                    damageBrick(at: idx, nowPhase: nowPhase)
+                    hit = true
+                    break
+                }
+            }
+            if !hit {
+                keptLasers.append(lz)
+            }
+        }
+        lasers = keptLasers
+
+        // Update falling power-up capsules
+        var keptCapsules: [BreakoutCapsule] = []
+        for var cap in capsules {
+            cap.y += 135.0 * dt
+            if abs(cap.x - paddleX) <= (paddleW * 0.5 + 10.0) && abs(cap.y - paddleY) <= 18.0 {
+                applyCapsule(cap.kind, nowPhase: nowPhase)
+                continue
+            }
+            if cap.y < arenaH + 12.0 {
+                keptCapsules.append(cap)
+            }
+        }
+        capsules = keptCapsules
+
+        // Update balls
+        var keptBalls: [BreakoutBall] = []
+        let r = 5.0
+        for var b in balls {
+            b.trail.append((b.x, b.y))
+            if b.trail.count > 6 {
+                b.trail.removeFirst(b.trail.count - 6)
+            }
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+
+            if b.x - r < 4.0 {
+                b.x = 4.0 + r
+                b.vx = abs(b.vx)
+            } else if b.x + r > arenaW - 4.0 {
+                b.x = arenaW - 4.0 - r
+                b.vx = -abs(b.vx)
+            }
+            if b.y - r < 34.0 {
+                b.y = 34.0 + r
+                b.vy = abs(b.vy)
+            }
+
+            // Paddle collision
+            if b.vy > 0.0 && b.y + r >= paddleY - 5.0 && b.y - r <= paddleY + 8.0 {
+                if abs(b.x - paddleX) <= paddleW * 0.5 + r {
+                    let norm = max(-1.0, min(1.0, (b.x - paddleX) / max(1.0, paddleW * 0.5)))
+                    let speed = min(440.0, hypot(b.vx, b.vy) * 1.025)
+                    let angle = norm * 1.15
+                    b.vx = sin(angle) * speed
+                    b.vy = -max(180.0, cos(angle) * speed)
+                    b.y = paddleY - 5.0 - r
+                    combo = 0
+                    paddleHitThisTick = true
+                }
+            }
+
+            // Brick collision
+            for idx in bricks.indices {
+                let br = bricks[idx]
+                if b.x + r >= br.x && b.x - r <= br.x + br.w && b.y + r >= br.y && b.y - r <= br.y + br.h {
+                    let overlapL = (b.x + r) - br.x
+                    let overlapR = (br.x + br.w) - (b.x - r)
+                    let overlapT = (b.y + r) - br.y
+                    let overlapB = (br.y + br.h) - (b.y - r)
+                    let minX = min(overlapL, overlapR)
+                    let minY = min(overlapT, overlapB)
+                    if minX < minY {
+                        b.vx = -b.vx
+                    } else {
+                        b.vy = -b.vy
+                    }
+                    damageBrick(at: idx, nowPhase: nowPhase)
+                    break
+                }
+            }
+
+            if b.y <= arenaH + 14.0 {
+                keptBalls.append(b)
+            }
+        }
+        balls = keptBalls
+        if let firstB = balls.first {
+            ballDirX = firstB.x - paddleX
+        }
+
+        if balls.isEmpty {
+            lives -= 1
+            combo = 0
+            if lives <= 0 {
+                gameOverAt = nowPhase
+                let newHi = score > highScore && score > 0
+                if newHi { highScore = score }
+                bannerText = newHi ? "NEW HIGH SCORE! \(score)" : "GAME OVER · \(score)"
+                bannerUntil = nowPhase + 3.2
+                return nil
+            }
+            spawnBall()
+        }
+
+        if bricks.isEmpty {
+            wave += 1
+            score += 250
+            lasers.removeAll()
+            buildWave(wave, nowPhase: nowPhase)
+            if balls.isEmpty { spawnBall() }
+            bannerText = "WAVE \(wave) · +250"
+            bannerUntil = nowPhase + 2.0
+        }
+        return nil
+    }
+
+    private func damageBrick(at idx: Int, nowPhase: Double) {
+        guard bricks.indices.contains(idx) else { return }
+        bricks[idx].hp -= 1
+        if bricks[idx].hp > 0 {
+            score += 15
+            return
+        }
+        let br = bricks.remove(at: idx)
+        bricksBroken += 1
+        combo = min(4, combo + 1)
+        score += br.points * combo
+        let cx = br.x + br.w * 0.5
+        let cy = br.y + br.h * 0.5
+        for _ in 0..<5 {
+            let ang = Double.random(in: 0...(Double.pi * 2.0))
+            let spd = Double.random(in: 45.0...130.0)
+            shards.append(BreakoutShard(x: cx, y: cy, vx: cos(ang) * spd, vy: sin(ang) * spd - 35.0, color: br.color, bornAt: nowPhase))
+        }
+        if Int.random(in: 0..<100) < 18 && capsules.count < 3 {
+            let kind = ["W", "M", "L", "+"].randomElement() ?? "W"
+            capsules.append(BreakoutCapsule(x: cx, y: cy, kind: kind))
+        }
+    }
+
+    private func applyCapsule(_ kind: String, nowPhase: Double) {
+        switch kind {
+        case "W":
+            wideUntil = nowPhase + 12.0
+            bannerText = "WIDE PADDLE!"
+            bannerUntil = nowPhase + 1.4
+        case "M":
+            if let src = balls.first, balls.count < 5 {
+                balls.append(BreakoutBall(x: src.x, y: src.y, vx: -max(150.0, abs(src.vx)), vy: -abs(src.vy)))
+                balls.append(BreakoutBall(x: src.x, y: src.y, vx: max(150.0, abs(src.vx)), vy: -abs(src.vy)))
+            }
+            bannerText = "MULTIBALL!!"
+            bannerUntil = nowPhase + 1.4
+        case "L":
+            laserUntil = nowPhase + 8.0
+            bannerText = "LASER PADDLE!"
+            bannerUntil = nowPhase + 1.4
+        default:
+            score += 250
+            lives = min(3, lives + 1)
+            bannerText = "+1UP · +250"
+            bannerUntil = nowPhase + 1.4
+        }
+    }
+}
+
+final class BreakoutCanvasView: NSView {
+    var engine: BreakoutEngine? = nil
+    var activeSkin: PetSkin = .synth
+    var phase: Double = 0.0
+    var alertActive: Bool = false
+    var alertText: String = "!"
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext, let eng = engine, eng.active else { return }
+        ctx.clear(bounds)
+        ctx.setShouldAntialias(false)
+        ctx.interpolationQuality = .none
+
+        // Faint synth arena floor rail
+        ctx.setFillColor(activeSkin.primaryAccent.copy(alpha: 0.16) ?? activeSkin.primaryAccent)
+        ctx.fill(CGRect(x: 4.0, y: 32.0, width: bounds.width - 8.0, height: 2.0))
+        ctx.setFillColor(activeSkin.secondaryAccent.copy(alpha: 0.14) ?? activeSkin.secondaryAccent)
+        ctx.fill(CGRect(x: 4.0, y: bounds.height - 6.0, width: bounds.width - 8.0, height: 2.0))
+
+        // Bricks
+        for br in eng.bricks {
+            ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.12, alpha: 0.9))
+            ctx.fill(CGRect(x: br.x, y: br.y, width: br.w, height: br.h))
+            ctx.setFillColor(br.color)
+            ctx.fill(CGRect(x: br.x + 1.0, y: br.y + 1.0, width: max(2.0, br.w - 2.0), height: max(2.0, br.h - 2.0)))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.25))
+            ctx.fill(CGRect(x: br.x + 2.0, y: br.y + 1.0, width: max(1.0, br.w - 4.0), height: 2.0))
+            if br.hp >= 2 {
+                ctx.setFillColor(CGColor(srgbRed: 0.95, green: 0.98, blue: 1.0, alpha: 0.85))
+                ctx.fill(CGRect(x: br.x + 4.0, y: br.y + br.h * 0.5 - 1.0, width: max(2.0, br.w - 8.0), height: 2.0))
+            }
+        }
+
+        // Lasers
+        ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.98, blue: 1.0, alpha: 0.96))
+        for lz in eng.lasers {
+            ctx.fill(CGRect(x: lz.x - 1.5, y: lz.y - 6.0, width: 3.0, height: 10.0))
+        }
+
+        // Falling power-up capsules
+        for cap in eng.capsules {
+            let color: CGColor = cap.kind == "W"
+                ? CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.95)
+                : (cap.kind == "M"
+                    ? CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 0.95)
+                    : (cap.kind == "L"
+                        ? CGColor(srgbRed: 1.0, green: 0.78, blue: 0.12, alpha: 0.95)
+                        : CGColor(srgbRed: 0.20, green: 0.98, blue: 0.56, alpha: 0.95)))
+            let rect = CGRect(x: cap.x - 10.0, y: cap.y - 6.0, width: 20.0, height: 12.0)
+            ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.12, alpha: 1.0))
+            ctx.fill(rect.insetBy(dx: -1.5, dy: -1.5))
+            ctx.setFillColor(color)
+            ctx.fill(rect)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: PetCanvasView.resolveBadgeFont(size: 10.0),
+                .foregroundColor: NSColor(srgbRed: 0.04, green: 0.03, blue: 0.10, alpha: 1.0),
+            ]
+            let sz = (cap.kind as NSString).size(withAttributes: attrs)
+            (cap.kind as NSString).draw(at: NSPoint(x: cap.x - sz.width * 0.5, y: cap.y - sz.height * 0.5), withAttributes: attrs)
+        }
+
+        // Shards
+        for sh in eng.shards {
+            let age = phase - sh.bornAt
+            let alpha = CGFloat(max(0.0, 1.0 - age / 0.45))
+            ctx.setFillColor(sh.color.copy(alpha: alpha) ?? sh.color)
+            ctx.fill(CGRect(x: sh.x - 2.0, y: sh.y - 2.0, width: 4.0, height: 4.0))
+        }
+
+        // Balls & short pixel trail
+        for b in eng.balls {
+            for (idx, pt) in b.trail.enumerated() {
+                let a = CGFloat(Double(idx + 1) / Double(b.trail.count + 2) * 0.45)
+                ctx.setFillColor(activeSkin.secondaryAccent.copy(alpha: a) ?? activeSkin.secondaryAccent)
+                ctx.fill(CGRect(x: pt.0 - 3.0, y: pt.1 - 3.0, width: 6.0, height: 6.0))
+            }
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: b.x - 5.0, y: b.y - 5.0, width: 10.0, height: 10.0))
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: b.x - 3.0, y: b.y - 3.0, width: 6.0, height: 6.0))
+        }
+
+        // Paddle
+        let pRect = CGRect(x: eng.paddleX - eng.paddleW * 0.5, y: eng.paddleY - 5.0, width: eng.paddleW, height: 10.0)
+        ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.14, alpha: 0.96))
+        ctx.fill(pRect.insetBy(dx: -2.0, dy: -2.0))
+        ctx.setFillColor(activeSkin.primaryAccent)
+        ctx.fill(pRect)
+        ctx.setFillColor(activeSkin.secondaryAccent)
+        ctx.fill(CGRect(x: pRect.origin.x, y: pRect.origin.y, width: 8.0, height: 10.0))
+        ctx.fill(CGRect(x: pRect.maxX - 8.0, y: pRect.origin.y, width: 8.0, height: 10.0))
+
+        // Compact top HUD pill
+        let hearts = String(repeating: "♥", count: max(0, eng.lives))
+        let modeTag = eng.autoPlay ? " [AUTO]" : ""
+        let comboTag = eng.combo >= 2 ? "  \(eng.combo)X" : ""
+        let hud = String(format: "BREAKOUT W%d · %05d · HI %05d · %@%@%@", eng.wave, eng.score, eng.highScore, hearts, comboTag, modeTag)
+        let hudFont = PetCanvasView.resolveBadgeFont(size: 11.5)
+        let hudAttrs: [NSAttributedString.Key: Any] = [
+            .font: hudFont,
+            .foregroundColor: NSColor(srgbRed: 0.95, green: 0.98, blue: 1.0, alpha: 0.96),
+        ]
+        let hudSz = (hud as NSString).size(withAttributes: hudAttrs)
+        let hudRect = CGRect(x: 8.0, y: 4.0, width: ceil(hudSz.width) + 16.0, height: 22.0)
+        ctx.setFillColor(activeSkin.primaryAccent.copy(alpha: 0.85) ?? activeSkin.primaryAccent)
+        ctx.fill(hudRect.insetBy(dx: -1.5, dy: -1.5))
+        ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.13, alpha: 0.92))
+        ctx.fill(hudRect)
+        (hud as NSString).draw(at: NSPoint(x: 16.0, y: 4.0 + max(0.0, (22.0 - hudSz.height) * 0.5)), withAttributes: hudAttrs)
+
+        if alertActive {
+            let aTxt = alertText.isEmpty ? "! ALERT" : String(alertText.prefix(16))
+            let aAttrs: [NSAttributedString.Key: Any] = [
+                .font: hudFont,
+                .foregroundColor: NSColor(srgbRed: 0.05, green: 0.04, blue: 0.12, alpha: 1.0),
+            ]
+            let aSz = (aTxt as NSString).size(withAttributes: aAttrs)
+            let aw = ceil(aSz.width) + 16.0
+            let ax = max(hudRect.maxX + 8.0, bounds.width - aw - 8.0)
+            let aRect = CGRect(x: ax, y: 4.0, width: aw, height: 22.0)
+            let flash = Int(phase * 4.5) % 2 == 0
+            ctx.setFillColor(flash ? CGColor(srgbRed: 0.0, green: 0.92, blue: 1.0, alpha: 0.96) : CGColor(srgbRed: 1.0, green: 0.72, blue: 0.0, alpha: 0.96))
+            ctx.fill(aRect)
+            (aTxt as NSString).draw(at: NSPoint(x: ax + 8.0, y: 4.0 + max(0.0, (22.0 - aSz.height) * 0.5)), withAttributes: aAttrs)
+        }
+
+        if !eng.bannerText.isEmpty && (eng.gameOverAt != nil || phase < eng.bannerUntil) {
+            let bFont = PetCanvasView.resolveBadgeFont(size: 16.0)
+            let bAttrs: [NSAttributedString.Key: Any] = [
+                .font: bFont,
+                .foregroundColor: NSColor(srgbRed: 1.0, green: 0.90, blue: 0.25, alpha: 1.0),
+            ]
+            let bSz = (eng.bannerText as NSString).size(withAttributes: bAttrs)
+            let bw = ceil(bSz.width) + 28.0
+            let bh = ceil(bSz.height) + 14.0
+            let bRect = CGRect(x: (bounds.width - bw) * 0.5, y: bounds.height * 0.52 - bh * 0.5, width: bw, height: bh)
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(bRect.insetBy(dx: -2.0, dy: -2.0))
+            ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.14, alpha: 0.95))
+            ctx.fill(bRect)
+            (eng.bannerText as NSString).draw(at: NSPoint(x: bRect.origin.x + 14.0, y: bRect.origin.y + 7.0), withAttributes: bAttrs)
+        }
+    }
+}
+
+struct MCity {
+    var id: String
+    var label: String
+    var status: String
+    var x: Double
+    var y: Double
+    var alive: Bool = true
+    var reprieveUntil: Double = 0.0
+    var fireworkUntil: Double = 0.0
+    var shieldFlashUntil: Double = 0.0
+}
+
+struct MEnemyMissile {
+    var startX: Double
+    var startY: Double
+    var x: Double
+    var y: Double
+    var vx: Double
+    var vy: Double
+    var targetCityId: String
+    var isPaneThreat: Bool
+    var label: String
+    var canSplit: Bool = false
+    var didSplit: Bool = false
+}
+
+struct MABMInterceptor {
+    var startX: Double
+    var startY: Double
+    var x: Double
+    var y: Double
+    var targetX: Double
+    var targetY: Double
+    var vx: Double
+    var vy: Double
+    var isOverride: Bool = false
+    var targetLabel: String = ""
+}
+
+struct MExplosion {
+    var x: Double
+    var y: Double
+    var bornAt: Double
+    var maxRadius: Double
+    var isOverride: Bool = false
+}
+
+struct MUfoBomber {
+    var x: Double
+    var y: Double
+    var vx: Double
+    var nextDropAt: Double
+}
+
+struct MSpark {
+    var x: Double
+    var y: Double
+    var vx: Double
+    var vy: Double
+    var color: CGColor
+    var bornAt: Double
+}
+
+final class MissileCommandEngine {
+    var active: Bool = false
+    var autoPlay: Bool = false
+    var overdrive: Bool = false
+    var workingCount: Int = 0
+    var arenaX: Double = 80.0
+    var arenaY: Double = 80.0
+    var arenaW: Double = 640.0
+    var arenaH: Double = 420.0
+
+    var score: Int = 0
+    var highScore: Int = 0
+    var wave: Int = 1
+    var intercepts: Int = 0
+    var combo: Int = 0
+
+    var cities: [MCity] = []
+    var enemies: [MEnemyMissile] = []
+    var interceptors: [MABMInterceptor] = []
+    var explosions: [MExplosion] = []
+    var sparks: [MSpark] = []
+    var ufo: MUfoBomber? = nil
+
+    var aimX: Double = 320.0
+    var aimY: Double = 200.0
+    var lockedPos: (Double, Double)? = nil
+    var lockAccum: Double = 0.0
+    var prevMouseDown: Bool = false
+    var lastShotAt: Double = -10.0
+    var nextPaneThreatScanAt: Double = 0.0
+    var nextAmbientSpawnAt: Double = 0.0
+    var nextUfoAt: Double = 14.0
+    var waveSpawned: Int = 0
+    var waveTotal: Int = 10
+
+    var bannerText: String = ""
+    var bannerUntil: Double = 0.0
+    var gameOverAt: Double? = nil
+    var shotDirX: Double = 0.0
+    var petCheerThisTick: Bool = false
+
+    func updateWinRect(_ wr: (Double, Double, Double, Double)) {
+        arenaX = wr.0 + 14.0
+        arenaY = wr.1 + 30.0
+        arenaW = max(340.0, wr.2 - 28.0)
+        arenaH = max(240.0, wr.3 - 44.0)
+        layoutCities()
+    }
+
+    private func layoutCities() {
+        let count = max(1, cities.count)
+        let pad = min(84.0, arenaW * 0.12)
+        let usable = max(60.0, arenaW - pad * 2.0)
+        for idx in cities.indices {
+            let frac = (count == 1) ? 0.5 : Double(idx) / Double(count - 1)
+            cities[idx].x = pad + frac * usable
+            cities[idx].y = arenaH - 24.0
+        }
+    }
+
+    func syncCities(_ incoming: [CityState], nowPhase: Double) {
+        guard active, !incoming.isEmpty else { return }
+        let limited = Array(incoming.prefix(6))
+        if cities.count != limited.count {
+            var oldById: [String: MCity] = [:]
+            for c in cities { oldById[c.id] = c }
+            cities = limited.enumerated().map { idx, st in
+                var city = oldById[st.id] ?? MCity(id: st.id, label: st.label, status: st.status, x: 0.0, y: arenaH - 24.0)
+                city.label = st.label
+                city.status = st.status
+                if city.status == "done" {
+                    city.fireworkUntil = max(city.fireworkUntil, nowPhase + 3.0)
+                }
+                _ = idx
+                return city
+            }
+            layoutCities()
+            return
+        }
+
+        for i in limited.indices {
+            let inc = limited[i]
+            let prevStatus = cities[i].status
+            cities[i].id = inc.id
+            cities[i].label = inc.label
+            cities[i].status = inc.status
+
+            if prevStatus == "waiting" && inc.status != "waiting" {
+                score += 500
+                intercepts += 1
+                bannerText = "PANE CLEARED! +500"
+                bannerUntil = nowPhase + 1.8
+                petCheerThisTick = true
+                if inc.status == "done" {
+                    cities[i].fireworkUntil = nowPhase + 3.5
+                }
+                if let eIdx = enemies.firstIndex(where: { $0.targetCityId == inc.id && $0.isPaneThreat }) {
+                    let tgt = enemies[eIdx]
+                    fireInterceptor(toX: tgt.x, toY: tgt.y, isOverride: true, nowPhase: nowPhase)
+                } else {
+                    spawnFireworkBurst(x: cities[i].x, y: cities[i].y - 54.0, nowPhase: nowPhase)
+                }
+            } else if prevStatus != "done" && inc.status == "done" {
+                cities[i].fireworkUntil = nowPhase + 3.2
+                spawnFireworkBurst(x: cities[i].x, y: cities[i].y - 52.0, nowPhase: nowPhase)
+            }
+        }
+    }
+
+    func start(auto: Bool, wr: (Double, Double, Double, Double), hiScore: Int, initialCities: [CityState], nowPhase: Double) {
+        active = true
+        autoPlay = auto
+        score = 0
+        highScore = max(highScore, hiScore)
+        wave = 1
+        intercepts = 0
+        combo = 0
+        gameOverAt = nil
+        enemies.removeAll()
+        interceptors.removeAll()
+        explosions.removeAll()
+        sparks.removeAll()
+        ufo = nil
+        lockAccum = 0.0
+        lockedPos = nil
+        lastShotAt = nowPhase - 1.0
+        nextPaneThreatScanAt = nowPhase
+        nextAmbientSpawnAt = nowPhase + 0.8
+        nextUfoAt = nowPhase + 16.0
+        waveSpawned = 0
+        waveTotal = 10
+
+        updateWinRect(wr)
+        let seedCities: [CityState] = initialCities.isEmpty
+            ? [
+                CityState(id: "0", label: "CITY 1", status: "idle", repo: nil),
+                CityState(id: "1", label: "CITY 2", status: "working", repo: nil),
+                CityState(id: "2", label: "CITY 3", status: "idle", repo: nil),
+                CityState(id: "3", label: "CITY 4", status: "working", repo: nil),
+                CityState(id: "4", label: "CITY 5", status: "idle", repo: nil),
+                CityState(id: "5", label: "CITY 6", status: "idle", repo: nil),
+            ]
+            : Array(initialCities.prefix(6))
+
+        cities = seedCities.map {
+            MCity(id: $0.id, label: $0.label, status: $0.status, x: 0.0, y: arenaH - 24.0)
+        }
+        layoutCities()
+        aimX = arenaW * 0.5
+        aimY = arenaH * 0.42
+        bannerText = auto ? "AUTO MISSILE CMD · WAVE 1" : "MISSILE COMMAND · WAVE 1"
+        bannerUntil = nowPhase + 2.4
+    }
+
+    func stop() {
+        active = false
+        enemies.removeAll()
+        interceptors.removeAll()
+        explosions.removeAll()
+        sparks.removeAll()
+        ufo = nil
+        gameOverAt = nil
+    }
+
+    private func fireInterceptor(toX: Double, toY: Double, isOverride: Bool, nowPhase: Double) {
+        let clampedX = min(max(12.0, toX), arenaW - 12.0)
+        let clampedY = min(max(36.0, toY), arenaH - 44.0)
+        let batXs = [arenaW * 0.14, arenaW * 0.5, arenaW * 0.86]
+        let startX = batXs.min(by: { abs($0 - clampedX) < abs($1 - clampedX) }) ?? (arenaW * 0.5)
+        let startY = arenaH - 34.0
+        let dx = clampedX - startX
+        let dy = clampedY - startY
+        let dist = max(1.0, hypot(dx, dy))
+        let speed = overdrive ? 680.0 : 540.0
+        interceptors.append(
+            MABMInterceptor(
+                startX: startX,
+                startY: startY,
+                x: startX,
+                y: startY,
+                targetX: clampedX,
+                targetY: clampedY,
+                vx: (dx / dist) * speed,
+                vy: (dy / dist) * speed,
+                isOverride: isOverride
+            )
+        )
+        shotDirX = clampedX - (arenaW * 0.5)
+        if !isOverride {
+            lastShotAt = nowPhase
+        }
+    }
+
+    private func spawnFireworkBurst(x: Double, y: Double, nowPhase: Double) {
+        let cols: [CGColor] = [
+            CGColor(srgbRed: 1.0, green: 0.85, blue: 0.15, alpha: 1.0),
+            CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0),
+            CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0),
+        ]
+        for i in 0..<8 {
+            let ang = Double(i) * (Double.pi * 2.0 / 8.0)
+            let spd = Double.random(in: 45.0...110.0)
+            sparks.append(MSpark(x: x, y: y, vx: cos(ang) * spd, vy: sin(ang) * spd - 20.0, color: cols[i % cols.count], bornAt: nowPhase))
+        }
+    }
+
+    private func spawnEnemy(city: MCity, isPaneThreat: Bool) {
+        let sx = Double.random(in: 24.0...max(48.0, arenaW - 24.0))
+        let sy = 34.0
+        let dx = city.x - sx
+        let dy = city.y - sy
+        let dist = max(1.0, hypot(dx, dy))
+        let spd = isPaneThreat ? 38.0 : (52.0 + Double(wave - 1) * 10.0 + Double.random(in: 0.0...18.0))
+        enemies.append(
+            MEnemyMissile(
+                startX: sx,
+                startY: sy,
+                x: sx,
+                y: sy,
+                vx: (dx / dist) * spd,
+                vy: (dy / dist) * spd,
+                targetCityId: city.id,
+                isPaneThreat: isPaneThreat,
+                label: isPaneThreat ? "! \(city.label)" : "",
+                canSplit: !isPaneThreat && wave >= 2 && Int.random(in: 0..<4) == 0
+            )
+        )
+    }
+
+    func step(nowPhase: Double, mouseCGX: Double, mouseCGY: Double) -> (score: Int, wave: Int, intercepts: Int)? {
+        guard active else { return nil }
+        let dt = 1.0 / 45.0
+        petCheerThisTick = false
+
+        sparks.removeAll { (nowPhase - $0.bornAt) >= 0.55 }
+        for idx in sparks.indices {
+            sparks[idx].x += sparks[idx].vx * dt
+            sparks[idx].y += sparks[idx].vy * dt
+            sparks[idx].vy += 120.0 * dt
+        }
+
+        if let ended = gameOverAt {
+            if (nowPhase - ended) >= 3.2 {
+                let res = (score: score, wave: wave, intercepts: intercepts)
+                stop()
+                return res
+            }
+            return nil
+        }
+
+        let rawAimX = min(max(16.0, mouseCGX - arenaX), arenaW - 16.0)
+        let rawAimY = min(max(38.0, mouseCGY - arenaY), arenaH - 48.0)
+        aimX += (rawAimX - aimX) * 0.55
+        aimY += (rawAimY - aimY) * 0.55
+
+        let fireCooldown = max(0.11, 0.24 - Double(min(4, workingCount)) * 0.025)
+        let mouseDown = (NSEvent.pressedMouseButtons & 1) != 0
+        let clickEdge = mouseDown && !prevMouseDown
+        prevMouseDown = mouseDown
+
+        for idx in cities.indices where nowPhase < cities[idx].fireworkUntil {
+            if Int(nowPhase * 45.0) % 14 == (idx * 3) % 14 {
+                spawnFireworkBurst(x: cities[idx].x + Double.random(in: -14...14), y: cities[idx].y - Double.random(in: 42...74), nowPhase: nowPhase)
+            }
+        }
+
+        if nowPhase >= nextPaneThreatScanAt {
+            nextPaneThreatScanAt = nowPhase + 0.8
+            for city in cities where city.status == "waiting" && nowPhase >= city.reprieveUntil {
+                let alreadyTargeted = enemies.contains { $0.targetCityId == city.id && $0.isPaneThreat }
+                if !alreadyTargeted {
+                    spawnEnemy(city: city, isPaneThreat: true)
+                }
+            }
+        }
+        if waveSpawned < waveTotal && nowPhase >= nextAmbientSpawnAt {
+            nextAmbientSpawnAt = nowPhase + max(0.45, 1.25 - Double(wave) * 0.1)
+            let aliveCities = cities.filter { $0.alive }
+            if let victim = aliveCities.randomElement() {
+                waveSpawned += 1
+                spawnEnemy(city: victim, isPaneThreat: false)
+            }
+        }
+
+        if wave >= 2 && ufo == nil && nowPhase >= nextUfoAt {
+            nextUfoAt = nowPhase + 18.0
+            let fromLeft = Bool.random()
+            ufo = MUfoBomber(x: fromLeft ? -20.0 : arenaW + 20.0, y: 62.0, vx: fromLeft ? 95.0 : -95.0, nextDropAt: nowPhase + 1.8)
+        }
+        if var activeUfo = ufo {
+            activeUfo.x += activeUfo.vx * dt
+            if nowPhase >= activeUfo.nextDropAt && activeUfo.x > 40.0 && activeUfo.x < arenaW - 40.0 {
+                activeUfo.nextDropAt = nowPhase + 2.1
+                if let targetCity = cities.filter({ $0.alive }).randomElement() {
+                    let dx = targetCity.x - activeUfo.x
+                    let dy = targetCity.y - activeUfo.y
+                    let dist = max(1.0, hypot(dx, dy))
+                    let spd = 64.0 + Double(wave) * 8.0
+                    enemies.append(MEnemyMissile(startX: activeUfo.x, startY: activeUfo.y, x: activeUfo.x, y: activeUfo.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, targetCityId: targetCity.id, isPaneThreat: false, label: ""))
+                }
+            }
+            if activeUfo.x < -30.0 || activeUfo.x > arenaW + 30.0 {
+                ufo = nil
+            } else {
+                ufo = activeUfo
+            }
+        }
+
+        if autoPlay {
+            lockedPos = nil
+            let candidates = enemies.filter { !$0.isPaneThreat || $0.y > arenaH * 0.62 }
+            if let threat = candidates.max(by: { $0.y < $1.y }), (nowPhase - lastShotAt) >= max(0.28, fireCooldown) {
+                let leadX = threat.x + threat.vx * 0.22
+                let leadY = threat.y + threat.vy * 0.22
+                let alreadyCovered = interceptors.contains { hypot($0.targetX - leadX, $0.targetY - leadY) < 38.0 }
+                    || explosions.contains { hypot($0.x - leadX, $0.y - leadY) < $0.maxRadius }
+                if !alreadyCovered {
+                    fireInterceptor(toX: leadX, toY: leadY, isOverride: false, nowPhase: nowPhase)
+                }
+            }
+        } else {
+            if clickEdge && (nowPhase - lastShotAt) >= fireCooldown {
+                fireInterceptor(toX: aimX, toY: aimY, isOverride: false, nowPhase: nowPhase)
+                if overdrive {
+                    fireInterceptor(toX: aimX - 28.0, toY: aimY - 10.0, isOverride: true, nowPhase: nowPhase)
+                    fireInterceptor(toX: aimX + 28.0, toY: aimY - 10.0, isOverride: true, nowPhase: nowPhase)
+                }
+            }
+            if let near = enemies.min(by: { hypot($0.x - aimX, $0.y - aimY) < hypot($1.x - aimX, $1.y - aimY) }),
+               hypot(near.x - aimX, near.y - aimY) <= 56.0 {
+                lockedPos = (near.x, near.y)
+                lockAccum += dt
+                let alreadyCovered = interceptors.contains { hypot($0.targetX - near.x, $0.targetY - near.y) < 38.0 }
+                    || explosions.contains { hypot($0.x - near.x, $0.y - near.y) < $0.maxRadius }
+                if lockAccum >= 0.14 && !alreadyCovered && (nowPhase - lastShotAt) >= fireCooldown {
+                    lockAccum = 0.0
+                    let lx = near.x + near.vx * 0.18
+                    let ly = near.y + near.vy * 0.18
+                    fireInterceptor(toX: lx, toY: ly, isOverride: false, nowPhase: nowPhase)
+                }
+            } else {
+                lockedPos = nil
+                lockAccum = 0.0
+            }
+        }
+
+        var remainingInterceptors: [MABMInterceptor] = []
+        for var shot in interceptors {
+            shot.x += shot.vx * dt
+            shot.y += shot.vy * dt
+            if hypot(shot.targetX - shot.x, shot.targetY - shot.y) <= 14.0 || shot.y <= shot.targetY {
+                explosions.append(MExplosion(x: shot.targetX, y: shot.targetY, bornAt: nowPhase, maxRadius: overdrive ? 48.0 : 42.0, isOverride: shot.isOverride))
+            } else {
+                remainingInterceptors.append(shot)
+            }
+        }
+        interceptors = remainingInterceptors
+
+        var livingExplosions: [MExplosion] = []
+        var blastKills = 0
+        for exp in explosions {
+            let age = nowPhase - exp.bornAt
+            if age < 0.85 {
+                let p = age / 0.85
+                let curR = (p < 0.55) ? (6.0 + (exp.maxRadius - 6.0) * (p / 0.55)) : (exp.maxRadius * max(0.35, 1.0 - (p - 0.55) * 1.1))
+                var survivedEnemies: [MEnemyMissile] = []
+                for e in enemies {
+                    if hypot(e.x - exp.x, e.y - exp.y) <= curR {
+                        blastKills += 1
+                        intercepts += 1
+                        score += e.isPaneThreat ? 150 : (100 * max(1, min(4, blastKills)))
+                        if e.isPaneThreat, let cIdx = cities.firstIndex(where: { $0.id == e.targetCityId }) {
+                            cities[cIdx].reprieveUntil = nowPhase + 5.5
+                        }
+                        spawnFireworkBurst(x: e.x, y: e.y, nowPhase: nowPhase)
+                    } else {
+                        survivedEnemies.append(e)
+                    }
+                }
+                enemies = survivedEnemies
+                if let u = ufo, hypot(u.x - exp.x, u.y - exp.y) <= curR + 12.0 {
+                    score += 350
+                    intercepts += 1
+                    spawnFireworkBurst(x: u.x, y: u.y, nowPhase: nowPhase)
+                    ufo = nil
+                    bannerText = "UFO DESTROYED! +350"
+                    bannerUntil = nowPhase + 1.6
+                    petCheerThisTick = true
+                }
+                livingExplosions.append(exp)
+            }
+        }
+        if blastKills >= 2 {
+            combo = min(4, blastKills)
+            petCheerThisTick = true
+        }
+        explosions = livingExplosions
+
+        var nextEnemies: [MEnemyMissile] = []
+        for var e in enemies {
+            e.x += e.vx * dt
+            e.y += e.vy * dt
+            if e.canSplit && !e.didSplit && e.y >= arenaH * 0.36 {
+                e.didSplit = true
+                if let sibling = cities.filter({ $0.alive && $0.id != e.targetCityId }).randomElement() {
+                    let dx = sibling.x - e.x
+                    let dy = sibling.y - e.y
+                    let dist = max(1.0, hypot(dx, dy))
+                    let spd = hypot(e.vx, e.vy)
+                    nextEnemies.append(MEnemyMissile(startX: e.x, startY: e.y, x: e.x, y: e.y, vx: (dx / dist) * spd, vy: (dy / dist) * spd, targetCityId: sibling.id, isPaneThreat: false, label: ""))
+                }
+            }
+            if e.y >= arenaH - 28.0 {
+                if let cIdx = cities.firstIndex(where: { $0.id == e.targetCityId }) {
+                    cities[cIdx].shieldFlashUntil = nowPhase + 1.2
+                    if e.isPaneThreat {
+                        cities[cIdx].reprieveUntil = nowPhase + 6.0
+                    } else {
+                        cities[cIdx].alive = false
+                    }
+                }
+                explosions.append(MExplosion(x: e.x, y: arenaH - 28.0, bornAt: nowPhase, maxRadius: 24.0))
+            } else {
+                nextEnemies.append(e)
+            }
+        }
+        enemies = nextEnemies
+
+        let aliveCount = cities.filter { $0.alive }.count
+        if aliveCount == 0 {
+            gameOverAt = nowPhase
+            let newHi = score > highScore && score > 0
+            if newHi { highScore = score }
+            bannerText = newHi ? "NEW MISSILE HI! \(score)" : "ALL CITIES LOST · \(score)"
+            bannerUntil = nowPhase + 3.2
+            return nil
+        }
+
+        if waveSpawned >= waveTotal && enemies.allSatisfy({ $0.isPaneThreat }) && ufo == nil {
+            let bonus = aliveCount * 100
+            score += bonus
+            wave += 1
+            waveSpawned = 0
+            waveTotal = 10 + wave * 3
+            nextAmbientSpawnAt = nowPhase + 1.4
+            bannerText = "WAVE \(wave) · CITY BONUS +\(bonus)"
+            bannerUntil = nowPhase + 2.2
+            petCheerThisTick = true
+        }
+        return nil
+    }
+}
+
+final class MissileCanvasView: NSView {
+    var engine: MissileCommandEngine? = nil
+    var activeSkin: PetSkin = .synth
+    var phase: Double = 0.0
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext, let eng = engine, eng.active else { return }
+        ctx.clear(bounds)
+        ctx.setShouldAntialias(false)
+        ctx.interpolationQuality = .none
+
+        let groundY = eng.arenaH - 18.0
+        ctx.setFillColor(activeSkin.primaryAccent.copy(alpha: 0.45) ?? activeSkin.primaryAccent)
+        ctx.fill(CGRect(x: 4.0, y: groundY, width: bounds.width - 8.0, height: 3.0))
+        ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.06, blue: 0.18, alpha: 0.85))
+        ctx.fill(CGRect(x: 4.0, y: groundY + 3.0, width: bounds.width - 8.0, height: 15.0))
+
+        let batXs = [eng.arenaW * 0.14, eng.arenaW * 0.5, eng.arenaW * 0.86]
+        for bx in batXs {
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: bx - 12.0, y: groundY - 8.0, width: 24.0, height: 8.0))
+            ctx.fill(CGRect(x: bx - 6.0, y: groundY - 14.0, width: 12.0, height: 6.0))
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(CGRect(x: bx - 2.0, y: groundY - 18.0, width: 4.0, height: 4.0))
+        }
+
+        let labelFont = PetCanvasView.resolveBadgeFont(size: 10.0)
+        for city in eng.cities {
+            let cx = city.x
+            let cy = groundY
+            let baseColor: CGColor
+            if !city.alive {
+                baseColor = CGColor(srgbRed: 0.35, green: 0.32, blue: 0.42, alpha: 0.65)
+            } else if city.status == "waiting" {
+                let flash = Int(phase * 5.0) % 2 == 0
+                baseColor = flash ? CGColor(srgbRed: 1.0, green: 0.22, blue: 0.32, alpha: 0.96) : CGColor(srgbRed: 1.0, green: 0.76, blue: 0.12, alpha: 0.96)
+            } else if city.status == "done" {
+                baseColor = CGColor(srgbRed: 1.0, green: 0.85, blue: 0.18, alpha: 0.98)
+            } else if city.status == "working" {
+                baseColor = CGColor(srgbRed: 0.20, green: 0.96, blue: 0.64, alpha: 0.96)
+            } else {
+                baseColor = activeSkin.primaryAccent.copy(alpha: 0.88) ?? activeSkin.primaryAccent
+            }
+
+            if city.alive {
+                ctx.setFillColor(baseColor)
+                ctx.fill(CGRect(x: cx - 18.0, y: cy - 12.0, width: 7.0, height: 12.0))
+                ctx.fill(CGRect(x: cx - 10.0, y: cy - 22.0, width: 8.0, height: 22.0))
+                ctx.fill(CGRect(x: cx - 1.0, y: cy - 16.0, width: 8.0, height: 16.0))
+                ctx.fill(CGRect(x: cx + 8.0, y: cy - 10.0, width: 8.0, height: 10.0))
+                if city.status == "working" {
+                    let r = CGFloat(14.0 + (phase * 18.0).truncatingRemainder(dividingBy: 10.0))
+                    ctx.setFillColor(CGColor(srgbRed: 0.20, green: 0.98, blue: 0.72, alpha: 0.55))
+                    ctx.fill(CGRect(x: cx - r, y: cy - 24.0, width: 3.0, height: 2.0))
+                    ctx.fill(CGRect(x: cx + r - 3.0, y: cy - 24.0, width: 3.0, height: 2.0))
+                }
+            } else {
+                ctx.setFillColor(baseColor)
+                ctx.fill(CGRect(x: cx - 15.0, y: cy - 5.0, width: 10.0, height: 5.0))
+                ctx.fill(CGRect(x: cx - 2.0, y: cy - 3.0, width: 14.0, height: 3.0))
+            }
+
+            let lAttrs: [NSAttributedString.Key: Any] = [
+                .font: labelFont,
+                .foregroundColor: NSColor(cgColor: baseColor) ?? NSColor.white,
+            ]
+            let lSz = (city.label as NSString).size(withAttributes: lAttrs)
+            (city.label as NSString).draw(at: NSPoint(x: cx - lSz.width * 0.5, y: cy + 3.0), withAttributes: lAttrs)
+        }
+
+        if let u = eng.ufo {
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: u.x - 10.0, y: u.y - 6.0, width: 20.0, height: 5.0))
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(CGRect(x: u.x - 16.0, y: u.y - 1.0, width: 32.0, height: 6.0))
+        }
+
+        let warnFont = PetCanvasView.resolveBadgeFont(size: 10.5)
+        for e in eng.enemies {
+            let segs = 12
+            ctx.setFillColor(e.isPaneThreat ? CGColor(srgbRed: 1.0, green: 0.24, blue: 0.34, alpha: 0.85) : CGColor(srgbRed: 1.0, green: 0.42, blue: 0.20, alpha: 0.65))
+            for i in 0...segs {
+                let t = Double(i) / Double(segs)
+                let px = e.startX + (e.x - e.startX) * t
+                let py = e.startY + (e.y - e.startY) * t
+                ctx.fill(CGRect(x: px - 1.0, y: py - 1.0, width: 2.0, height: 2.0))
+            }
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.95, blue: 0.45, alpha: 1.0))
+            ctx.fill(CGRect(x: e.x - 3.0, y: e.y - 3.0, width: 6.0, height: 6.0))
+            if !e.label.isEmpty {
+                let wAttrs: [NSAttributedString.Key: Any] = [
+                    .font: warnFont,
+                    .foregroundColor: NSColor(srgbRed: 1.0, green: 0.78, blue: 0.25, alpha: 1.0),
+                ]
+                (e.label as NSString).draw(at: NSPoint(x: e.x + 7.0, y: e.y - 7.0), withAttributes: wAttrs)
+            }
+        }
+
+        for shot in eng.interceptors {
+            let c = shot.isOverride ? CGColor(srgbRed: 1.0, green: 0.86, blue: 0.15, alpha: 0.95) : activeSkin.primaryAccent
+            ctx.setFillColor(c)
+            let segs = 8
+            for i in 0...segs {
+                let t = Double(i) / Double(segs)
+                let px = shot.startX + (shot.x - shot.startX) * t
+                let py = shot.startY + (shot.y - shot.startY) * t
+                ctx.fill(CGRect(x: px - 1.0, y: py - 1.0, width: 2.0, height: 2.0))
+            }
+            ctx.fill(CGRect(x: shot.x - 2.5, y: shot.y - 2.5, width: 5.0, height: 5.0))
+            ctx.fill(CGRect(x: shot.targetX - 3.0, y: shot.targetY - 1.0, width: 6.0, height: 2.0))
+            ctx.fill(CGRect(x: shot.targetX - 1.0, y: shot.targetY - 3.0, width: 2.0, height: 6.0))
+        }
+
+        let expColors: [CGColor] = [
+            CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.92),
+            CGColor(srgbRed: 1.0, green: 0.86, blue: 0.15, alpha: 0.88),
+            activeSkin.secondaryAccent,
+            activeSkin.primaryAccent,
+        ]
+        for exp in eng.explosions {
+            let age = phase - exp.bornAt
+            let p = max(0.0, min(1.0, age / 0.85))
+            let curR = (p < 0.55) ? (6.0 + (exp.maxRadius - 6.0) * (p / 0.55)) : (exp.maxRadius * max(0.35, 1.0 - (p - 0.55) * 1.1))
+            let col = exp.isOverride ? expColors[1] : expColors[Int(phase * 16.0) % expColors.count]
+            ctx.setFillColor(col.copy(alpha: CGFloat(0.75 * (1.0 - p * 0.4))) ?? col)
+            ctx.fillEllipse(in: CGRect(x: exp.x - curR, y: exp.y - curR, width: curR * 2.0, height: curR * 2.0))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: CGFloat(0.65 * (1.0 - p))))
+            ctx.fillEllipse(in: CGRect(x: exp.x - curR * 0.45, y: exp.y - curR * 0.45, width: curR * 0.9, height: curR * 0.9))
+        }
+
+        for sp in eng.sparks {
+            let a = CGFloat(max(0.0, 1.0 - (phase - sp.bornAt) / 0.55))
+            ctx.setFillColor(sp.color.copy(alpha: a) ?? sp.color)
+            ctx.fill(CGRect(x: sp.x - 1.5, y: sp.y - 1.5, width: 3.0, height: 3.0))
+        }
+
+        if !eng.autoPlay {
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: eng.aimX - 9.0, y: eng.aimY - 1.0, width: 5.0, height: 2.0))
+            ctx.fill(CGRect(x: eng.aimX + 4.0, y: eng.aimY - 1.0, width: 5.0, height: 2.0))
+            ctx.fill(CGRect(x: eng.aimX - 1.0, y: eng.aimY - 9.0, width: 2.0, height: 5.0))
+            ctx.fill(CGRect(x: eng.aimX - 1.0, y: eng.aimY + 4.0, width: 2.0, height: 5.0))
+            if let lp = eng.lockedPos {
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.15, alpha: 0.96))
+                ctx.fill(CGRect(x: lp.0 - 12.0, y: lp.1 - 12.0, width: 6.0, height: 2.0))
+                ctx.fill(CGRect(x: lp.0 + 6.0, y: lp.1 - 12.0, width: 6.0, height: 2.0))
+                ctx.fill(CGRect(x: lp.0 - 12.0, y: lp.1 + 10.0, width: 6.0, height: 2.0))
+                ctx.fill(CGRect(x: lp.0 + 6.0, y: lp.1 + 10.0, width: 6.0, height: 2.0))
+            }
+        }
+
+        let aliveCount = eng.cities.filter { $0.alive }.count
+        let modeTag = eng.autoPlay ? " · [AUTO]" : (eng.overdrive ? " · OVERDRIVE" : "")
+        let hud = String(format: "MISSILE CMD W%d · %05d · HI %05d · %d/%d%@ · ⌘⇧G", eng.wave, eng.score, eng.highScore, aliveCount, max(1, eng.cities.count), modeTag)
+        let hudFont = PetCanvasView.resolveBadgeFont(size: 11.5)
+        let hudAttrs: [NSAttributedString.Key: Any] = [
+            .font: hudFont,
+            .foregroundColor: NSColor(srgbRed: 0.95, green: 0.98, blue: 1.0, alpha: 0.96),
+        ]
+        let hudSz = (hud as NSString).size(withAttributes: hudAttrs)
+        let hudRect = CGRect(x: 8.0, y: 4.0, width: ceil(hudSz.width) + 16.0, height: 22.0)
+        ctx.setFillColor(activeSkin.primaryAccent.copy(alpha: 0.85) ?? activeSkin.primaryAccent)
+        ctx.fill(hudRect.insetBy(dx: -1.5, dy: -1.5))
+        ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.13, alpha: 0.92))
+        ctx.fill(hudRect)
+        (hud as NSString).draw(at: NSPoint(x: 16.0, y: 4.0 + max(0.0, (22.0 - hudSz.height) * 0.5)), withAttributes: hudAttrs)
+
+        if !eng.bannerText.isEmpty && (eng.gameOverAt != nil || phase < eng.bannerUntil) {
+            let bFont = PetCanvasView.resolveBadgeFont(size: 15.5)
+            let bAttrs: [NSAttributedString.Key: Any] = [
+                .font: bFont,
+                .foregroundColor: NSColor(srgbRed: 1.0, green: 0.90, blue: 0.25, alpha: 1.0),
+            ]
+            let bSz = (eng.bannerText as NSString).size(withAttributes: bAttrs)
+            let bw = ceil(bSz.width) + 28.0
+            let bh = ceil(bSz.height) + 14.0
+            let bRect = CGRect(x: (bounds.width - bw) * 0.5, y: bounds.height * 0.45 - bh * 0.5, width: bw, height: bh)
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(bRect.insetBy(dx: -2.0, dy: -2.0))
+            ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.14, alpha: 0.95))
+            ctx.fill(bRect)
+            (eng.bannerText as NSString).draw(at: NSPoint(x: bRect.origin.x + 14.0, y: bRect.origin.y + 7.0), withAttributes: bAttrs)
+        }
+    }
+}
+
 final class PetOverlayController {
     private let spritePadX: Double = 96.0
     private let spritePadY: Double = 82.0
@@ -2124,6 +3430,13 @@ final class PetOverlayController {
     private let scoutCanvas: ScoutCanvasView
     private let toyWindow: OverlayWindow
     private let toyCanvas: ToyCanvasView
+    private let breakoutWindow: OverlayWindow
+    private let breakoutCanvas: BreakoutCanvasView
+    private let breakout = BreakoutEngine()
+    private let missileWindow: OverlayWindow
+    private let missileCanvas: MissileCanvasView
+    private let missile = MissileCommandEngine()
+    private var lastCities: [CityState] = []
 
     private var currentX: Double = 0.0
     private var currentY: Double = 0.0
@@ -2240,6 +3553,16 @@ final class PetOverlayController {
         toyWindow = PetOverlayController.makeAuxWindow(size: 56.0)
         toyCanvas = ToyCanvasView(frame: NSRect(x: 0, y: 0, width: 56.0, height: 56.0))
         toyWindow.contentView = toyCanvas
+
+        breakoutWindow = PetOverlayController.makeAuxWindow(size: 320.0)
+        breakoutCanvas = BreakoutCanvasView(frame: NSRect(x: 0, y: 0, width: 320.0, height: 240.0))
+        breakoutCanvas.engine = breakout
+        breakoutWindow.contentView = breakoutCanvas
+
+        missileWindow = PetOverlayController.makeAuxWindow(size: 320.0)
+        missileCanvas = MissileCanvasView(frame: NSRect(x: 0, y: 0, width: 320.0, height: 240.0))
+        missileCanvas.engine = missile
+        missileWindow.contentView = missileCanvas
     }
 
     private func emitEvent(_ jsonLine: String) {
@@ -2263,6 +3586,8 @@ final class PetOverlayController {
             cancelToy(emitDone: false)
             scoutWindow.orderOut(nil)
             toyWindow.orderOut(nil)
+            breakoutWindow.orderOut(nil)
+            missileWindow.orderOut(nil)
             if !isHidden {
                 isHidden = true
                 window.orderOut(nil)
@@ -2273,12 +3598,20 @@ final class PetOverlayController {
         if let wx = cmd.winX, let wy = cmd.winY, let ww = cmd.winW, let wh = cmd.winH,
            wx.isFinite, wy.isFinite, ww > 40.0, wh > 40.0 {
             winRect = (wx, wy, ww, wh)
+            if breakout.active {
+                breakout.updateWinRect((wx, wy, ww, wh))
+            }
+            if missile.active {
+                missile.updateWinRect((wx, wy, ww, wh))
+            }
         }
 
         if let rawSkin = cmd.skin, let parsedSkin = PetSkin(rawValue: rawSkin) {
             canvas.activeSkin = parsedSkin
             scoutCanvas.activeSkin = parsedSkin
             toyCanvas.activeSkin = parsedSkin
+            breakoutCanvas.activeSkin = parsedSkin
+            missileCanvas.activeSkin = parsedSkin
         }
 
         if let tr = cmd.travel, let style = TravelStyle(rawValue: tr) {
@@ -2310,7 +3643,10 @@ final class PetOverlayController {
             }
         }
         if let label = cmd.label {
-            canvas.labelText = label
+            if label != canvas.labelText {
+                canvas.labelText = label
+                canvas.labelChangedAt = canvas.phase
+            }
         }
         if let flip = cmd.flip {
             explicitFlip = flip
@@ -2373,6 +3709,53 @@ final class PetOverlayController {
         }
         if let ty = cmd.toy, !ty.isEmpty, canvas.mood != .alert {
             startToyPlay(ty)
+        }
+
+        if let cities = cmd.cities {
+            lastCities = cities
+            if missile.active {
+                missile.syncCities(cities, nowPhase: canvas.phase)
+            }
+        }
+
+        if let hi = cmd.gameHighScore {
+            if cmd.game == "missile" || cmd.game == "missile-auto" || missile.active {
+                missile.highScore = max(missile.highScore, max(0, hi))
+            } else {
+                breakout.highScore = max(breakout.highScore, max(0, hi))
+            }
+        }
+        if let gm = cmd.game?.lowercased() {
+            if gm == "off" || gm == "stop" {
+                if breakout.active && breakout.score > 0 {
+                    emitEvent("{\"event\":\"game_over\",\"game\":\"breakout\",\"score\":\(breakout.score),\"wave\":\(breakout.wave),\"bricks\":\(breakout.bricksBroken)}")
+                }
+                if missile.active && missile.score > 0 {
+                    emitEvent("{\"event\":\"game_over\",\"game\":\"missile\",\"score\":\(missile.score),\"wave\":\(missile.wave),\"intercepts\":\(missile.intercepts)}")
+                }
+                breakout.stop()
+                breakoutWindow.orderOut(nil)
+                missile.stop()
+                missileWindow.orderOut(nil)
+            } else if gm == "missile" || gm == "missile-auto" {
+                cancelToy(emitDone: false)
+                breakout.stop()
+                breakoutWindow.orderOut(nil)
+                travelStyle = nil
+                let wr = winRect ?? (currentX - 320.0, currentY - 260.0, 640.0, 420.0)
+                missile.overdrive = canvas.overdrive
+                missile.workingCount = canvas.workingCount
+                missile.start(auto: gm == "missile-auto", wr: wr, hiScore: cmd.gameHighScore ?? missile.highScore, initialCities: lastCities, nowPhase: canvas.phase)
+                missileWindow.orderFrontRegardless()
+            } else if gm == "breakout" || gm == "auto" {
+                cancelToy(emitDone: false)
+                missile.stop()
+                missileWindow.orderOut(nil)
+                travelStyle = nil
+                let wr = winRect ?? (currentX - 320.0, currentY - 260.0, 640.0, 420.0)
+                breakout.start(auto: gm == "auto", wr: wr, hiScore: cmd.gameHighScore ?? breakout.highScore, nowPhase: canvas.phase)
+                breakoutWindow.orderFrontRegardless()
+            }
         }
 
         if let rawTrick = cmd.trick, let parsedTrick = PetAnimation(rawValue: rawTrick) {
@@ -2790,6 +4173,78 @@ final class PetOverlayController {
         stepParticles(nowPhase: nowPhase)
         stepAuxWindows(nowPhase: nowPhase, primaryHeight: primaryHeight)
 
+        if missile.active {
+            let mouseLoc = NSEvent.mouseLocation
+            missile.overdrive = canvas.overdrive
+            missile.workingCount = canvas.workingCount
+            if let res = missile.step(nowPhase: nowPhase, mouseCGX: Double(mouseLoc.x), mouseCGY: primaryHeight - Double(mouseLoc.y)) {
+                emitEvent("{\"event\":\"game_over\",\"game\":\"missile\",\"score\":\(res.score),\"wave\":\(res.wave),\"intercepts\":\(res.intercepts)}")
+                missileWindow.orderOut(nil)
+            } else {
+                let nsY = primaryHeight - (missile.arenaY + missile.arenaH)
+                missileWindow.setFrame(NSRect(x: missile.arenaX, y: nsY, width: missile.arenaW, height: missile.arenaH), display: false)
+                missileCanvas.frame = NSRect(x: 0.0, y: 0.0, width: missile.arenaW, height: missile.arenaH)
+                missileCanvas.phase = nowPhase
+                if !missileWindow.isVisible {
+                    missileWindow.orderFrontRegardless()
+                }
+                missileCanvas.needsDisplay = true
+
+                // CyberPet perches atop the center command bunker
+                let desiredX = missile.arenaX + missile.arenaW * 0.5
+                let desiredY = missile.arenaY + missile.arenaH - 44.0
+                currentX += (desiredX - currentX) * 0.4
+                currentY += (desiredY - currentY) * 0.4
+                canvas.flipSprite = missile.shotDirX < 0.0
+                canvas.isMoving = false
+                if missile.petCheerThisTick {
+                    canvas.squashX = 1.24
+                    canvas.squashY = 0.78
+                }
+                updateWindowBounds()
+                canvas.needsDisplay = true
+                return
+            }
+        } else if missileWindow.isVisible {
+            missileWindow.orderOut(nil)
+        }
+
+        if breakout.active {
+            let mouseLoc = NSEvent.mouseLocation
+            if let res = breakout.step(nowPhase: nowPhase, mouseCGX: Double(mouseLoc.x)) {
+                emitEvent("{\"event\":\"game_over\",\"game\":\"breakout\",\"score\":\(res.score),\"wave\":\(res.wave),\"bricks\":\(res.bricks)}")
+                breakoutWindow.orderOut(nil)
+            } else {
+                let nsY = primaryHeight - (breakout.arenaY + breakout.arenaH)
+                breakoutWindow.setFrame(NSRect(x: breakout.arenaX, y: nsY, width: breakout.arenaW, height: breakout.arenaH), display: false)
+                breakoutCanvas.frame = NSRect(x: 0.0, y: 0.0, width: breakout.arenaW, height: breakout.arenaH)
+                breakoutCanvas.phase = nowPhase
+                breakoutCanvas.alertActive = (canvas.mood == .alert)
+                breakoutCanvas.alertText = canvas.labelText
+                if !breakoutWindow.isVisible {
+                    breakoutWindow.orderFrontRegardless()
+                }
+                breakoutCanvas.needsDisplay = true
+
+                // CyberPet rides the Breakout paddle!
+                let desiredX = breakout.arenaX + breakout.paddleX
+                let desiredY = breakout.arenaY + breakout.arenaH - 36.0
+                currentX += (desiredX - currentX) * 0.55
+                currentY += (desiredY - currentY) * 0.55
+                canvas.flipSprite = breakout.ballDirX < 0.0
+                canvas.isMoving = abs(desiredX - currentX) > 2.5
+                if breakout.paddleHitThisTick {
+                    canvas.squashX = 1.24
+                    canvas.squashY = 0.78
+                }
+                updateWindowBounds()
+                canvas.needsDisplay = true
+                return
+            }
+        } else if breakoutWindow.isVisible {
+            breakoutWindow.orderOut(nil)
+        }
+
         // Handle active travel FX or normal movement
         var goalX = targetX + dodgeOffsetX
         var goalY = targetY
@@ -2920,8 +4375,9 @@ final class PetOverlayController {
 
     private func updateWindowBounds() {
         let hasWhisper = !canvas.whisperText.isEmpty && canvas.phase < canvas.whisperUntil
-        let padX = hasWhisper ? max(spritePadX, 168.0) : spritePadX
-        let padTop = hasWhisper ? max(spritePadY, 124.0) : spritePadY
+        let hasWideAlert = canvas.mood == .alert && canvas.labelText.count > 10
+        let padX = (hasWhisper || hasWideAlert) ? max(spritePadX, 144.0) : spritePadX
+        let padTop = hasWhisper ? max(spritePadY, 96.0) : spritePadY
         var minX = currentX - padX
         var maxX = currentX + padX
         var minY = currentY - padTop

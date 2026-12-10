@@ -889,6 +889,8 @@ class SetupWeztermTests(unittest.TestCase):
             installed = custom.read_text(encoding="utf-8")
             self.assertIn("my_cfg.mouse_bindings = my_cfg.mouse_bindings or {}", installed)
             self.assertIn("table.insert(my_cfg.mouse_bindings,", installed)
+            self.assertIn('mods = "SUPER|SHIFT"', installed)
+            self.assertIn('"toggle"', installed)
             self.assertIn('button = "Left"', installed)
             self.assertLess(installed.index(WEZTERM_BLOCK_END), installed.index("return my_cfg"))
 

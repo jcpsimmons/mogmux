@@ -217,7 +217,11 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
         self.assertEqual(format_pane_alert_label("!", None), "!")
         self.assertEqual(format_pane_alert_label("!", {"title": "new session"}), "!")
         self.assertEqual(format_pane_alert_label("!", {"title": "fix auth bug"}), "! FIX AUTH BUG")
+        self.assertEqual(format_pane_alert_label("!", {"title": "audio transcription"}), "! AUDIO TRANSCRIPTION")
         self.assertEqual(format_pane_alert_label("READY", {"title": "fix auth bug"}), "✓ FIX AUTH BUG")
+        swift_src = PET_SOURCE_PATH.read_text(encoding="utf-8")
+        self.assertIn("drawMarqueeText", swift_src)
+        self.assertIn("ctx.clip(to:", swift_src)
 
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
@@ -277,10 +281,19 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
                     self.assertLessEqual(len(line), 64)
 
     def test_atari_quips_corpus_shuffle_bag_and_chatter_modes(self) -> None:
-        from mogmux.pet_quips import ALL_QUIPS, PET_QUIPS, QUIP_CATEGORIES, pick_quip, total_quip_count
+        from mogmux.pet_brain import CHATTER_MODES
+        from mogmux.pet_quips import (
+            ALL_QUIPS,
+            PET_QUIPS,
+            QUIP_CATEGORIES,
+            compose_window_quip,
+            pick_quip,
+            total_quip_count,
+        )
 
         self.assertGreaterEqual(total_quip_count(), 550)
         self.assertEqual(total_quip_count(), len(ALL_QUIPS))
+        self.assertGreaterEqual(CHATTER_MODES["normal"][0], 180.0)
         for cat in QUIP_CATEGORIES:
             pool = PET_QUIPS[cat]
             self.assertGreaterEqual(len(pool), 20)
@@ -293,6 +306,36 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pick_quip("nonexistent")
 
+        # Window-mirroring quip composer reflects live tasks, repos, topics, waiting & overdrive
+        q_wait = compose_window_quip(
+            {"1": {"status": "waiting", "title": "api tests", "cwd": "/tmp/callbridge", "agent": "claude"}},
+            mood="alert",
+            rng=random.Random(1),
+        )
+        self.assertLessEqual(len(q_wait), 64)
+        self.assertTrue("API TESTS" in q_wait or "CALLBRIDGE" in q_wait)
+
+        q_work = compose_window_quip(
+            {"0": {"status": "working", "title": "fix audio bug", "cwd": "/tmp/mogmux", "agent": "agy"}},
+            mood="working",
+            rng=random.Random(2),
+        )
+        self.assertLessEqual(len(q_work), 64)
+        self.assertTrue(any(tok in q_work for tok in ("MOGMUX", "AUDIO", "BUG", "FIX", "AGY")))
+
+        q_od = compose_window_quip(
+            {
+                "0": {"status": "working", "title": "task a", "cwd": "/tmp/repoA"},
+                "1": {"status": "working", "title": "task b", "cwd": "/tmp/repoB"},
+                "2": {"status": "working", "title": "task c", "cwd": "/tmp/repoC"},
+            },
+            mood="working",
+            overdrive=True,
+            rng=random.Random(3),
+        )
+        self.assertLessEqual(len(q_od), 64)
+        self.assertTrue(any(tok in q_od for tok in ("3X", "3 ", "REPOA", "TASK A")))
+
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
                 w = _wall(2026, 12, 10, 14)
@@ -303,24 +346,31 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
                 self.assertEqual(len(spoken), len(set(spoken)))
                 self.assertEqual(brain.memory["quips_spoken"], 25)
 
-                # Boot quip on first step
+                # Normal mode stays calm on startup (no instant boot speech spam)
                 base_work = {"x": 300.0, "y": 400.0, "mood": "working", "label": "", "flip": False, "hide": False}
-                r_boot = brain.step(base_work, panes=self.PANES, states={"0": {"status": "working"}}, win_rect=self.WIN, now_mono=1.0, now_wall=w)
-                self.assertIn(r_boot["whisper"], PET_QUIPS["boot"])
+                r_start = brain.step(base_work, panes=self.PANES, states={"0": {"status": "working"}}, win_rect=self.WIN, now_mono=1.0, now_wall=w)
+                self.assertNotIn("whisper", r_start)
 
-                # Intermittent chatter fires when next_quip_at elapses
+                # Infrequent chatter fires after chatty interval elapses & mirrors window state
                 brain.set_chatter("chatty", now_mono=10.0, now_wall=w)
-                r_quip = brain.step(base_work, panes=self.PANES, states={"0": {"status": "working"}}, win_rect=self.WIN, now_mono=100.0, now_wall=w)
-                self.assertIn(r_quip["whisper"], PET_QUIPS["working"])
+                r_quip = brain.step(
+                    base_work,
+                    panes=self.PANES,
+                    states={"0": {"status": "working", "title": "pet game", "cwd": "/tmp/mogmux"}},
+                    win_rect=self.WIN,
+                    now_mono=220.0,
+                    now_wall=w,
+                )
+                self.assertTrue(r_quip.get("whisper"))
                 self.assertGreaterEqual(r_quip["whisper_ttl"], 4.2)
 
                 # Deep sleep & chatter=off stay quiet
-                brain.set_chatter("off", now_mono=100.0, now_wall=w)
+                brain.set_chatter("off", now_mono=220.0, now_wall=w)
                 self.assertEqual(brain.memory["chatter"], "off")
-                r_silent = brain.step(base_work, panes=self.PANES, states={"0": {"status": "working"}}, win_rect=self.WIN, now_mono=500.0, now_wall=w)
+                r_silent = brain.step(base_work, panes=self.PANES, states={"0": {"status": "working"}}, win_rect=self.WIN, now_mono=900.0, now_wall=w)
                 self.assertNotIn("whisper", r_silent)
 
-                brain.set_chatter("on", now_mono=500.0, now_wall=w)
+                brain.set_chatter("on", now_mono=900.0, now_wall=w)
                 self.assertEqual(brain.memory["chatter"], "normal")
                 base_idle = {"x": 1100.0, "y": 760.0, "mood": "idle", "label": "", "flip": False, "hide": False}
                 brain.idle_since = 0.0
@@ -328,6 +378,38 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
                 brain.next_quip_at = 1300.0
                 r_sleep = brain.step(base_idle, panes=self.PANES, states={}, win_rect=self.WIN, now_mono=1400.0, now_wall=w)
                 self.assertNotIn("whisper", r_sleep)
+
+                # Record Breakout game result & unlock breaker collectible
+                gres = brain.record_game_result(game="breakout", score=1250, wave=3, bricks=42, now_wall=w)
+                self.assertTrue(gres["is_new_high"])
+                self.assertEqual(gres["high_score"], 1250)
+                self.assertIn("breaker", compute_collectibles(brain.memory, tier=0))
+                self.assertEqual(brain.memory["breakout_best_wave"], 3)
+
+                # Record Missile Command result, unlock commander collectible & build_pane_cities
+                from mogmux.pet_brain import build_pane_cities
+
+                mres = brain.record_game_result(game="missile", score=3400, wave=4, intercepts=22, now_wall=w)
+                self.assertTrue(mres["is_new_high"])
+                self.assertEqual(mres["high_score"], 3400)
+                self.assertIn("commander", compute_collectibles(brain.memory, tier=0))
+                self.assertEqual(brain.memory["missile_best_wave"], 4)
+                self.assertEqual(brain.memory["missile_intercepts"], 22)
+
+                cities = build_pane_cities(
+                    [
+                        {"id": "terminal_2", "pane_x": 40, "pane_y": 0, "is_plugin": False},
+                        {"id": "terminal_0", "pane_x": 0, "pane_y": 0, "is_plugin": False},
+                        {"id": "plugin_9", "pane_x": 0, "pane_y": 0, "is_plugin": True},
+                    ],
+                    {
+                        "0": {"status": "waiting", "title": "fix auth", "cwd": "/tmp/callbridge"},
+                        "2": {"status": "idle", "flash_mode": "done", "cwd": "/tmp/mogmux"},
+                    },
+                )
+                self.assertEqual(len(cities), 2)
+                self.assertEqual(cities[0], {"id": "0", "label": "FIX AUTH", "status": "waiting", "repo": "CALLBRIDGE"})
+                self.assertEqual(cities[1], {"id": "2", "label": "MOGMUX", "status": "done", "repo": "MOGMUX"})
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ from mogmux.pet_brain import (
     PET_TOYS,
     PetBrain,
     SNACK_REACTIONS,
+    build_pane_cities,
     compute_collectibles,
     load_pet_brain_state,
     load_pet_memory,
@@ -49,6 +50,7 @@ from mogmux.pet_brain import (
 )
 from mogmux.pet_quips import (
     QUIP_CATEGORIES,
+    compose_window_quip,
     pick_quip,
     total_quip_count,
 )
@@ -74,6 +76,7 @@ _PET_ACTIONS = (
     "say",
     "quip",
     "talk",
+    "game",
     "pat",
     "skin",
     "mood",
@@ -648,6 +651,40 @@ def _consume_pet_actions(session: str, *, max_age_sec: float = 15.0) -> list[dic
         return []
 
 
+_VALID_GAME_MODES: frozenset[str] = frozenset({"off", "missile", "missile-auto", "breakout", "auto"})
+
+
+def pet_game_state_path(session: str) -> Path:
+    """Return active game mode JSON file path for ``session``."""
+    return state_dir() / f"pet-game-{_safe_segment(session)}.json"
+
+
+def load_pet_game_mode(session: str) -> str:
+    """Return currently active game mode for ``session`` (``off`` when inactive)."""
+    path = pet_game_state_path(session)
+    if not path.is_file():
+        return "off"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            mode = str(raw.get("mode") or "off").strip().lower()
+            if mode in _VALID_GAME_MODES:
+                return mode
+    except (OSError, ValueError):
+        pass
+    return "off"
+
+
+def save_pet_game_mode(session: str, mode: str) -> dict[str, Any]:
+    """Persist active CyberPet game mode atomically."""
+    cleaned = str(mode or "off").strip().lower()
+    if cleaned not in _VALID_GAME_MODES:
+        cleaned = "off"
+    payload = {"mode": cleaned, "ts": round(time.time(), 1)}
+    _atomic_write_text(pet_game_state_path(session), json.dumps(payload), ".tmp-pet-game-")
+    return payload
+
+
 def trigger_pet_trick(
     session: str,
     trick_name: str = "random",
@@ -863,6 +900,9 @@ def pet_status(
         "pets_given": mem.get("pets_given", 0),
         "snacks_eaten": mem.get("snacks_eaten", 0),
         "toys_played": mem.get("toys_played", 0),
+        "breakout_high_score": mem.get("breakout_high_score", 0),
+        "missile_high_score": mem.get("missile_high_score", 0),
+        "active_game": load_pet_game_mode(session),
         "collectibles": collectibles,
     }
 
@@ -1108,6 +1148,24 @@ def run_pet_daemon(
                         _play_pet_sfx("ack", volume=0.30)
                     elif ev_type == "toy_done":
                         brain.record_toy(str(ev.get("toy") or "ball"))
+                    elif ev_type == "game_over":
+                        gname = str(ev.get("game") or "breakout").strip().lower()
+                        sc = int(ev.get("score") or 0)
+                        wv = int(ev.get("wave") or 1)
+                        br = int(ev.get("bricks") or 0)
+                        ic = int(ev.get("intercepts") or 0)
+                        gres = brain.record_game_result(
+                            game=gname,
+                            score=sc,
+                            wave=wv,
+                            bricks=br,
+                            intercepts=ic,
+                        )
+                        save_pet_game_mode(session, "off")
+                        if gres.get("is_new_high"):
+                            tag = "MISSILE" if gname.startswith("missile") else "BREAKOUT"
+                            brain.queue_whisper(f"NEW {tag} HI: {sc}!", 4.8)
+                        _play_pet_sfx("overdrive", volume=0.35)
 
             front_rect, cached_wt_pane, last_wt_ts = _window_for_session(
                 session, owner_hint, cached_wt_pane, last_wt_ts, now
@@ -1185,6 +1243,7 @@ def run_pet_daemon(
                 payload["win_y"] = round(float(front_rect[1]), 1)
                 payload["win_w"] = round(float(front_rect[2]), 1)
                 payload["win_h"] = round(float(front_rect[3]), 1)
+                payload["cities"] = build_pane_cities(cached_panes, cached_states)
 
             for opt_key in (
                 "anim",
@@ -1238,10 +1297,24 @@ def run_pet_daemon(
                         payload["whisper"] = text[:88]
                         payload["whisper_ttl"] = float(act.get("ttl") or 6.0)
                 elif kind == "quip":
-                    cat = str(act.get("category") or "any").strip().lower()
+                    cat = str(act.get("category") or "window").strip().lower()
                     pre = str(act.get("text") or "").strip()
                     if pre:
                         line = pre[:88]
+                        brain.memory["quips_spoken"] = int(brain.memory.get("quips_spoken", 0)) + 1
+                        brain._memory_dirty = True
+                    elif cat in ("window", "any"):
+                        line = compose_window_quip(
+                            cached_states,
+                            panes=cached_panes,
+                            mood=str(target.get("mood") or "idle"),
+                            overdrive=bool(target.get("overdrive")),
+                            rng=brain.rng,
+                            recent=brain.recent_quips,
+                        )
+                        brain.recent_quips.append(line)
+                        if len(brain.recent_quips) > 48:
+                            del brain.recent_quips[:-48]
                         brain.memory["quips_spoken"] = int(brain.memory.get("quips_spoken", 0)) + 1
                         brain._memory_dirty = True
                     else:
@@ -1251,6 +1324,13 @@ def run_pet_daemon(
                             line = brain.next_quip("any")
                     payload["whisper"] = line
                     payload["whisper_ttl"] = brain.quip_ttl_for(line)
+                elif kind == "game":
+                    gmode = str(act.get("mode") or "missile").strip().lower()
+                    payload["game"] = gmode
+                    hi_key = "missile_high_score" if gmode.startswith("missile") else "breakout_high_score"
+                    payload["game_high_score"] = int(brain.memory.get(hi_key, 0) or 0)
+                    save_pet_game_mode(session, gmode)
+                    _play_pet_sfx("boot" if gmode != "off" else "popup_close", volume=0.32)
                 elif kind == "talk":
                     try:
                         mode = brain.set_chatter(str(act.get("mode") or "normal"), now_mono=now)
@@ -1302,11 +1382,12 @@ def run_pet_daemon(
                 or "whisper" in payload
                 or "snack" in payload
                 or "toy" in payload
+                or "game" in payload
             )
             state_only = {
                 k: v
                 for k, v in payload.items()
-                if k not in ("trick", "snack", "toy", "whisper", "whisper_ttl", "travel")
+                if k not in ("trick", "snack", "toy", "game", "game_high_score", "whisper", "whisper_ttl", "travel")
             }
 
             if overlay_proc is not None and (
@@ -1517,16 +1598,23 @@ def cmd_pet(args: argparse.Namespace) -> int:
 
     if action == "quip":
         tokens = _target_tokens(args)
-        raw_cat = (tokens[0] if tokens else "any").strip().lower()
-        cat = "any" if raw_cat in ("", "any", "random") else raw_cat
-        if cat != "any" and cat not in QUIP_CATEGORIES:
-            msg = f"Unknown quip category {cat!r}. Valid: any, {', '.join(QUIP_CATEGORIES)}"
+        raw_cat = (tokens[0] if tokens else "window").strip().lower()
+        cat = "window" if raw_cat in ("", "window", "auto") else ("any" if raw_cat == "random" else raw_cat)
+        if cat not in ("window", "any") and cat not in QUIP_CATEGORIES:
+            msg = f"Unknown quip category {cat!r}. Valid: window, any, {', '.join(QUIP_CATEGORIES)}"
             if use_json:
                 print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
             else:
                 print(msg, file=sys.stderr)
             return 2
-        text = pick_quip(cat)
+        if cat == "window":
+            try:
+                live_states = list_pane_states(session)
+            except Exception:
+                live_states = []
+            text = compose_window_quip(live_states)
+        else:
+            text = pick_quip(cat)
         queue_pet_action(session, {"action": "quip", "category": cat, "text": text})
         if use_json:
             print(
@@ -1544,6 +1632,81 @@ def cmd_pet(args: argparse.Namespace) -> int:
             )
         else:
             print(f"CyberPet quip [{cat}] -> {text!r}")
+        return 0
+
+    if action == "game":
+        tokens = _target_tokens(args)
+        raw_mode = (tokens[0] if tokens else "missile").strip().lower()
+        if raw_mode == "stop":
+            raw_mode = "off"
+        elif raw_mode == "breakout-auto":
+            raw_mode = "auto"
+        if raw_mode == "status":
+            mem = load_pet_memory()
+            active_game = load_pet_game_mode(session)
+            if use_json:
+                print(
+                    json.dumps(
+                        {
+                            "ok": True,
+                            "active_game": active_game,
+                            "game": "missile" if active_game == "off" else active_game,
+                            "missile": {
+                                "high_score": mem.get("missile_high_score", 0),
+                                "games_played": mem.get("missile_games_played", 0),
+                                "best_wave": mem.get("missile_best_wave", 0),
+                                "intercepts": mem.get("missile_intercepts", 0),
+                            },
+                            "breakout": {
+                                "high_score": mem.get("breakout_high_score", 0),
+                                "games_played": mem.get("breakout_games_played", 0),
+                                "best_wave": mem.get("breakout_best_wave", 0),
+                                "bricks_broken": mem.get("breakout_bricks_broken", 0),
+                            },
+                        },
+                        indent=2,
+                    )
+                )
+            else:
+                print(
+                    f"CyberPet game [{active_game}]: "
+                    f"Missile HI={mem.get('missile_high_score', 0)} (wave {mem.get('missile_best_wave', 0)})  "
+                    f"Breakout HI={mem.get('breakout_high_score', 0)} (wave {mem.get('breakout_best_wave', 0)})"
+                )
+                print("Toggle hotkey: Cmd+Shift+G (WezTerm) or Alt+Shift+G (Zellij)")
+            return 0
+        if raw_mode == "toggle":
+            cur_mode = load_pet_game_mode(session)
+            raw_mode = "off" if cur_mode != "off" else "missile"
+            if raw_mode != "off" and not load_pet_enabled(session, cfg):
+                save_pet_enabled(session, True, cfg=cfg)
+                ensure_pet_daemon(session, config_path=config_override, cfg=cfg)
+        if raw_mode not in _VALID_GAME_MODES:
+            msg = f"Unknown game mode {raw_mode!r}. Valid: missile, missile-auto, breakout, auto, toggle, off, status"
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        save_pet_game_mode(session, raw_mode)
+        queue_pet_action(session, {"action": "game", "mode": raw_mode})
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "action": "game", "mode": raw_mode}, indent=2))
+        else:
+            if raw_mode == "off":
+                print(f"Stopped CyberPet game mode in {session!r} (back to work mode)")
+            elif raw_mode == "missile-auto":
+                print(f"Started Autonomous Missile Command (6 Panes = 6 Cities) in {session!r} (Cmd+Shift+G to toggle)")
+            elif raw_mode == "missile":
+                print(
+                    f"Started Mog Missile Command (6 Panes = 6 Cities) in {session!r} — hover over missiles or click to fire ABM interceptors (Cmd+Shift+G to toggle)"
+                )
+            elif raw_mode == "auto":
+                print(f"Started Autonomous CyberPet Brick Breaker in {session!r} (Cmd+Shift+G to toggle)")
+            else:
+                print(
+                    f"Started CyberPet Brick Breaker in {session!r} — move mouse left/right over WezTerm to steer paddle (Cmd+Shift+G to toggle)"
+                )
         return 0
 
     if action == "talk":

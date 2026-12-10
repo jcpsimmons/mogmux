@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import random
-from collections.abc import Sequence
+import time
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
 QUIP_CATEGORIES: tuple[str, ...] = (
     "idle",
@@ -643,3 +647,245 @@ def pick_quip(
     fresh = [q for q in pool if q not in recent_set]
     choices = fresh if fresh else list(pool)
     return r.choice(choices)
+
+
+_GENERIC_TITLES: frozenset[str] = frozenset(
+    {
+        "",
+        "new session",
+        "mogmux",
+        "bash",
+        "zsh",
+        "fish",
+        "sh",
+        "agent",
+        "terminal",
+    }
+)
+_GENERIC_DIRS: frozenset[str] = frozenset({"", "/", "HOME", "USERS", "SIMSIES", "GITHUB", "CODE", "TMP"})
+_TOPIC_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("bug", ("fix", "bug", "error", "crash", "fail", "broken", "debug")),
+    ("test", ("test", "unittest", "pytest", "spec", "lint", "verify")),
+    ("audio", ("audio", "transcrib", "sound", "voice", "mic", "wav", "m4a")),
+    ("git", ("git", "merge", "rebase", "branch", "commit", "pr ", "diff")),
+    ("build", ("build", "compil", "swift", "rust", "cargo", "docker")),
+    ("ui", ("pet", "overlay", "ui", "css", "render", "anim", "game", "screen")),
+    ("deploy", ("deploy", "push", "release", "publish", "prod")),
+    ("auth", ("auth", "token", "login", "key", "secret", "oauth")),
+)
+
+
+def _clean_label(raw: Any, max_len: int = 18) -> str:
+    text = " ".join(str(raw or "").strip().split())
+    if text.lower() in _GENERIC_TITLES:
+        return ""
+    up = text.upper()
+    return up[:max_len].rstrip() if len(up) > max_len else up
+
+
+def _repo_from_cwd(cwd: Any) -> str:
+    s = str(cwd or "").strip()
+    if not s:
+        return ""
+    name = os.path.basename(s.rstrip("/\\"))
+    up = " ".join(name.split()).upper()
+    if up in _GENERIC_DIRS:
+        return ""
+    return up[:14]
+
+
+def _fit64(text: str) -> str:
+    clean = " ".join(str(text or "").split())
+    if len(clean) <= 64:
+        return clean
+    clipped = clean[:61].rstrip()
+    if " " in clipped:
+        clipped = clipped.rsplit(" ", 1)[0].rstrip()
+    return (clipped or clean[:61].rstrip()) + "..."
+
+
+def summarize_window_context(
+    states: Mapping[str, Mapping[str, Any]] | Sequence[Mapping[str, Any]] | None,
+    panes: Sequence[Mapping[str, Any]] = (),
+    *,
+    now_wall: float | None = None,
+) -> dict[str, Any]:
+    """Summarize active tasks, repos, agents, and topics across terminal panes."""
+    wall = float(time.time() if now_wall is None else now_wall)
+    state_items: list[Mapping[str, Any]] = []
+    if isinstance(states, Mapping):
+        state_items = [v for v in states.values() if isinstance(v, Mapping)]
+    elif states:
+        state_items = [v for v in states if isinstance(v, Mapping)]
+
+    working: list[tuple[str, str, str, float]] = []
+    waiting: list[tuple[str, str, str]] = []
+    idle_count = 0
+    repos: list[str] = []
+    agents: list[str] = []
+    topics: list[str] = []
+    seen_repos: set[str] = set()
+    seen_agents: set[str] = set()
+    seen_topics: set[str] = set()
+
+    for st in state_items:
+        status = str(st.get("status") or "").strip().lower()
+        flash_mode = str(st.get("flash_mode") or "").strip().lower()
+        title = _clean_label(st.get("title"), max_len=18)
+        repo = _repo_from_cwd(st.get("cwd"))
+        agent = _clean_label(st.get("agent"), max_len=10)
+        if repo and repo not in seen_repos:
+            seen_repos.add(repo)
+            repos.append(repo)
+        if agent and agent not in seen_agents:
+            seen_agents.add(agent)
+            agents.append(agent)
+
+        since = st.get("status_since")
+        age_sec = max(0.0, wall - float(since)) if isinstance(since, (int, float)) else 0.0
+
+        hist = st.get("history")
+        hist_text = " ".join(str(x) for x in hist[-2:]) if isinstance(hist, list) else ""
+        haystack = f"{title} {hist_text}".lower()
+        for topic, kws in _TOPIC_PATTERNS:
+            if topic not in seen_topics and any(kw in haystack for kw in kws):
+                seen_topics.add(topic)
+                topics.append(topic)
+
+        if status == "waiting" or flash_mode == "done":
+            waiting.append((title, repo, agent))
+        elif status == "working":
+            working.append((title, repo, agent, age_sec))
+        else:
+            idle_count += 1
+
+    total_panes = max(
+        len(state_items),
+        sum(1 for p in panes if isinstance(p, Mapping) and not p.get("is_plugin") and not p.get("is_suppressed")),
+    )
+    return {
+        "working": working,
+        "waiting": waiting,
+        "idle_count": idle_count,
+        "total_panes": total_panes,
+        "repos": repos,
+        "agents": agents,
+        "topics": topics,
+    }
+
+
+def compose_window_quip(
+    states: Mapping[str, Mapping[str, Any]] | Sequence[Mapping[str, Any]] | None,
+    *,
+    panes: Sequence[Mapping[str, Any]] = (),
+    mood: str = "idle",
+    overdrive: bool = False,
+    period: str = "day",
+    rng: random.Random | None = None,
+    recent: Sequence[str] = (),
+    now_wall: float | None = None,
+) -> str:
+    """Build a crisp <=64-char Atari speech line mirroring live pane activity."""
+    r = rng or random
+    ctx = summarize_window_context(states, panes, now_wall=now_wall)
+    waiting: list[tuple[str, str, str]] = ctx["waiting"]
+    working: list[tuple[str, str, str, float]] = ctx["working"]
+    repos: list[str] = ctx["repos"]
+    topics: list[str] = ctx["topics"]
+    total_panes: int = ctx["total_panes"]
+
+    candidates: list[str] = []
+
+    if mood == "alert" or waiting:
+        title, repo, agent = waiting[0] if waiting else ("", repos[0] if repos else "", "")
+        if title:
+            candidates.extend([
+                f"INSERT COIN AT {title}!",
+                f"{title} READY FOR PLAYER ONE!",
+                f"PRESS START TO CHECK {title}!",
+            ])
+        if repo:
+            candidates.extend([
+                f"{agent or 'AGENT'} WAITING AT {repo} COIN DOOR!",
+                f"STAGE PAUSED IN {repo} — INPUT NEEDED!",
+            ])
+
+    elif mood == "celebrate":
+        if working or waiting or repos:
+            target = (working[0][0] if working else "") or (repos[0] if repos else "")
+            if target:
+                candidates.extend([
+                    f"STAGE CLEAR ON {target}! +5000 PTS!",
+                    f"1-UP! {target} SECTOR SECURED!",
+                ])
+
+    elif overdrive or len(working) >= 3:
+        n = max(3, len(working))
+        repo_list = " + ".join(repos[:2]) if repos else "ALL SECTORS"
+        candidates.extend([
+            f"{n}X MULTIBALL ACROSS {repo_list}!",
+            f"CO-OP RAID: {n} CABINETS LIT ON {repos[0] if repos else 'GRID'}!",
+        ])
+        if working and working[0][0]:
+            candidates.append(f"FULL SQUAD ON {working[0][0]} + {n - 1} MORE!")
+
+    elif mood == "working" or working:
+        if working:
+            title, repo, agent, age_sec = working[0]
+            if age_sec >= 300.0 and (repo or title):
+                mins = int(age_sec // 60)
+                candidates.append(f"BOSS FIGHT IN {repo or title}: {mins}M GRIND!")
+            if "bug" in topics:
+                candidates.append(f"BUG HUNT IN {repo or 'THIS PANE'}! ZAP EM!")
+            if "audio" in topics:
+                candidates.append(f"AUDIO STREAM LOCKED ON {repo or 'TIA CHANNEL 0'}!")
+            if "test" in topics:
+                candidates.append(f"TEST WAVE INCOMING IN {repo or 'SECTOR ONE'}!")
+            if "build" in topics:
+                candidates.append(f"COMPILING {repo or title or 'CODE'} AT 6502 TURBO!")
+            if "git" in topics:
+                candidates.append(f"GIT BOSS APPROACHING IN {repo or 'REPO'}!")
+            if "ui" in topics:
+                candidates.append(f"RENDERING {title or repo or 'PIXELS'} ONE SCANLINE AT A TIME!")
+            if title and agent:
+                candidates.append(f"{agent} GRINDING {title} AT 60HZ!")
+            if repo and title:
+                candidates.append(f"DEFENDING {repo} SECTOR :: {title}")
+            elif title:
+                candidates.append(f"PLAYER 1 LOCKED ON {title}...")
+            elif repo:
+                candidates.append(f"RUNNING HIGH-SCORE MISSION IN {repo}!")
+
+    else:
+        # Idle: mix live repo summary (~65%) with classic Atari flavor (~35%)
+        if (repos or total_panes > 0) and r.random() < 0.65:
+            if total_panes > 0:
+                candidates.append(f"ALL {total_panes} CABINETS IN ATTRACT MODE.")
+            if repos:
+                candidates.extend([
+                    f"{repos[0]} SECTOR CLEAR. FREE PLAY ENABLED.",
+                    f"QUIET SHIFT OVER {repos[0]} MAINFRAME.",
+                ])
+
+    fitted = list(dict.fromkeys(_fit64(c) for c in candidates if c.strip()))
+    recent_set = set(recent)
+    fresh = [q for q in fitted if q not in recent_set]
+    if fresh:
+        return r.choice(fresh)
+    if fitted and r.random() < 0.7:
+        return r.choice(fitted)
+
+    fallback_cat = (
+        "alert"
+        if mood == "alert"
+        else (
+            "celebrate"
+            if mood == "celebrate"
+            else (
+                "overdrive"
+                if overdrive
+                else ("night" if period == "night" and mood == "idle" else ("working" if mood == "working" else "idle"))
+            )
+        )
+    )
+    return pick_quip(fallback_cat, rng=r, recent=recent)

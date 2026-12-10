@@ -81,6 +81,7 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
                 "{ floating true; close_on_exit true; }; }",
                 full,
             )
+        self.assertIn('bind "Alt Shift g" { Run "/usr/local/bin/mog" "pet" "game" "toggle"', full)
 
         no_keys = render_zellij_block("/usr/local/bin/mog", disable_hover=True, keys=False)
         self.assertIn("mouse_hover_effects false", no_keys)

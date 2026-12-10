@@ -938,8 +938,9 @@ _mog() {
                 'feed:Toss a snack to CyberPet'
                 'play:Launch an interactive physics toy'
                 'say:Display a custom pixel speech bubble'
-                'quip:Speak a random Atari / golden-age arcade line'
-                'talk:Set intermittent Atari speech mode (off/quiet/normal/chatty)'
+                'quip:Speak a window-aware or Atari / golden-age arcade line'
+                'talk:Set intermittent speech mode (off/quiet/normal/chatty)'
+                'game:Toggle Missile Command / Brick Breaker game mode (missile/breakout/toggle/off/status)'
                 'pat:Pet CyberPet for a purr and heart burst'
                 'skin:Switch retro palette skin or auto circadian'
                 'mood:Switch CyberPet behavioral chapter'
@@ -965,10 +966,13 @@ _mog() {
                   _values 'skin' auto synth amber gameboy matrix vapor frost solar
                   ;;
                 quip)
-                  _values 'category' any idle working alert celebrate overdrive night petted snack boot
+                  _values 'category' window any idle working alert celebrate overdrive night petted snack boot
                   ;;
                 talk)
                   _values 'mode' on off quiet normal chatty
+                  ;;
+                game)
+                  _values 'game_mode' missile missile-auto breakout auto toggle off status
                   ;;
                 mood)
                   _values 'chapter' observer tinkerer explorer groover cozy

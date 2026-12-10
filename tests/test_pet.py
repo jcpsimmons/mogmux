@@ -748,7 +748,7 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 self.assertEqual(sent[0]["win_w"], 1000.0)
 
     def test_cli_quip_talk_and_long_say(self) -> None:
-        from mogmux.pet import _consume_pet_actions
+        from mogmux.pet import _consume_pet_actions, queue_pet_action
         from mogmux.pet_quips import PET_QUIPS, total_quip_count
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -786,6 +786,85 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 acts = _consume_pet_actions("demo")
                 self.assertTrue(any(a["action"] == "quip" for a in acts))
                 self.assertTrue(any(a["action"] == "talk" for a in acts))
+
+                # Missile Command & Breakout game CLI modes (default missile, toggle, status, invalid) + daemon forwarding
+                for argv_g, exp_mode in (
+                    (["game", "-s", "demo", "--json"], "missile"),
+                    (["game", "missile-auto", "-s", "demo", "--json"], "missile-auto"),
+                    (["game", "breakout", "-s", "demo", "--json"], "breakout"),
+                    (["game", "auto", "-s", "demo", "--json"], "auto"),
+                    (["game", "stop", "-s", "demo", "--json"], "off"),
+                ):
+                    out_g = io.StringIO()
+                    with redirect_stdout(out_g):
+                        self.assertEqual(main(argv_g), 0)
+                    self.assertEqual(json.loads(out_g.getvalue())["mode"], exp_mode)
+
+                # Toggle switches off -> missile -> off cleanly
+                out_t1 = io.StringIO()
+                with redirect_stdout(out_t1):
+                    self.assertEqual(main(["game", "toggle", "-s", "demo", "--json"]), 0)
+                self.assertEqual(json.loads(out_t1.getvalue())["mode"], "missile")
+
+                out_t2 = io.StringIO()
+                with redirect_stdout(out_t2):
+                    self.assertEqual(main(["game", "toggle", "-s", "demo", "--json"]), 0)
+                self.assertEqual(json.loads(out_t2.getvalue())["mode"], "off")
+
+                out_gs = io.StringIO()
+                with redirect_stdout(out_gs):
+                    self.assertEqual(main(["game", "status", "-s", "demo", "--json"]), 0)
+                gs_data = json.loads(out_gs.getvalue())
+                self.assertEqual(gs_data["game"], "missile")
+                self.assertIn("missile", gs_data)
+                self.assertIn("breakout", gs_data)
+
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(["game", "bogus_game", "-s", "demo", "--json"]), 2)
+
+                _ = _consume_pet_actions("demo")
+                queue_pet_action("demo", {"action": "game", "mode": "missile"})
+                save_pet_enabled("demo", True)
+                fake_proc = _FakeOverlayProc()
+                panes = [
+                    {
+                        "id": "1",
+                        "is_plugin": False,
+                        "is_focused": False,
+                        "pane_x": 0,
+                        "pane_y": 0,
+                        "pane_columns": 80,
+                        "pane_rows": 24,
+                    }
+                ]
+                times = iter([10.0, 10.5, 11.0])
+                with (
+                    mock.patch(
+                        "mogmux.pet.get_frontmost_window_if_owner",
+                        return_value=(0.0, 0.0, 1000.0, 700.0),
+                    ),
+                    mock.patch(
+                        "mogmux.pet.query_wezterm_active_pane",
+                        return_value={"title": "demo | claude"},
+                    ),
+                    mock.patch("mogmux.pet.list_panes", return_value=panes),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
+                    mock.patch("mogmux.pet.time.sleep"),
+                ):
+                    rc_d = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=1,
+                        spawn_overlay_fn=lambda _p: fake_proc,
+                        binary_path=Path("/fake/pet"),
+                    )
+                self.assertEqual(rc_d, 0)
+                sent_g = [json.loads(line) for line in fake_proc.stdin.lines]
+                self.assertEqual(sent_g[0]["game"], "missile")
+                self.assertEqual(len(sent_g[0]["cities"]), 1)
+                self.assertEqual(sent_g[0]["cities"][0]["id"], "1")
 
 
 if __name__ == "__main__":
