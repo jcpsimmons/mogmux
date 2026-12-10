@@ -45,8 +45,8 @@
 <main id="main">
   <div class="hero">
     <h1 class="wordmark">mogmux<span class="cursor" aria-hidden="true"></span></h1>
-    <p class="pitch">Run six coding agents in one terminal and always know which one needs you.</p>
-    <p class="sub">Six terminal tabs all named "claude" is no way to live. mogmux opens a Zellij grid of <span class="agents"><b class="claude">claude</b>, <b class="codex">codex</b> and <b class="agy">agy</b></span> panes. Each pane names the task it's on in a few words. When an agent stops to ask you something, its pane turns white until you deal with it.</p>
+    <p class="pitch">Run several AI coding agents side by side and see at a glance which one needs you.</p>
+    <p class="sub">Six terminal tabs all named "claude" is no way to live. mogmux puts <span class="agents"><b class="claude">Claude Code</b>, <b class="codex">Codex</b> and <b class="agy">agy</b></span> in one grid in your terminal. Every pane is titled with what its agent is working on, and lights up when the agent finishes or is waiting for your answer.</p>
     <div class="oneliner">
       <code id="oneliner-cmd">brew install jcpsimmons/tap/mogmux</code>
       <button type="button" class="copybtn" data-copy="oneliner-cmd">copy</button>
@@ -54,7 +54,21 @@
   </div>
 
   <section id="demo" aria-label="Interactive simulation of a mogmux grid" class="wide">
-    <div class="sim">
+    <div class="sim" data-mode="story">
+      <div class="story" aria-live="polite">
+        <p class="story-text" id="story-text">Six AI coding agents, one terminal window. Each pane is titled with what that agent is doing, written for you.</p>
+        <div class="story-nav">
+          <span class="story-step" id="story-step">1 of 5</span>
+          <button type="button" class="story-btn" id="story-prev" aria-label="Previous step">&lsaquo;</button>
+          <button type="button" class="story-btn" id="story-play" aria-pressed="true">pause</button>
+          <button type="button" class="story-btn" id="story-next" aria-label="Next step">&rsaquo;</button>
+          <button type="button" class="story-btn story-free" id="story-free">try it yourself</button>
+        </div>
+      </div>
+      <div class="free-bar">
+        <span>Click panes, open popups, change the layout. Nothing here touches your machine.</span>
+        <button type="button" class="story-btn" id="story-back">back to the walkthrough</button>
+      </div>
       <div class="sim-controls">
         <div class="sim-group" role="group" aria-label="Grid preset">
           <span class="sim-label">grid:</span>
@@ -103,7 +117,7 @@
     </div>
   </section>
 
-  <p class="demo-caption">This is a simulation running in your browser. Click a pane, right-click one to clear it, or try <kbd>t</kbd> top, <kbd>i</kbd> inbox, <kbd>f</kbd> focus, <kbd>n</kbd> next and <kbd>s</kbd> splash.</p>
+  <p class="demo-caption">A simulation in your browser. In "try it yourself" mode you can also press <kbd>t</kbd> top, <kbd>i</kbd> inbox, <kbd>f</kbd> focus, <kbd>n</kbd> next and <kbd>s</kbd> splash.</p>
 
   <section class="prose" aria-labelledby="loop-h">
     <h2 id="loop-h">How a session goes</h2>

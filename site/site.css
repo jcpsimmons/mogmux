@@ -102,7 +102,7 @@ main { display: block; padding: 0 var(--gutter); }
 section.prose, section.wide { margin-top: 5rem; }
 
 /* ---------- hero ---------- */
-.hero { padding-top: 4rem; }
+.hero { padding-top: 2.75rem; }
 .wordmark {
   font-family: var(--mono); font-weight: 400;
   font-size: 4rem; line-height: 1; letter-spacing: 0;
@@ -137,7 +137,7 @@ section.prose, section.wide { margin-top: 5rem; }
 .copybtn.done { background: var(--visual); color: var(--constant); }
 
 /* ---------- demo ---------- */
-#demo { margin-top: 3.5rem; font-family: var(--mono); font-size: 1rem; line-height: 1.45; color: var(--normal); }
+#demo { margin-top: 2.5rem; font-family: var(--mono); font-size: 1rem; line-height: 1.45; color: var(--normal); }
 .demo-caption { max-width: var(--wide); margin: 0.75rem auto 0; color: var(--dim); font-size: 0.9375rem; }
 .demo-caption kbd { font-family: var(--code); font-size: 0.85em; color: var(--text); border: 1px solid var(--rule); padding: 0 0.35em; }
 
@@ -640,6 +640,26 @@ footer a { color: var(--text); }
 .zgrid-compact .tabs { color: var(--statement); }
 
 
+/* ---------- walkthrough ---------- */
+.story { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; padding: 1rem 1.25rem; background: #0f0f0f; border-bottom: 1px solid var(--rule); }
+.story-text { flex: 1 1 28rem; margin: 0; font-family: var(--sans); font-size: 1.1875rem; line-height: 1.4; color: var(--constant); min-height: 2.8em; }
+.story-nav { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.story-step { font-family: var(--mono); color: var(--dim); margin-right: 0.5rem; white-space: nowrap; }
+.story-btn { appearance: none; font: 1rem var(--mono); line-height: 1; color: var(--constant); background: #1d1d1d; border: 1px solid #3a3a3a; min-height: 2.5rem; min-width: 2.5rem; padding: 0 0.75rem; cursor: pointer; }
+.story-btn:hover { background: var(--statement); color: var(--ink); border-color: var(--statement); }
+.story-btn.story-free { background: var(--constant); color: var(--ink); border-color: var(--constant); margin-left: 0.5rem; }
+.story-btn.story-free:hover { background: var(--statement); border-color: var(--statement); }
+.free-bar { display: none; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; flex-wrap: wrap; padding: 0.6rem 1.25rem; background: #0f0f0f; border-bottom: 1px solid var(--rule); font-family: var(--sans); font-size: 0.9375rem; color: var(--text); }
+.sim[data-mode="free"] .story { display: none; }
+.sim[data-mode="free"] .free-bar { display: flex; }
+.sim[data-mode="story"] .sim-controls,
+.sim[data-mode="story"] .sim-actions,
+.sim[data-mode="story"] .sim-cmd .hint,
+.sim[data-mode="story"] .zpane-body .state-tag { display: none; }
+.sim[data-mode="story"] .zpane { min-height: 6rem; }
+.zpane-badge.zname { font-weight: 700; margin-right: 0.6ch; }
+.zpane[data-status="waiting"] .zpane-badge.zname, .zpane[data-status="done"] .zpane-badge.zname { color: inherit; }
+
 /* ---------- pony splash (rendered by mogmux's bundled ponysay) ---------- */
 .zsplash .zpony {
   margin: 0; font-family: var(--code); white-space: pre; color: var(--type);
@@ -695,7 +715,7 @@ footer a { color: var(--text); }
 }
 
 @media (min-width: 48rem) {
-  .wordmark { font-size: 6rem; }
+  .wordmark { font-size: 5rem; }
   .features { grid-template-columns: 1fr 1fr; }
 }
 

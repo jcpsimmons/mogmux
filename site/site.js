@@ -185,12 +185,12 @@
           '<span class="zpane-title">' + escHtml(pane.title || 'new session') + '</span>';
       }
       if (pane.status === 'waiting' && isFlashFrame) {
-        var waitPrefix = badgeStyle === 'emoji' ? '\ud83d\udd34 WAIT !' : '[!!] WAIT !';
+        var waitPrefix = badgeStyle === 'emoji' ? '\ud83d\udd34 WAIT !' : (badgeStyle === 'name' ? 'WAIT !' : '[!!] WAIT !');
         return '<span class="zpane-glyph">' + waitPrefix + '</span>' +
           '<span class="zpane-title">' + escHtml(pane.title) + '</span>';
       }
       if (pane.status === 'done' && isFlashFrame) {
-        var readyPrefix = badgeStyle === 'emoji' ? '\ud83d\udfe1 READY \u00b7' : '[OK] READY';
+        var readyPrefix = badgeStyle === 'emoji' ? '\ud83d\udfe1 READY \u00b7' : (badgeStyle === 'name' ? 'READY' : '[OK] READY');
         return '<span class="zpane-glyph">' + readyPrefix + '</span>' +
           '<span class="zpane-title">' + escHtml(pane.title) + '</span>';
       }
@@ -199,6 +199,8 @@
       var badgeHtml = '';
       if (badgeStyle === 'emoji') {
         badgeHtml = '<span class="zpane-badge">' + meta.emoji + '</span>';
+      } else if (badgeStyle === 'name') {
+        badgeHtml = '<span class="zpane-badge zname">' + escHtml(pane.agent) + '</span>';
       } else if (badgeStyle === 'ascii') {
         badgeHtml = '<span class="zpane-badge">[' + meta.ascii + ']</span>';
       }
@@ -814,6 +816,8 @@
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) { return; }
+      var simBox = d.querySelector('.sim');
+      if (simBox && simBox.getAttribute('data-mode') === 'story') { return; }
       if (e.key === 'Escape') {
         if (activePopup) { closePopup(); }
         else if (zoomedIdx !== null) { zoomedIdx = null; SFX.popupClose(); renderGrid(); }
@@ -826,7 +830,105 @@
       else if (e.key === 's') { playSplashIntro(); }
     });
 
-    renderGrid();
+    /* ---------- guided walkthrough (default view) ---------- */
+    var simEl = d.querySelector('.sim');
+    var storyTextEl = d.getElementById('story-text');
+    var storyStepEl = d.getElementById('story-step');
+    var storyPlayBtn = d.getElementById('story-play');
+    var storyPrevBtn = d.getElementById('story-prev');
+    var storyNextBtn = d.getElementById('story-next');
+    var storyFreeBtn = d.getElementById('story-free');
+    var storyBackBtn = d.getElementById('story-back');
+    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    var STORY_PANES = [
+      { id: 0, agent: 'claude', status: 'working', title: 'stripe webhook fix', branch: '', age: '42s', prompt: '> retry on duplicate events', detail: 'editing webhooks.py' },
+      { id: 1, agent: 'claude', status: 'working', title: 'oauth token cache', branch: '', age: '1m', prompt: '> running the test suite', detail: '9 of 14 tests passed' },
+      { id: 2, agent: 'codex', status: 'working', title: 'slow query audit', branch: '', age: '3m', prompt: '> EXPLAIN ANALYZE orders', detail: 'reading query plans' },
+      { id: 3, agent: 'codex', status: 'working', title: 'signup form copy', branch: '', age: '2m', prompt: '> rewriting error messages', detail: 'editing SignupForm.tsx' },
+      { id: 4, agent: 'claude', status: 'working', title: 'flaky ci test', branch: '', age: '18s', prompt: '> reading ci logs', detail: 'test_payments times out' },
+      { id: 5, agent: 'agy', status: 'working', title: 'docs for v2 api', branch: '', age: '4m', prompt: '> writing endpoint docs', detail: 'docs/api/v2.md' }
+    ];
+    function setPane(i, fields) { panesState[i] = Object.assign({}, panesState[i], fields); }
+    var STORY = [
+      { text: 'Six AI coding agents, one terminal window. Each pane is titled with what that agent is doing, written for you.', cmd: 'mog',
+        apply: function () { panesState = STORY_PANES.map(function (p) { return Object.assign({}, p); }); focusedIdx = 3; } },
+      { text: 'An agent finishes. Its pane turns light, so you notice even while you work somewhere else.', cmd: 'mog',
+        apply: function () { setPane(1, { status: 'done', prompt: '> all 14 tests passed', detail: 'finished in 3m' }); } },
+      { text: 'Another agent wants your OK before it runs a command. Its pane flashes until you answer.', cmd: 'mog',
+        apply: function () { setPane(4, { status: 'waiting', prompt: '? run pytest -q  [y/n]', detail: 'waiting for you' }); } },
+      { text: 'Type mog next and you land on the agent that is waiting. No hunting through tabs.', cmd: 'mog next',
+        apply: function () { focusedIdx = 4; } },
+      { text: 'Answer it and it goes back to work. The finished pane stays light until you click it.', cmd: 'y',
+        apply: function () { setPane(4, { status: 'working', prompt: '> running pytest -q', detail: 'fix confirmed, 31 passed' }); } }
+    ];
+    var storyIdx = 0;
+    var storyTimer = null;
+    var storyPlaying = false;
+    var STORY_MS = 4200;
+
+    function showStory(i) {
+      storyIdx = i;
+      if (storyTextEl) { storyTextEl.textContent = STORY[i].text; }
+      if (storyStepEl) { storyStepEl.textContent = (i + 1) + ' of ' + STORY.length; }
+      setCmdText(STORY[i].cmd);
+      renderGrid();
+    }
+    function goStory(i) {
+      // replay from the start so every step shows the right state
+      var target = (i + STORY.length) % STORY.length;
+      for (var k = 0; k <= target; k++) { STORY[k].apply(); }
+      showStory(target);
+    }
+    function schedule() {
+      clearTimeout(storyTimer);
+      if (storyPlaying) { storyTimer = setTimeout(function () { goStory(storyIdx + 1); schedule(); }, STORY_MS); }
+    }
+    function setPlaying(on) {
+      storyPlaying = on;
+      if (storyPlayBtn) { storyPlayBtn.textContent = on ? 'pause' : 'play'; storyPlayBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+      schedule();
+    }
+    function enterStory() {
+      if (simEl) { simEl.setAttribute('data-mode', 'story'); }
+      badgeStyle = 'name';
+      closePopup(true);
+      zoomedIdx = null;
+      currentLayout = '3x2';
+      goStory(0);
+      setPlaying(!reduceMotion);
+    }
+    function enterFree() {
+      setPlaying(false);
+      if (simEl) { simEl.setAttribute('data-mode', 'free'); }
+      badgeStyle = 'emoji';
+      Array.prototype.forEach.call(d.querySelectorAll('[data-sim-badge]'), function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-sim-badge') === 'emoji' ? 'true' : 'false');
+      });
+      panesState = PRESETS['3x2'].panes.map(function (p) { return Object.assign({}, p); });
+      focusedIdx = 0;
+      setCmdText(PRESETS['3x2'].cmd);
+      renderGrid();
+    }
+    if (storyPlayBtn) { storyPlayBtn.addEventListener('click', function () { setPlaying(!storyPlaying); }); }
+    if (storyPrevBtn) { storyPrevBtn.addEventListener('click', function () { setPlaying(false); goStory(storyIdx - 1); }); }
+    if (storyNextBtn) { storyNextBtn.addEventListener('click', function () { setPlaying(false); goStory(storyIdx + 1); }); }
+    if (storyFreeBtn) { storyFreeBtn.addEventListener('click', enterFree); }
+    if (storyBackBtn) { storyBackBtn.addEventListener('click', enterStory); }
+    // touching the grid during the walkthrough pauses it instead of fighting the user
+    gridEl.addEventListener('pointerdown', function () {
+      if (simEl && simEl.getAttribute('data-mode') === 'story') { setPlaying(false); }
+    }, true);
+    if ('IntersectionObserver' in window && simEl) {
+      var wasPlaying = false;
+      new IntersectionObserver(function (entries) {
+        if (!simEl || simEl.getAttribute('data-mode') !== 'story') { return; }
+        if (!entries[0].isIntersecting && storyPlaying) { wasPlaying = true; setPlaying(false); }
+        else if (entries[0].isIntersecting && wasPlaying) { wasPlaying = false; setPlaying(true); }
+      }).observe(simEl);
+    }
+
+    enterStory();
   }
 
   /* ---------- mobile menu ---------- */
