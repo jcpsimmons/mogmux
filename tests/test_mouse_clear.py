@@ -964,6 +964,10 @@ class SetupWeztermTests(unittest.TestCase):
             for key, action in (("K", "prune"), ("Y", "split"), ("W", "crown"), ("L", "pause"), ("V", "zoom-out")):
                 self.assertIn(f'key = "{key}"', snippet)
                 self.assertIn(f'"{action}"', snippet)
+            self.assertIn('key = "E"', snippet)
+            self.assertIn('"/opt/mog", "pet", "eye", "off"', snippet)
+            self.assertIn('key = "C"', snippet)
+            self.assertIn('"/opt/mog", "pet", "eye", "calibrate", "--if-active"', snippet)
             self.assertIn("WheelDown", snippet)
             self.assertIn("ScrollByCurrentEventWheelDelta", snippet)
 

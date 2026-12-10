@@ -3503,6 +3503,199 @@ final class EyeReticleCanvasView: NSView {
     }
 }
 
+final class EyeHudCanvasView: NSView {
+    var eyeMode: String = "off"
+    var eyeRec: Bool = false
+    var phase: Double = 0.0
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    func modeTitle() -> String {
+        switch eyeMode {
+        case "focus":
+            return "EYE FOCUS"
+        case "follow":
+            return "EYE FOLLOW"
+        default:
+            return "EYE LOOK"
+        }
+    }
+
+    private func measure(_ text: String, font: NSFont) -> CGSize {
+        return (text as NSString).size(withAttributes: [.font: font])
+    }
+
+    func preferredSize() -> CGSize {
+        let mainFont = PetCanvasView.resolveBadgeFont(size: 13.0)
+        let keyFont = PetCanvasView.resolveBadgeFont(size: 12.5)
+        let recFont = PetCanvasView.resolveBadgeFont(size: 11.5)
+
+        let modeSz = measure(modeTitle(), font: mainFont)
+        let recSz = measure("REC", font: recFont)
+        let recCapW = eyeRec ? (8.0 + recSz.width + 12.0) : 0.0
+        let cap1KeyW = measure("CMD+SHIFT+C", font: keyFont).width + 16.0
+        let cap1LblW = measure("RECALIBRATE", font: mainFont).width
+        let cap2KeyW = measure("CMD+SHIFT+E", font: keyFont).width + 16.0
+        let cap2LblW = measure("STOP", font: mainFont).width
+
+        let totalW = 14.0
+            + 9.0 + 8.0 + modeSz.width + recCapW
+            + 12.0 + 2.0 + 12.0
+            + cap1KeyW + 7.0 + cap1LblW
+            + 14.0
+            + cap2KeyW + 7.0 + cap2LblW
+            + 14.0
+        return CGSize(width: ceil(totalW), height: 42.0)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+
+        let outer = bounds.insetBy(dx: 2.0, dy: 2.0)
+        let pulse = 0.78 + 0.22 * sin(phase * 5.0)
+
+        // Neon outer glow + bold obsidian pill
+        let glowPath = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 11.0, cornerHeight: 11.0, transform: nil)
+        ctx.addPath(glowPath)
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.70, alpha: CGFloat(0.28 * pulse)))
+        ctx.setLineWidth(4.0)
+        ctx.strokePath()
+
+        let bgPath = CGPath(roundedRect: outer, cornerWidth: 10.0, cornerHeight: 10.0, transform: nil)
+        ctx.addPath(bgPath)
+        ctx.setFillColor(CGColor(srgbRed: 0.04, green: 0.025, blue: 0.09, alpha: 0.94))
+        ctx.fillPath()
+
+        ctx.addPath(bgPath)
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.71, alpha: CGFloat(0.88 + 0.12 * pulse)))
+        ctx.setLineWidth(2.5)
+        ctx.strokePath()
+
+        let midY = bounds.midY
+        var x: CGFloat = 14.0
+
+        // Live pulsing indicator dot
+        let dotR: CGFloat = 4.5
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.22, blue: 0.66, alpha: CGFloat(pulse)))
+        ctx.fillEllipse(in: CGRect(x: x, y: midY - dotR, width: dotR * 2.0, height: dotR * 2.0))
+        x += dotR * 2.0 + 8.0
+
+        let mainFont = PetCanvasView.resolveBadgeFont(size: 13.0)
+        let keyFont = PetCanvasView.resolveBadgeFont(size: 12.5)
+        let recFont = PetCanvasView.resolveBadgeFont(size: 11.5)
+
+        x += drawTextSegment(modeTitle(), atX: x, midY: midY, font: mainFont, color: NSColor(srgbRed: 1.0, green: 0.52, blue: 0.84, alpha: 1.0))
+
+        if eyeRec {
+            x += 8.0
+            let recSz = measure("REC", font: recFont)
+            let recRect = CGRect(x: x, y: midY - 10.0, width: ceil(recSz.width + 12.0), height: 20.0)
+            let recPath = CGPath(roundedRect: recRect, cornerWidth: 5.0, cornerHeight: 5.0, transform: nil)
+            ctx.addPath(recPath)
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.16, blue: 0.29, alpha: 0.26))
+            ctx.fillPath()
+            ctx.addPath(recPath)
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 0.95))
+            ctx.setLineWidth(1.3)
+            ctx.strokePath()
+            drawTextCentered("REC", in: recRect, font: recFont, color: NSColor(srgbRed: 1.0, green: 0.58, blue: 0.66, alpha: 1.0))
+            x += recRect.width
+        }
+
+        x += 12.0
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24))
+        ctx.fill(CGRect(x: x, y: midY - 11.0, width: 1.5, height: 22.0))
+        x += 13.5
+
+        // Keycap 1: CMD+SHIFT+C RECALIBRATE
+        x = drawKeycapAction(
+            ctx: ctx,
+            x: x,
+            midY: midY,
+            keyText: "CMD+SHIFT+C",
+            actionText: "RECALIBRATE",
+            keyFont: keyFont,
+            actionFont: mainFont,
+            stroke: CGColor(srgbRed: 0.0, green: 0.94, blue: 1.0, alpha: 0.95),
+            fill: CGColor(srgbRed: 0.0, green: 0.94, blue: 1.0, alpha: 0.16),
+            keyColor: NSColor(srgbRed: 0.42, green: 0.97, blue: 1.0, alpha: 1.0)
+        )
+
+        x += 14.0
+
+        // Keycap 2: CMD+SHIFT+E STOP
+        _ = drawKeycapAction(
+            ctx: ctx,
+            x: x,
+            midY: midY,
+            keyText: "CMD+SHIFT+E",
+            actionText: "STOP",
+            keyFont: keyFont,
+            actionFont: mainFont,
+            stroke: CGColor(srgbRed: 1.0, green: 0.23, blue: 0.42, alpha: 0.95),
+            fill: CGColor(srgbRed: 1.0, green: 0.23, blue: 0.42, alpha: 0.18),
+            keyColor: NSColor(srgbRed: 1.0, green: 0.56, blue: 0.66, alpha: 1.0)
+        )
+    }
+
+    private func drawKeycapAction(
+        ctx: CGContext,
+        x: CGFloat,
+        midY: CGFloat,
+        keyText: String,
+        actionText: String,
+        keyFont: NSFont,
+        actionFont: NSFont,
+        stroke: CGColor,
+        fill: CGColor,
+        keyColor: NSColor
+    ) -> CGFloat {
+        let keySz = measure(keyText, font: keyFont)
+        let capRect = CGRect(x: x, y: midY - 12.0, width: ceil(keySz.width + 16.0), height: 24.0)
+        let capPath = CGPath(roundedRect: capRect, cornerWidth: 6.0, cornerHeight: 6.0, transform: nil)
+        ctx.addPath(capPath)
+        ctx.setFillColor(fill)
+        ctx.fillPath()
+        ctx.addPath(capPath)
+        ctx.setStrokeColor(stroke)
+        ctx.setLineWidth(1.5)
+        ctx.strokePath()
+        drawTextCentered(keyText, in: capRect, font: keyFont, color: keyColor)
+
+        let lblX = capRect.maxX + 7.0
+        let lblW = drawTextSegment(actionText, atX: lblX, midY: midY, font: actionFont, color: NSColor(srgbRed: 0.97, green: 0.97, blue: 1.0, alpha: 1.0))
+        return lblX + lblW
+    }
+
+    @discardableResult
+    private func drawTextSegment(_ text: String, atX x: CGFloat, midY: CGFloat, font: NSFont, color: NSColor) -> CGFloat {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+        ]
+        let sz = (text as NSString).size(withAttributes: attrs)
+        let drawRect = CGRect(x: x, y: midY - sz.height * 0.5, width: ceil(sz.width) + 2.0, height: ceil(sz.height) + 2.0)
+        (text as NSString).draw(in: drawRect, withAttributes: attrs)
+        return ceil(sz.width)
+    }
+
+    private func drawTextCentered(_ text: String, in rect: CGRect, font: NSFont, color: NSColor) {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: style,
+        ]
+        let sz = (text as NSString).size(withAttributes: attrs)
+        let dy = max(0.0, (rect.height - sz.height) * 0.5)
+        let drawRect = CGRect(x: rect.origin.x, y: rect.origin.y + dy, width: rect.width, height: ceil(sz.height) + 2.0)
+        (text as NSString).draw(in: drawRect, withAttributes: attrs)
+    }
+}
+
 final class PetOverlayController {
     private let spritePadX: Double = 96.0
     private let spritePadY: Double = 82.0
@@ -3523,6 +3716,8 @@ final class PetOverlayController {
     private let missile = MissileCommandEngine()
     private let reticleWindow: OverlayWindow
     private let reticleCanvas: EyeReticleCanvasView
+    private let eyeHudWindow: OverlayWindow
+    private let eyeHudCanvas: EyeHudCanvasView
     private var lastCities: [CityState] = []
 
     private var currentX: Double = 0.0
@@ -3673,6 +3868,10 @@ final class PetOverlayController {
         reticleWindow = PetOverlayController.makeAuxWindow(size: 52.0)
         reticleCanvas = EyeReticleCanvasView(frame: NSRect(x: 0, y: 0, width: 52.0, height: 52.0))
         reticleWindow.contentView = reticleCanvas
+
+        eyeHudWindow = PetOverlayController.makeAuxWindow(size: 42.0)
+        eyeHudCanvas = EyeHudCanvasView(frame: NSRect(x: 0, y: 0, width: 420.0, height: 42.0))
+        eyeHudWindow.contentView = eyeHudCanvas
     }
 
     private func emitEvent(_ jsonLine: String) {
@@ -3695,6 +3894,7 @@ final class PetOverlayController {
         breakoutWindow.orderOut(nil)
         missileWindow.orderOut(nil)
         reticleWindow.orderOut(nil)
+        eyeHudWindow.orderOut(nil)
         if !isHidden {
             isHidden = true
             window.orderOut(nil)
@@ -3824,14 +4024,18 @@ final class PetOverlayController {
         if let em = cmd.eyeMode {
             eyeMode = em
             canvas.eyeMode = em
+            eyeHudCanvas.eyeMode = em
             if em == "off" {
                 eyeActiveUntil = -10.0
                 canvas.eyeRec = false
+                eyeHudCanvas.eyeRec = false
                 prevEyeWink = nil
+                eyeHudWindow.orderOut(nil)
             }
         }
         if let er = cmd.eyeRec {
             canvas.eyeRec = er
+            eyeHudCanvas.eyeRec = er
         }
         if let egx = cmd.eyeGazeX, let egy = cmd.eyeGazeY, egx.isFinite, egy.isFinite {
             eyeGazeX = max(-1.0, min(1.0, egx))
@@ -4344,6 +4548,34 @@ final class PetOverlayController {
         }
     }
 
+    private func updateEyeHud(nowPhase: Double, primaryHeight: Double) {
+        guard !isHidden, eyeMode != "off" else {
+            if eyeHudWindow.isVisible {
+                eyeHudWindow.orderOut(nil)
+            }
+            return
+        }
+
+        let fallbackRect = NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1440.0, height: 900.0)
+        let wx = winRect?.0 ?? Double(fallbackRect.origin.x)
+        let wy = winRect?.1 ?? 0.0
+        let ww = winRect?.2 ?? Double(fallbackRect.width)
+
+        eyeHudCanvas.eyeMode = eyeMode
+        eyeHudCanvas.phase = nowPhase
+        let pref = eyeHudCanvas.preferredSize()
+        let hudW = min(Double(pref.width), max(280.0, ww - 24.0))
+        let hudH = Double(pref.height)
+        let hudX = wx + (ww - hudW) * 0.5
+        let hudY = wy + 12.0
+        let nsOriginY = primaryHeight - (hudY + hudH)
+
+        eyeHudWindow.setFrame(NSRect(x: hudX, y: nsOriginY, width: hudW, height: hudH), display: false)
+        eyeHudCanvas.frame = NSRect(x: 0.0, y: 0.0, width: hudW, height: hudH)
+        eyeHudWindow.orderFrontRegardless()
+        eyeHudCanvas.needsDisplay = true
+    }
+
     private func step() {
         guard !isHidden, hasPosition else { return }
 
@@ -4351,6 +4583,8 @@ final class PetOverlayController {
         canvas.phase += 1.0 / 45.0
         let nowPhase = canvas.phase
         let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1080.0)
+
+        updateEyeHud(nowPhase: nowPhase, primaryHeight: primaryHeight)
 
         if reticleMode {
             if reticleHasPos {

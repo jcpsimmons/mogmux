@@ -2060,6 +2060,10 @@ def _handle_pet_eye(
 
     if sub == "calibrate":
         opt = tokens[1].strip().lower() if len(tokens) >= 2 else ""
+        if getattr(args, "if_active", False) and str(eye_cfg.get("mode") or "off") == "off":
+            if use_json:
+                print(json.dumps({"ok": True, "session": session, "skipped": True, "reason": "eye_mode_off"}, indent=2))
+            return 0
         if opt == "reset":
             eye_cfg["cal_x"] = 0.0
             eye_cfg["cal_y"] = 0.0
@@ -2143,6 +2147,8 @@ def _handle_pet_eye(
             cal_targets = _snapshot_targets()
             _eye_atomic_write(targets_file, json.dumps(cal_targets) + "\n")
             mog_bin = shutil.which("mog")
+            if not mog_bin and sys.argv and os.path.isfile(sys.argv[0]) and os.access(sys.argv[0], os.X_OK):
+                mog_bin = os.path.abspath(sys.argv[0])
             cal_cmd = [mog_bin] if mog_bin else [sys.executable, "-m", "mogmux"]
             cal_cmd.extend(["pet", "eye", "calibrate", "--tui", "-s", session])
             if config_override:
@@ -2213,6 +2219,8 @@ def _handle_pet_eye(
             if tracks:
                 t0 = tracks[0]
                 print(f"  latest: {t0['name']} ({t0['duration']:.1f}s, {t0['sample_count']} samples)")
+            if eye_cfg["mode"] != "off":
+                print("  hotkeys: Cmd+Shift+C (recalibrate) | Cmd+Shift+E (stop)")
         return 0
 
     if sub in ("on", "eyes", "start", "follow", "focus", "reticle", "off", "stop", "toggle"):
@@ -2257,7 +2265,8 @@ def _handle_pet_eye(
             print(json.dumps({"ok": True, "session": session, "mode": new_mode, "eye": eye_cfg, "started_pet": started}, indent=2))
         else:
             rec_note = " + recording" if (new_mode != "off" and eye_cfg["record"]) else ""
-            print(f"CyberPet eye tracking ({session}) -> {new_mode}{rec_note}")
+            hint_note = " (Cmd+Shift+C recalibrate, Cmd+Shift+E stop)" if new_mode != "off" else ""
+            print(f"CyberPet eye tracking ({session}) -> {new_mode}{rec_note}{hint_note}")
         return 0
 
     msg = (
@@ -2777,6 +2786,7 @@ def configure_pet_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     parser.add_argument("--height", type=int, default=1080, help="Export canvas height (default: 1080)")
     parser.add_argument("--tui", action="store_true", help="Run fullscreen black X calibration TUI in current terminal")
     parser.add_argument("--no-tui", action="store_true", help="Queue calibration without opening a Zellij calibration pane")
+    parser.add_argument("--if-active", action="store_true", help="Only run eye calibration when eye tracking is active")
     return parser
 
 

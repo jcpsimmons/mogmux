@@ -21,6 +21,7 @@ from mogmux.config import DEFAULT_CONFIG
 from mogmux.pet import (
     cmd_pet,
     configure_pet_parser,
+    main as pet_main,
     queue_pet_action,
     run_pet_daemon,
     save_pet_enabled,
@@ -1136,6 +1137,29 @@ class TestPetEyeCLI(unittest.TestCase):
 
             cams = list_cameras(binary_path=bin_path)
             self.assertIsInstance(cams, list)
+
+    def test_calibrate_if_active_skips_when_off_and_runs_when_active(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pet_eye_config("demo", {"mode": "off"})
+                with mock.patch("mogmux.pet.new_pane") as m_pane:
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = pet_main(["eye", "calibrate", "--if-active", "-s", "demo", "--json"])
+                self.assertEqual(rc, 0)
+                m_pane.assert_not_called()
+                self.assertTrue(json.loads(out.getvalue())["skipped"])
+
+                save_pet_eye_config("demo", {"mode": "focus"})
+                with (
+                    mock.patch("mogmux.pet.list_panes", return_value=[]),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.new_pane", return_value=(True, "terminal_99")) as m_pane,
+                    redirect_stdout(io.StringIO()),
+                ):
+                    rc2 = pet_main(["eye", "calibrate", "--if-active", "-s", "demo"])
+                self.assertEqual(rc2, 0)
+                m_pane.assert_called_once()
 
 
 if __name__ == "__main__":
