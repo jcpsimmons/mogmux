@@ -262,6 +262,13 @@ class DivergenceZoomTests(unittest.TestCase):
             ctrl.cam.step(0.03)
         self.assertIsNone(ctrl.cam.fly_goal)
 
+        # Pressing i toggles the right-side Inspector card in Level 3
+        self.assertTrue(ctrl.show_inspector)
+        ctrl.handle_event({"type": "key", "key": "i"}, run, rects, ordered, 28, now=2.2)
+        self.assertFalse(ctrl.show_inspector)
+        ctrl.handle_event({"type": "key", "key": "I"}, run, rects, ordered, 28, now=2.3)
+        self.assertTrue(ctrl.show_inspector)
+
         # Releasing an orbit drag seeds smooth inertia
         ctrl.handle_event({"type": "mouse", "cb": 0, "col": 10, "row": 10, "release": False}, run, rects, ordered, 28, now=2.0)
         ctrl.handle_event({"type": "mouse", "cb": 32, "col": 18, "row": 12, "release": False}, run, rects, ordered, 28, now=2.05)

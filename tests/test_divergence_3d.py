@@ -14,6 +14,7 @@ from mogmux.cli import main
 from mogmux.divergence_3d import (
     BrailleCanvas,
     Camera3D,
+    _wrap_card_lines,
     base_tree_target,
     compute_3d_tree_coords,
     make_demo_run,
@@ -157,6 +158,28 @@ class Divergence3DTests(unittest.TestCase):
             cam.step(0.03)
         self.assertEqual((cam.vel_yaw, cam.vel_pitch), (0.0, 0.0))
 
+    def test_wrap_card_lines_word_boundaries(self) -> None:
+        self.assertEqual(
+            _wrap_card_lines("SQLite Local Cache", 16, max_lines=2),
+            ["SQLite Local", "Cache"],
+        )
+        self.assertEqual(
+            _wrap_card_lines("WAL Mode + FTS5", 16, max_lines=2),
+            ["WAL Mode + FTS5"],
+        )
+        wrapped_ellipsis = _wrap_card_lines(
+            "Evaluate storage and replication topology safely",
+            18,
+            max_lines=2,
+        )
+        self.assertEqual(len(wrapped_ellipsis), 2)
+        self.assertTrue(all(len(line) <= 18 for line in wrapped_ellipsis))
+        self.assertTrue(wrapped_ellipsis[-1].endswith("…"))
+        self.assertEqual(
+            _wrap_card_lines("superlongidentifierword", 10, max_lines=1),
+            ["superlong…"],
+        )
+
     def test_polish_declutter_breadcrumbs_gizmo_fog_and_pulses(self) -> None:
         run = make_demo_run(31)
         lines, tags, hit_rects = render_3d_frame(
@@ -174,16 +197,39 @@ class Divergence3DTests(unittest.TestCase):
         self.assertIn("root", crumb_hits)
         self.assertIn("A", crumb_hits)
 
-        # Hover-expanded chip appears without overlapping any other body chip
+        # Hover-expanded opaque wrapped card preserves full words without overlapping any sibling box
         body_text = "\n".join(lines[2:-2])
-        self.assertTrue("╔●[A]" in body_text or "╔◉[A]" in body_text)
-        body_rects = [rect for rect in hit_rects if 2 <= rect[1] <= 25]
+        self.assertIn("╔═", body_text)
+        self.assertIn("[A]", body_text)
+        self.assertIn("SQLite Local", body_text)
+        self.assertIn("Cache", body_text)
+        self.assertNotIn("SQLite Loc╗", body_text)
+
+        body_rects = [(rect, nid) for rect, nid in hit_rects.items() if 2 <= rect[1] <= 25]
+        hovered_rect = next(rect for rect, nid in body_rects if nid == "A")
+        self.assertGreaterEqual(hovered_rect[3], 3)
+
         for i in range(len(body_rects)):
-            x0, y0, w0, _ = body_rects[i]
+            x0, y0, w0, h0 = body_rects[i][0]
             for j in range(i + 1, len(body_rects)):
-                x1, y1, w1, _ = body_rects[j]
-                if y0 == y1:
-                    self.assertTrue(x0 + w0 + 2 <= x1 or x1 + w1 + 2 <= x0, f"Chip gap <2 cols on row {y0}")
+                x1, y1, w1, h1 = body_rects[j][0]
+                horiz_sep = (x0 + w0 <= x1) or (x1 + w1 <= x0)
+                vert_sep = (y0 + h0 <= y1) or (y1 + h1 <= y0)
+                self.assertTrue(
+                    horiz_sep or vert_sep,
+                    f"Overlapping 2D card boxes {body_rects[i]} and {body_rects[j]}",
+                )
+
+        # Opaque background ANSI escapes emitted alongside foreground colors
+        ansi = render_3d_ansi(run, width=108, height=28, selected_id="AB", hovered_id="A", color=True)
+        self.assertIn("38;2;", ansi)
+        self.assertIn("48;2;", ansi)
+
+        # Wide view renders docked Inspector card unless disabled
+        wide_lines, _, _ = render_3d_frame(run, width=120, height=32, selected_id="AB", hovered_id="A", show_inspector=True)
+        self.assertIn("INSPECTOR", "\n".join(wide_lines))
+        wide_no_insp, _, _ = render_3d_frame(run, width=120, height=32, selected_id="AB", hovered_id="A", show_inspector=False)
+        self.assertNotIn("INSPECTOR", "\n".join(wide_no_insp))
 
         flat_tags = {t for row in tags for t in row if t}
         self.assertTrue({"axis_x", "axis_y", "axis_z"} <= flat_tags)

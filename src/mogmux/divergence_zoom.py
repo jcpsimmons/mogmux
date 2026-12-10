@@ -475,6 +475,7 @@ class ZoomController:
         self.level: int = initial_level if initial_level in (1, 2, 3) else 3
         self.cam: Camera3D = Camera3D()
         self.auto_orbit: bool = False
+        self.show_inspector: bool = True
         self.show_pruned: bool = True
         self.collapsed: set[str] = set()
         self.filter_query: str = ""
@@ -758,6 +759,10 @@ class ZoomController:
                 return ""
             if key == "o":
                 self.auto_orbit = not self.auto_orbit
+                return ""
+            if key in ("i", "I"):
+                self.show_inspector = not self.show_inspector
+                self.status_banner = "Inspector shown" if self.show_inspector else "Inspector hidden"
                 return ""
 
         if key in ("TAB", "n"):
@@ -1073,6 +1078,7 @@ def run_zoom_tui(
                         auto_orbit=ctrl.auto_orbit,
                         filter_query=ctrl.filter_query,
                         status_banner=(f"Filter: /{ctrl.filter_query}▌" if ctrl.filter_mode else ctrl.status_banner),
+                        show_inspector=ctrl.show_inspector,
                     )
                     frame_str = format_ansi_frame(lines, tag_grid, color=True).replace("\n", "\r\n")
                 else:
