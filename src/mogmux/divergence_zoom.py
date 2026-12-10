@@ -40,8 +40,6 @@ from mogmux.divergence_3d_gfx import (
     build_3d_scene_payload,
     clear_kitty_graphics,
     detect_3d_gfx_protocol,
-    encode_kitty_frame,
-    encode_osc1337_frame,
     ensure_3d_raster_binary,
     get_terminal_pixel_size,
 )

@@ -1,4 +1,4 @@
-/* mogmux v0.4 interactive showcase: grid simulator, floating popups, Gigachad splash & Atari SFX. */
+/* mogmux interactive showcase: grid simulator, floating popups, pony splash & Atari SFX. */
 (function () {
   'use strict';
   var d = document;
@@ -69,7 +69,7 @@
     bar.appendChild(btn);
   });
 
-  /* ---------- interactive v0.4 zellij grid simulator ---------- */
+  /* ---------- interactive zellij grid simulator ---------- */
   var gridEl = d.getElementById('zgrid-frame');
   var overlayEl = d.getElementById('zgrid-overlay');
   var cmdEl = d.getElementById('sim-cli-cmd');
@@ -83,15 +83,6 @@
       codex: { emoji: '\ud83d\udfe2', ascii: 'CDX' }
     };
     var STATUS_GLYPH = { working: '\u25cf', idle: '\u2713', done: '\u2713', waiting: '!', fresh: '\u25cb' };
-
-    var MOGMUX_LOGO = [
-      '\u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557\u2588\u2588\u2557   \u2588\u2588\u2557\u2588\u2588\u2557  \u2588\u2588\u2557',
-      '\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255d \u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u255a\u2588\u2588\u2557\u2588\u2588\u2554\u255d',
-      '\u2588\u2588\u2554\u2588\u2588\u2588\u2588\u2554\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2588\u2557\u2588\u2588\u2554\u2588\u2588\u2588\u2588\u2554\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551 \u255a\u2588\u2588\u2588\u2554\u255d ',
-      '\u2588\u2588\u2551\u255a\u2588\u2588\u2554\u255d\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551\u255a\u2588\u2588\u2554\u255d\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551 \u2588\u2588\u2554\u2588\u2588\u2557 ',
-      '\u2588\u2588\u2551 \u255a\u2550\u255d \u2588\u2588\u2551\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2551 \u255a\u2550\u255d \u2588\u2588\u2551\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2554\u255d \u2588\u2588\u2557',
-      '\u255a\u2550\u255d     \u255a\u2550\u255d \u255a\u2550\u2550\u2550\u2550\u2550\u255d  \u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d     \u255a\u2550\u255d \u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d  \u255a\u2550\u255d'
-    ];
 
     var PRESETS = {
       '3x2': {
@@ -194,12 +185,12 @@
           '<span class="zpane-title">' + escHtml(pane.title || 'new session') + '</span>';
       }
       if (pane.status === 'waiting' && isFlashFrame) {
-        var waitPrefix = badgeStyle === 'emoji' ? '\ud83d\udd34 WAIT !' : '[!!] WAIT !';
+        var waitPrefix = badgeStyle === 'emoji' ? '\ud83d\udd34 WAIT !' : (badgeStyle === 'name' ? 'WAIT !' : '[!!] WAIT !');
         return '<span class="zpane-glyph">' + waitPrefix + '</span>' +
           '<span class="zpane-title">' + escHtml(pane.title) + '</span>';
       }
       if (pane.status === 'done' && isFlashFrame) {
-        var readyPrefix = badgeStyle === 'emoji' ? '\ud83d\udfe1 READY \u00b7' : '[OK] READY';
+        var readyPrefix = badgeStyle === 'emoji' ? '\ud83d\udfe1 READY \u00b7' : (badgeStyle === 'name' ? 'READY' : '[OK] READY');
         return '<span class="zpane-glyph">' + readyPrefix + '</span>' +
           '<span class="zpane-title">' + escHtml(pane.title) + '</span>';
       }
@@ -208,6 +199,8 @@
       var badgeHtml = '';
       if (badgeStyle === 'emoji') {
         badgeHtml = '<span class="zpane-badge">' + meta.emoji + '</span>';
+      } else if (badgeStyle === 'name') {
+        badgeHtml = '<span class="zpane-badge zname">' + escHtml(pane.agent) + '</span>';
       } else if (badgeStyle === 'ascii') {
         badgeHtml = '<span class="zpane-badge">[' + meta.ascii + ']</span>';
       }
@@ -567,68 +560,66 @@
       else if (kind === 'focus') { focusQuery = ''; setCmdText('mog focus  # fuzzy pane jump + zoom (Alt+Shift+f)'); renderFocusPopup(); }
     }
 
+    var poniesPromise = null;
+    function loadPonies() {
+      if (window.MOGMUX_PONIES) { return Promise.resolve(window.MOGMUX_PONIES); }
+      if (!poniesPromise) {
+        poniesPromise = new Promise(function (resolve, reject) {
+          var s = d.createElement('script');
+          s.src = '/ponies.js';
+          s.onload = function () { resolve(window.MOGMUX_PONIES); };
+          s.onerror = reject;
+          d.head.appendChild(s);
+        });
+      }
+      return poniesPromise;
+    }
+
     function playSplashIntro() {
       clearTimers(splashTimers);
       closePopup(true);
       activePopup = 'splash';
-      setCmdText('mog splash  # Retina Gigachad OSC 1337 boot + Atari 2600 fanfare');
+      setCmdText('mog splash  # welcome to mogmux. i love you.');
       SFX.splashIntro();
-
-      var logoRows = MOGMUX_LOGO.concat(['', '                6-UP AGENT GRID   //   v0.4', '               [click or Esc to enter grid]']);
-      var totalSteps = 16;
-      var dissolveChars = '\u2591\u2592\u2593\u2588';
 
       overlayEl.innerHTML =
         '<div class="zsplash" id="zsplash-box" title="Click or press Esc to skip">' +
-          '<div class="zsplash-inner">' +
-            '<div class="zsplash-portrait">' +
-              '<img src="/gigachad.png" alt="Gigachad" class="zsplash-img">' +
-              '<span class="zsplash-glint" aria-hidden="true">\u2726</span>' +
-            '</div>' +
-            '<pre id="zsplash-pre"></pre>' +
-          '</div>' +
+          '<pre class="zpony" id="zsplash-pre" aria-label="A pony says: welcome to mogmux. i love you."></pre>' +
+          '<div class="zpony-hint">click or press Esc to enter the grid</div>' +
         '</div>';
       overlayEl.hidden = false;
-      var preEl = d.getElementById('zsplash-pre');
       d.getElementById('zsplash-box').addEventListener('click', function () { closePopup(); renderGrid(); });
 
-      function renderLogoFrame(step) {
-        if (!preEl || activePopup !== 'splash') { return; }
-        var progress = step / totalSteps;
-        var revealFrac = progress < 0.45 ? Math.min(1.0, progress / 0.45) : 1.0;
-        var revealRows = revealFrac * logoRows.length;
-        var out = [];
-        for (var r = 0; r < logoRows.length; r++) {
-          var line = logoRows[r];
-          if (r > revealRows || ((r >= 6) && progress < 0.32)) {
-            out.push('');
-            continue;
-          }
-          var dissolving = revealFrac < 1.0 && (revealRows - r) < 1.2;
-          var cls = r === 7 ? 'glint' : (r === 8 ? 'hint' : 'word');
-          if (!dissolving) {
-            out.push('<span class="' + cls + '">' + escHtml(line) + '</span>');
-            continue;
-          }
-          var rowHtml = '';
-          for (var c = 0; c < line.length; c++) {
-            var ch = line[c];
-            if (ch === ' ') { rowHtml += ' '; continue; }
-            rowHtml += ((r + c + step) % 3 !== 0) ? dissolveChars[(c + step) % 4] : escHtml(ch);
-          }
-          out.push('<span class="' + cls + '">' + rowHtml + '</span>');
+      loadPonies().then(function (data) {
+        var preEl = d.getElementById('zsplash-pre');
+        if (!preEl || activePopup !== 'splash' || !data) { return; }
+        if (!d.getElementById('zpony-css')) {
+          var st = d.createElement('style');
+          st.id = 'zpony-css';
+          st.textContent = data.css;
+          d.head.appendChild(st);
         }
-        preEl.innerHTML = out.join('\n');
-      }
+        var pony = data.ponies[Math.floor(Math.random() * data.ponies.length)];
+        var rows = pony.rows;
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var steps = reduce ? 1 : 14;
+        for (var s = 1; s <= steps; s++) {
+          (function (step) {
+            splashTimers.push(setTimeout(function () {
+              if (activePopup !== 'splash') { return; }
+              var n = Math.max(1, Math.round(rows.length * step / steps));
+              preEl.innerHTML = rows.slice(0, n).join('\n');
+            }, step * 45));
+          })(s);
+        }
+      }).catch(function () {
+        var preEl = d.getElementById('zsplash-pre');
+        if (preEl) { preEl.textContent = 'welcome to mogmux. i love you.'; }
+      });
 
-      for (var s = 1; s <= totalSteps; s++) {
-        (function (step) {
-          splashTimers.push(setTimeout(function () { renderLogoFrame(step); }, step * 65));
-        })(s);
-      }
       splashTimers.push(setTimeout(function () {
         if (activePopup === 'splash') { closePopup(true); renderGrid(); setCmdText('mog  # grid ready'); }
-      }, 2600));
+      }, 3400));
     }
 
     function tickFlash() {
@@ -825,6 +816,8 @@
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) { return; }
+      var simBox = d.querySelector('.sim');
+      if (simBox && simBox.getAttribute('data-mode') === 'story') { return; }
       if (e.key === 'Escape') {
         if (activePopup) { closePopup(); }
         else if (zoomedIdx !== null) { zoomedIdx = null; SFX.popupClose(); renderGrid(); }
@@ -837,7 +830,105 @@
       else if (e.key === 's') { playSplashIntro(); }
     });
 
-    renderGrid();
+    /* ---------- guided walkthrough (default view) ---------- */
+    var simEl = d.querySelector('.sim');
+    var storyTextEl = d.getElementById('story-text');
+    var storyStepEl = d.getElementById('story-step');
+    var storyPlayBtn = d.getElementById('story-play');
+    var storyPrevBtn = d.getElementById('story-prev');
+    var storyNextBtn = d.getElementById('story-next');
+    var storyFreeBtn = d.getElementById('story-free');
+    var storyBackBtn = d.getElementById('story-back');
+    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    var STORY_PANES = [
+      { id: 0, agent: 'claude', status: 'working', title: 'stripe webhook fix', branch: '', age: '42s', prompt: '> retry on duplicate events', detail: 'editing webhooks.py' },
+      { id: 1, agent: 'claude', status: 'working', title: 'oauth token cache', branch: '', age: '1m', prompt: '> running the test suite', detail: '9 of 14 tests passed' },
+      { id: 2, agent: 'codex', status: 'working', title: 'slow query audit', branch: '', age: '3m', prompt: '> EXPLAIN ANALYZE orders', detail: 'reading query plans' },
+      { id: 3, agent: 'codex', status: 'working', title: 'signup form copy', branch: '', age: '2m', prompt: '> rewriting error messages', detail: 'editing SignupForm.tsx' },
+      { id: 4, agent: 'claude', status: 'working', title: 'flaky ci test', branch: '', age: '18s', prompt: '> reading ci logs', detail: 'test_payments times out' },
+      { id: 5, agent: 'agy', status: 'working', title: 'docs for v2 api', branch: '', age: '4m', prompt: '> writing endpoint docs', detail: 'docs/api/v2.md' }
+    ];
+    function setPane(i, fields) { panesState[i] = Object.assign({}, panesState[i], fields); }
+    var STORY = [
+      { text: 'Six AI coding agents, one terminal window. Each pane is titled with what that agent is doing, written for you.', cmd: 'mog',
+        apply: function () { panesState = STORY_PANES.map(function (p) { return Object.assign({}, p); }); focusedIdx = 3; } },
+      { text: 'An agent finishes. Its pane turns light, so you notice even while you work somewhere else.', cmd: 'mog',
+        apply: function () { setPane(1, { status: 'done', prompt: '> all 14 tests passed', detail: 'finished in 3m' }); } },
+      { text: 'Another agent wants your OK before it runs a command. Its pane flashes until you answer.', cmd: 'mog',
+        apply: function () { setPane(4, { status: 'waiting', prompt: '? run pytest -q  [y/n]', detail: 'waiting for you' }); } },
+      { text: 'Type mog next and you land on the agent that is waiting. No hunting through tabs.', cmd: 'mog next',
+        apply: function () { focusedIdx = 4; } },
+      { text: 'Answer it and it goes back to work. The finished pane stays light until you click it.', cmd: 'y',
+        apply: function () { setPane(4, { status: 'working', prompt: '> running pytest -q', detail: 'fix confirmed, 31 passed' }); } }
+    ];
+    var storyIdx = 0;
+    var storyTimer = null;
+    var storyPlaying = false;
+    var STORY_MS = 4200;
+
+    function showStory(i) {
+      storyIdx = i;
+      if (storyTextEl) { storyTextEl.textContent = STORY[i].text; }
+      if (storyStepEl) { storyStepEl.textContent = (i + 1) + ' of ' + STORY.length; }
+      setCmdText(STORY[i].cmd);
+      renderGrid();
+    }
+    function goStory(i) {
+      // replay from the start so every step shows the right state
+      var target = (i + STORY.length) % STORY.length;
+      for (var k = 0; k <= target; k++) { STORY[k].apply(); }
+      showStory(target);
+    }
+    function schedule() {
+      clearTimeout(storyTimer);
+      if (storyPlaying) { storyTimer = setTimeout(function () { goStory(storyIdx + 1); schedule(); }, STORY_MS); }
+    }
+    function setPlaying(on) {
+      storyPlaying = on;
+      if (storyPlayBtn) { storyPlayBtn.textContent = on ? 'pause' : 'play'; storyPlayBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+      schedule();
+    }
+    function enterStory() {
+      if (simEl) { simEl.setAttribute('data-mode', 'story'); }
+      badgeStyle = 'name';
+      closePopup(true);
+      zoomedIdx = null;
+      currentLayout = '3x2';
+      goStory(0);
+      setPlaying(!reduceMotion);
+    }
+    function enterFree() {
+      setPlaying(false);
+      if (simEl) { simEl.setAttribute('data-mode', 'free'); }
+      badgeStyle = 'emoji';
+      Array.prototype.forEach.call(d.querySelectorAll('[data-sim-badge]'), function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-sim-badge') === 'emoji' ? 'true' : 'false');
+      });
+      panesState = PRESETS['3x2'].panes.map(function (p) { return Object.assign({}, p); });
+      focusedIdx = 0;
+      setCmdText(PRESETS['3x2'].cmd);
+      renderGrid();
+    }
+    if (storyPlayBtn) { storyPlayBtn.addEventListener('click', function () { setPlaying(!storyPlaying); }); }
+    if (storyPrevBtn) { storyPrevBtn.addEventListener('click', function () { setPlaying(false); goStory(storyIdx - 1); }); }
+    if (storyNextBtn) { storyNextBtn.addEventListener('click', function () { setPlaying(false); goStory(storyIdx + 1); }); }
+    if (storyFreeBtn) { storyFreeBtn.addEventListener('click', enterFree); }
+    if (storyBackBtn) { storyBackBtn.addEventListener('click', enterStory); }
+    // touching the grid during the walkthrough pauses it instead of fighting the user
+    gridEl.addEventListener('pointerdown', function () {
+      if (simEl && simEl.getAttribute('data-mode') === 'story') { setPlaying(false); }
+    }, true);
+    if ('IntersectionObserver' in window && simEl) {
+      var wasPlaying = false;
+      new IntersectionObserver(function (entries) {
+        if (!simEl || simEl.getAttribute('data-mode') !== 'story') { return; }
+        if (!entries[0].isIntersecting && storyPlaying) { wasPlaying = true; setPlaying(false); }
+        else if (entries[0].isIntersecting && wasPlaying) { wasPlaying = false; setPlaying(true); }
+      }).observe(simEl);
+    }
+
+    if (simEl && simEl.getAttribute('data-start') === 'free') { enterFree(); } else { enterStory(); }
   }
 
   /* ---------- mobile menu ---------- */
@@ -850,6 +941,19 @@
       if (menu.open && !menu.contains(e.target)) { menu.open = false; }
     });
   }
+
+  /* ---------- hero install copy ---------- */
+  Array.prototype.forEach.call(d.querySelectorAll('[data-copy]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var src = d.getElementById(btn.getAttribute('data-copy'));
+      if (!src || !navigator.clipboard) { return; }
+      navigator.clipboard.writeText(src.textContent).then(function () {
+        btn.textContent = 'copied';
+        btn.classList.add('done');
+        setTimeout(function () { btn.textContent = 'copy'; btn.classList.remove('done'); }, 1400);
+      });
+    });
+  });
 
   /* ---------- statusline scroll ruler ---------- */
   var ruler = d.getElementById('ruler');
@@ -872,5 +976,11 @@
     }, { passive: true });
     window.addEventListener('resize', update);
     update();
+  }
+
+  // Phone: start the sideways-scrolling capture centered on the lit panes.
+  var shotFrame = d.querySelector('.shot-frame, .fig-frame');
+  if (shotFrame && shotFrame.scrollWidth > shotFrame.clientWidth) {
+    shotFrame.scrollLeft = (shotFrame.scrollWidth - shotFrame.clientWidth) / 2;
   }
 })();

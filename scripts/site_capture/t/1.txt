@@ -1,0 +1,11 @@
+[2m~/code/payments[0m
+[1m> fix the stripe webhook retries, we're double charging[0m
+
+[36m●[0m Read webhooks.py [2m(212 lines)[0m
+[36m●[0m Found it: retries re-run the charge with no
+  idempotency key on the second attempt
+[36m●[0m Edit webhooks.py [32m+14[0m [35m-3[0m
+  [2m└ pass event.id as Idempotency-Key[0m
+[36m●[0m Run pytest tests/test_webhooks.py
+  [2m└ [32m12 passed[0m[2m in 2.4s[0m
+[36m●[0m Adding a test for duplicate delivery...

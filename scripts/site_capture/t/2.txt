@@ -1,0 +1,12 @@
+[2m~/code/auth[0m
+[1m> cache oauth tokens so we stop hitting the
+  provider on every request[0m
+
+[36m●[0m Read auth/oauth.py, auth/cache.py
+[36m●[0m Edit auth/oauth.py [32m+38[0m [35m-6[0m
+  [2m└ cache by client id, refresh 60s before expiry[0m
+[36m●[0m Run pytest tests/auth
+  [2m└ [32m14 passed[0m[2m in 3.1s[0m
+
+[32mDone.[0m Tokens are cached in Redis with a TTL of
+expires_in minus 60 seconds. Ready for review.
