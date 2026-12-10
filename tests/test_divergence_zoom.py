@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from mogmux.divergence import child_node_id
 from mogmux.divergence_3d import make_demo_run, render_3d_frame
 from mogmux.divergence_zoom import (
+    MacOSMiddleButtonTracker,
     ZoomController,
+    _clear_active_3d_sentinel,
+    _write_active_3d_sentinel,
     build_card_grid_layout,
     build_tree_rows,
     hit_test,
+    is_diverge_3d_active,
     parse_input_events,
     render_zoom_frame_lines,
 )
@@ -177,10 +184,51 @@ class DivergenceZoomTests(unittest.TestCase):
         ctrl.handle_event({"type": "mouse", "cb": 1, "col": 38, "row": 15, "release": True}, run, rects, ordered, 28, now=3.1)
         self.assertNotEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
 
+        # Option/Alt+Left drag (Cb=40) and Right-drag (Cb=34) also pan cleanly
+        ctrl.handle_event({"type": "key", "key": "R"}, run, rects, ordered, 28, now=3.5)
+        ctrl.handle_event({"type": "mouse", "cb": 40, "col": 10, "row": 10, "release": False}, run, rects, ordered, 28, now=3.6)
+        ctrl.handle_event({"type": "mouse", "cb": 40, "col": 16, "row": 13, "release": False}, run, rects, ordered, 28, now=3.65)
+        self.assertNotEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
+
+        ctrl.handle_event({"type": "key", "key": "R"}, run, rects, ordered, 28, now=3.7)
+        ctrl.handle_event({"type": "mouse", "cb": 34, "col": 20, "row": 10, "release": False}, run, rects, ordered, 28, now=3.8)
+        ctrl.handle_event({"type": "mouse", "cb": 34, "col": 28, "row": 14, "release": False}, run, rects, ordered, 28, now=3.85)
+        self.assertNotEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
+
         # R resets full 3D camera (yaw, pitch, cam_dist, and pan)
         ctrl.handle_event({"type": "key", "key": "R"}, run, rects, ordered, 28, now=4.0)
         self.assertEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
         self.assertEqual((ctrl.cam.yaw, ctrl.cam.pitch, ctrl.cam.cam_dist), (0.55, 0.32, 9.8))
+
+    def test_macos_middle_button_tracker_and_sentinel(self) -> None:
+        samples = iter([
+            (False, 0.0, 0.0),
+            (True, 100.0, 200.0),   # Press anchors at (100, 200) -> zero delta
+            (True, 118.0, 236.0),   # +18px X / 9 = +2.0 cols, +36px Y / 18 = +2.0 rows
+            (False, 0.0, 0.0),      # Release clears anchor
+            (True, 300.0, 400.0),   # Second press re-anchors -> zero delta
+        ])
+        tracker = MacOSMiddleButtonTracker(reader=lambda: next(samples))
+        self.assertEqual(tracker.poll(), (False, 0.0, 0.0))
+        self.assertEqual(tracker.poll(), (True, 0.0, 0.0))
+        held, dx, dy = tracker.poll()
+        self.assertTrue(held)
+        self.assertAlmostEqual(dx, 2.0, places=5)
+        self.assertAlmostEqual(dy, 2.0, places=5)
+        self.assertEqual(tracker.poll(), (False, 0.0, 0.0))
+        self.assertEqual(tracker.poll(), (True, 0.0, 0.0))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+                self.assertFalse(is_diverge_3d_active())
+                _write_active_3d_sentinel()
+                self.assertTrue(is_diverge_3d_active())
+                _clear_active_3d_sentinel()
+                self.assertFalse(is_diverge_3d_active())
+                # Dead PID returns False
+                from mogmux.divergence_zoom import active_3d_sentinel_path
+                active_3d_sentinel_path().write_text("99999999\n", encoding="utf-8")
+                self.assertFalse(is_diverge_3d_active())
 
 
 if __name__ == "__main__":

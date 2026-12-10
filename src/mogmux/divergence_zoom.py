@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import select
@@ -11,6 +12,7 @@ import termios
 import time
 import tty
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from mogmux.divergence import (
@@ -27,6 +29,7 @@ from mogmux.divergence import (
     zoom_ipc_path,
 )
 from mogmux.divergence_3d import Camera3D, format_ansi_frame, render_3d_frame
+from mogmux.state import state_dir
 from mogmux.zellij import go_to_tab_name
 
 STATUS_GLYPHS: dict[str, str] = {
@@ -478,6 +481,7 @@ class ZoomController:
         self.drag_total: int = 0
         self.drag_down_node: str = ""
         self.drag_last_ts: float = 0.0
+        self.last_sgr_pan_ts: float = 0.0
 
     def apply_ipc(self, ipc: Mapping[str, Any]) -> None:
         req = int(ipc.get("zoom_level") or self.level)
@@ -544,6 +548,8 @@ class ZoomController:
         base_btn = cb & 3
         is_motion = bool(cb & 32)
         shift = bool(cb & 4)
+        alt = bool(cb & 8)
+        pan_mod = shift or alt
         clicked_id = hit_test(hit_rects, col, row)
 
         if is_wheel:
@@ -571,7 +577,7 @@ class ZoomController:
 
         # Level 3 (3D Hologram) Blender-style controls:
         if not release and not is_motion and base_btn == 0:
-            self.drag_mode = "pan" if shift else "orbit"
+            self.drag_mode = "pan" if pan_mod else "orbit"
             self.drag_last = (col, row)
             self.drag_total = 0
             self.drag_last_ts = now
@@ -581,7 +587,7 @@ class ZoomController:
                 self.selected_id = clicked_id
             return ""
 
-        if not release and not is_motion and base_btn == 1:
+        if not release and not is_motion and base_btn in (1, 2):
             self.drag_mode = "pan"
             self.drag_last = (col, row)
             self.drag_total = 0
@@ -591,7 +597,7 @@ class ZoomController:
             return ""
 
         if not release and is_motion:
-            if base_btn == 1:
+            if base_btn in (1, 2):
                 if self.drag_mode != "pan" or (now - self.drag_last_ts) > 0.35:
                     self.drag_mode = "pan"
                     self.drag_last = (col, row)
@@ -605,12 +611,13 @@ class ZoomController:
                 self.drag_last_ts = now
                 if dx or dy:
                     self.auto_orbit = False
+                    self.last_sgr_pan_ts = now
                     self.cam.pan(dx, dy)
                 return ""
 
             if base_btn == 0:
                 if self.drag_mode not in ("orbit", "pan"):
-                    self.drag_mode = "pan" if shift else "orbit"
+                    self.drag_mode = "pan" if pan_mod else "orbit"
                     self.drag_last = (col, row)
                     self.drag_total = 0
                     self.drag_last_ts = now
@@ -622,7 +629,8 @@ class ZoomController:
                 self.drag_last_ts = now
                 if dx or dy:
                     self.auto_orbit = False
-                    if shift or self.drag_mode == "pan":
+                    if pan_mod or self.drag_mode == "pan":
+                        self.last_sgr_pan_ts = now
                         self.cam.pan(dx, dy)
                     else:
                         self.cam.orbit(dx, dy)
@@ -801,6 +809,131 @@ def _render_2d_ansi(lines: list[str]) -> str:
     return "\r\n".join(out)
 
 
+def active_3d_sentinel_path() -> Path:
+    """Return PID sentinel path indicating the 3D Divergence TUI is actively open."""
+    return state_dir() / "diverge_3d_active.pid"
+
+
+def is_diverge_3d_active() -> bool:
+    """Return True when a live 3D Divergence TUI process holds the sentinel PID."""
+    path = active_3d_sentinel_path()
+    if not path.is_file():
+        return False
+    try:
+        pid = int(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _write_active_3d_sentinel() -> None:
+    try:
+        path = active_3d_sentinel_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _clear_active_3d_sentinel() -> None:
+    try:
+        path = active_3d_sentinel_path()
+        if path.is_file() and path.read_text(encoding="utf-8").strip() == str(os.getpid()):
+            path.unlink()
+    except OSError:
+        pass
+
+
+class _CGPoint(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+
+def _default_macos_mmb_reader() -> tuple[bool, float, float]:
+    """Query macOS CoreGraphics Button 3 (Middle Mouse) pressed state & global cursor coordinates."""
+    if sys.platform != "darwin":
+        return False, 0.0, 0.0
+    cg = getattr(_default_macos_mmb_reader, "_cg", None)
+    cf = getattr(_default_macos_mmb_reader, "_cf", None)
+    if cg is None:
+        cg_lib = ctypes.CDLL(
+            "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+        )
+        cg_lib.CGEventSourceButtonState.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        cg_lib.CGEventSourceButtonState.restype = ctypes.c_bool
+        cg_lib.CGEventCreate.argtypes = [ctypes.c_void_p]
+        cg_lib.CGEventCreate.restype = ctypes.c_void_p
+        cg_lib.CGEventGetLocation.argtypes = [ctypes.c_void_p]
+        cg_lib.CGEventGetLocation.restype = _CGPoint
+        cf_lib = ctypes.CDLL(
+            "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+        )
+        cf_lib.CFRelease.argtypes = [ctypes.c_void_p]
+        cf_lib.CFRelease.restype = None
+        _default_macos_mmb_reader._cg = cg_lib  # type: ignore[attr-defined]
+        _default_macos_mmb_reader._cf = cf_lib  # type: ignore[attr-defined]
+        cg, cf = cg_lib, cf_lib
+
+    held = bool(cg.CGEventSourceButtonState(1, 2))
+    if not held:
+        return False, 0.0, 0.0
+    ev = cg.CGEventCreate(None)
+    if not ev:
+        return True, 0.0, 0.0
+    try:
+        pt = cg.CGEventGetLocation(ev)
+        return True, float(pt.x), float(pt.y)
+    finally:
+        if cf is not None:
+            cf.CFRelease(ev)
+
+
+class MacOSMiddleButtonTracker:
+    """Polls native macOS Mouse Button 3 (Scroll Wheel Click) state & delta in cell units."""
+
+    def __init__(
+        self,
+        *,
+        reader: Callable[[], tuple[bool, float, float]] | None = None,
+        cell_px_w: float = 9.0,
+        cell_px_h: float = 18.0,
+    ) -> None:
+        self._reader = reader or _default_macos_mmb_reader
+        self._cell_w = max(1.0, float(cell_px_w))
+        self._cell_h = max(1.0, float(cell_px_h))
+        self._held: bool = False
+        self._last_pos: tuple[float, float] | None = None
+
+    def poll(self) -> tuple[bool, float, float]:
+        try:
+            held, x, y = self._reader()
+        except Exception:
+            self._held = False
+            self._last_pos = None
+            return False, 0.0, 0.0
+        if not held:
+            self._held = False
+            self._last_pos = None
+            return False, 0.0, 0.0
+        if not self._held or self._last_pos is None:
+            self._held = True
+            self._last_pos = (x, y)
+            return True, 0.0, 0.0
+        dx = (x - self._last_pos[0]) / self._cell_w
+        dy = (y - self._last_pos[1]) / self._cell_h
+        self._last_pos = (x, y)
+        return True, dx, dy
+
+
 def run_zoom_tui(
     session: str,
     *,
@@ -817,15 +950,23 @@ def run_zoom_tui(
     old_attrs = termios.tcgetattr(stdin_fd)
     local_demo = dict(demo_run) if demo_run is not None else None
     ctrl = ZoomController(initial_level=initial_level)
+    mmb = MacOSMiddleButtonTracker()
     ipc_path = zoom_ipc_path(session)
     last_ipc_ts = 0.0
     buf = b""
+    dirty = True
+    last_dims = (0, 0)
+    mmb_held = False
+    hit_rects: dict[tuple[int, int, int, int], str] = {}
+    ordered: list[str] = []
+    run: Mapping[str, Any] = {}
 
     def _write(s: str) -> None:
         sys.stdout.write(s)
         sys.stdout.flush()
 
     try:
+        _write_active_3d_sentinel()
         tty.setraw(stdin_fd)
         _write("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1006h")
 
@@ -836,14 +977,20 @@ def run_zoom_tui(
                 if ipc_ts > last_ipc_ts:
                     last_ipc_ts = ipc_ts
                     ctrl.apply_ipc(ipc)
+                    dirty = True
 
             run = local_demo if local_demo is not None else load_session_run(session)
             term = shutil.get_terminal_size((100, 30))
             w = max(48, term.columns)
             h = max(14, term.lines)
+            if (w, h) != last_dims:
+                last_dims = (w, h)
+                dirty = True
 
             if not run:
-                _write(f"\x1b[?2026h\x1b[H\x1b[2JWaiting for active Divergence run in '{session}'...\x1b[?2026l")
+                if dirty:
+                    _write(f"\x1b[?2026h\x1b[H\x1b[2JWaiting for active Divergence run in '{session}'...\x1b[?2026l")
+                    dirty = False
                 r, _, _ = select.select([stdin_fd], [], [], 0.25)
                 if r:
                     chunk = os.read(stdin_fd, 4096)
@@ -856,51 +1003,66 @@ def run_zoom_tui(
             ordered = ctrl.ordered_ids(run)
             ctrl.ensure_selected(ordered)
 
-            if ctrl.level == 3:
-                lines, tag_grid, hit_rects = render_3d_frame(
-                    run,
-                    width=w,
-                    height=h,
-                    yaw=ctrl.cam.yaw,
-                    pitch=ctrl.cam.pitch,
-                    cam_dist=ctrl.cam.cam_dist,
-                    pan=ctrl.cam.pan_tuple,
-                    selected_id=ctrl.selected_id,
-                    show_pruned=ctrl.show_pruned,
-                    auto_orbit=ctrl.auto_orbit,
-                    filter_query=ctrl.filter_query,
-                    status_banner=(f"Filter: /{ctrl.filter_query}▌" if ctrl.filter_mode else ctrl.status_banner),
-                )
-                frame_str = format_ansi_frame(lines, tag_grid, color=True).replace("\n", "\r\n")
-            else:
-                lines, hit_rects = render_zoom_frame_lines(
-                    run,
-                    level=ctrl.level,
-                    width=w,
-                    height=h,
-                    selected_id=ctrl.selected_id,
-                    scroll_y=ctrl.scroll_y,
-                    show_pruned=ctrl.show_pruned,
-                    collapsed=ctrl.collapsed,
-                    filter_query=ctrl.filter_query,
-                    filter_mode=ctrl.filter_mode,
-                    status_banner=ctrl.status_banner,
-                )
-                frame_str = _render_2d_ansi(lines)
+            if dirty:
+                if ctrl.level == 3:
+                    lines, tag_grid, hit_rects = render_3d_frame(
+                        run,
+                        width=w,
+                        height=h,
+                        yaw=ctrl.cam.yaw,
+                        pitch=ctrl.cam.pitch,
+                        cam_dist=ctrl.cam.cam_dist,
+                        pan=ctrl.cam.pan_tuple,
+                        selected_id=ctrl.selected_id,
+                        show_pruned=ctrl.show_pruned,
+                        auto_orbit=ctrl.auto_orbit,
+                        filter_query=ctrl.filter_query,
+                        status_banner=(f"Filter: /{ctrl.filter_query}▌" if ctrl.filter_mode else ctrl.status_banner),
+                    )
+                    frame_str = format_ansi_frame(lines, tag_grid, color=True).replace("\n", "\r\n")
+                else:
+                    lines, hit_rects = render_zoom_frame_lines(
+                        run,
+                        level=ctrl.level,
+                        width=w,
+                        height=h,
+                        selected_id=ctrl.selected_id,
+                        scroll_y=ctrl.scroll_y,
+                        show_pruned=ctrl.show_pruned,
+                        collapsed=ctrl.collapsed,
+                        filter_query=ctrl.filter_query,
+                        filter_mode=ctrl.filter_mode,
+                        status_banner=ctrl.status_banner,
+                    )
+                    frame_str = _render_2d_ansi(lines)
 
-            _write(f"\x1b[?2026h\x1b[H{frame_str}\x1b[?2026l")
+                _write(f"\x1b[?2026h\x1b[H{frame_str}\x1b[?2026l")
+                dirty = False
 
-            wait_s = 0.045 if (ctrl.level == 3 and (ctrl.auto_orbit or ctrl.drag_mode)) else 0.18
+            wait_s = 0.016 if (mmb_held or ctrl.drag_mode) else (0.04 if ctrl.level == 3 else 0.18)
             ready, _, _ = select.select([stdin_fd], [], [], wait_s)
+
+            if ctrl.level == 3:
+                mmb_held, mdx, mdy = mmb.poll()
+                if mmb_held and (abs(mdx) > 1e-6 or abs(mdy) > 1e-6):
+                    if (time.monotonic() - ctrl.last_sgr_pan_ts) > 0.12:
+                        ctrl.auto_orbit = False
+                        ctrl.status_banner = ""
+                        ctrl.cam.pan(mdx, mdy)
+                        dirty = True
+
             if not ready:
-                if ctrl.level == 3 and ctrl.auto_orbit:
+                if ctrl.level == 3 and ctrl.auto_orbit and not mmb_held:
                     ctrl.cam.orbit(1.1, 0.0)
+                    dirty = True
                 continue
 
             chunk = os.read(stdin_fd, 4096)
             if not chunk:
                 continue
             evs, buf = parse_input_events(buf + chunk)
+            if evs:
+                dirty = True
             for ev in evs:
                 action = ctrl.handle_event(ev, run, hit_rects, ordered, h)
                 if action == "quit":
@@ -955,6 +1117,7 @@ def run_zoom_tui(
     except KeyboardInterrupt:
         return 0
     finally:
+        _clear_active_3d_sentinel()
         try:
             _write("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l")
         except Exception:

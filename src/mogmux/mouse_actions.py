@@ -853,6 +853,15 @@ def cmd_zoom_at(args: argparse.Namespace) -> int:
         _parse_common_cli_context(args)
     )
 
+    if not dry_run:
+        try:
+            from mogmux.divergence_zoom import is_diverge_3d_active
+
+            if is_diverge_3d_active():
+                return 0
+        except Exception:
+            pass
+
     cell, err_msg, err_rc = _resolve_target_cell_from_args(args)
     if cell is None:
         _emit_zoom_result(
