@@ -86,6 +86,27 @@ def resolve_harness_name(agent: str, *, cfg: Mapping[str, Any] | None = None) ->
     return str(spec.get("name") or agent or "").strip().lower()
 
 
+def resolve_mogmux_argv(mogmux_cmd: str, *subargs: str) -> list[str]:
+    """Return a directly executable argv list for invoking a mogmux subcommand."""
+    cand = str(mogmux_cmd or "").strip()
+    if cand:
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return [cand, *subargs]
+        if "/" not in cand:
+            found_bare = shutil.which(cand)
+            if found_bare and os.path.isfile(found_bare) and os.access(found_bare, os.X_OK):
+                return [found_bare, *subargs]
+    for fallback in (
+        shutil.which("mog"),
+        str(Path.home() / ".local" / "bin" / "mog"),
+        shutil.which("mogmux"),
+        str(Path.home() / ".local" / "bin" / "mogmux"),
+    ):
+        if fallback and os.path.isfile(fallback) and os.access(fallback, os.X_OK):
+            return [fallback, *subargs]
+    return [sys.executable, "-m", "mogmux", *subargs]
+
+
 def divergence_root_dir() -> Path:
     """Return root directory for persisted Divergence runs and zoom IPC state."""
     override = os.environ.get("MOGMUX_DIVERGENCE_DIR", "").strip()
@@ -377,7 +398,9 @@ def render_divergence_directive(
     )
     return (
         f"[Mogmux Divergence · branch={node_id} · depth={depth}/{max_depth}] "
-        f"{mode_hint} When there are two meaningful directions to fork next, end your reply with EXACTLY ONE fenced block:\n"
+        f"You are running inside Mogmux Divergence mode. {mode_hint} "
+        "ALWAYS end your reply with EXACTLY ONE fenced `mog-diverge` JSON block proposing two distinct, "
+        "meaningful next directions (Path A and Path B) so Mogmux can fork them in parallel:\n"
         "```mog-diverge\n"
         '{"question": "Short fork decision", "A": {"title": "2-4 word A", "prompt": "Self-contained next turn for path A"}, '
         '"B": {"title": "2-4 word B", "prompt": "Self-contained next turn for path B"}}\n'
@@ -491,9 +514,10 @@ def _read_last_jsonl_assistant_text(path: Path) -> str:
         if not isinstance(entry, dict):
             continue
         role = str(entry.get("role") or entry.get("type") or "").lower()
+        source = str(entry.get("source") or "").lower()
         msg = entry.get("message") if isinstance(entry.get("message"), dict) else entry
         msg_role = str(msg.get("role") or role or "").lower()
-        if msg_role not in ("assistant", "model"):
+        if msg_role not in ("assistant", "model", "planner_response") and source != "model":
             continue
         content = msg.get("content") or msg.get("text") or entry.get("text")
         if isinstance(content, str) and content.strip():
@@ -1021,21 +1045,33 @@ def execute_split(
 
     # 1) Choice A continues in-place inside existing pane.
     if parent_pane:
-        rename_pane(
-            session,
-            parent_pane,
-            format_branch_pane_title(child_a, prep["choice_a"]["title"], "active"),
-        )
+        a_title = format_branch_pane_title(child_a, prep["choice_a"]["title"], "active")
+        rename_pane(session, parent_pane, a_title)
+        if pane_spawner is None or "MOGMUX_STATE_DIR" in os.environ:
+            a_pane_st = dict(load_pane_state(session, parent_pane) or {})
+            a_pane_st["title"] = a_title
+            a_pane_st["title_source"] = "manual"
+            a_pane_st["title_locked"] = True
+            save_pane_state(session, parent_pane, a_pane_st)
         directive_a = render_divergence_directive(
             child_a, node_depth(child_a), prep["max_depth"], mode=prep["mode"]
         )
-        write_chars(session, parent_pane, f"{prep['choice_a']['prompt']}\n\n{directive_a}")
+        clean_a = " ".join(str(prep["choice_a"]["prompt"] or "").split())
+        canon_a = resolve_harness_name(prep["agent"], cfg=cfg_dict)
+        send_text = (
+            clean_a
+            if canon_a in ("agy", "claude")
+            else f"{clean_a} {' '.join(directive_a.split())}".strip()
+        )
+        write_chars(session, parent_pane, send_text)
+        if pane_spawner is None:
+            time.sleep(0.12)
         write_bytes(session, parent_pane, 13)
 
     # 2) Choice B prepares optional worktree + sibling pane / overflow live tab.
     b_cwd, b_wt_branch = _create_branch_worktree(run, parent_cwd, child_b)
     tab_name, tab_index, needs_new_tab = _pick_live_tab(session, prep["panes_per_tab"], run)
-    branch_cmd = [mogmux_bin, "diverge", "_branch", "--run", run_id, "--node", child_b]
+    branch_cmd = resolve_mogmux_argv(mogmux_bin, "diverge", "_branch", "--run", run_id, "--node", child_b)
     b_title = format_branch_pane_title(child_b, prep["choice_b"]["title"], "active")
 
     spawn_tab = tab_spawner or new_tab
@@ -1332,16 +1368,20 @@ def maybe_notify_divergence_stop(
     """Spawn background Divergence Stop handler if ``session`` has an active run."""
     if not pane_id or not has_active_divergence(session):
         return False
-    cmd = [
-        mogmux_cmd or "mog",
+    cmd = resolve_mogmux_argv(
+        mogmux_cmd,
         "diverge",
         "_on-stop",
         "-s",
         session,
         "-p",
         pane_id,
-    ]
-    tpath = str((payload or {}).get("transcript_path") or "").strip()
+    )
+    tpath = str(
+        (payload or {}).get("transcript_path")
+        or (payload or {}).get("transcriptPath")
+        or ""
+    ).strip()
     if tpath:
         cmd.extend(["--transcript", tpath])
     try:
@@ -1354,12 +1394,13 @@ def maybe_notify_divergence_stop(
             close_fds=True,
         )
         return True
-    except OSError:
+    except OSError as exc:
+        log(f"diverge _on-stop spawn failed: {exc!r}")
         return False
 
 
-def get_claude_divergence_context(session: str, pane_id: str) -> str:
-    """Return Divergence directive for Claude ``UserPromptSubmit`` hook when active."""
+def get_divergence_context(session: str, pane_id: str) -> str:
+    """Return Divergence directive for active Divergence panes on turn start."""
     if not pane_id or not has_active_divergence(session):
         return ""
     run = load_session_run(session)
@@ -1377,6 +1418,9 @@ def get_claude_divergence_context(session: str, pane_id: str) -> str:
         int(run.get("max_depth") or DEFAULT_MAX_DEPTH),
         mode=str(run.get("mode") or "idea"),
     )
+
+
+get_claude_divergence_context = get_divergence_context
 
 
 def _exec_harness_in_pane(

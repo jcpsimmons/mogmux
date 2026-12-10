@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from mogmux.cli import main
+from mogmux.config import load_config
 from mogmux.divergence import (
     DEFAULT_MAX_BRANCHES,
     active_node_count,
@@ -31,12 +33,16 @@ from mogmux.divergence import (
     has_active_divergence,
     lineage_path,
     load_run,
+    maybe_notify_divergence_stop,
     node_depth,
     parse_divergence_block,
     prune_branch,
+    read_latest_assistant_text,
+    resolve_mogmux_argv,
     save_run,
     toggle_pause_branch,
 )
+from mogmux.hooks import handle_agy_hook
 
 
 def _sample_run(run_id: str = "run-test-1", *, auto_fork: bool = True, mode: str = "idea") -> dict:
@@ -357,6 +363,139 @@ class DivergenceCoreTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn('tab name="live-1" focus=true', buf.getvalue())
         self.assertIn('tab name="tree"', buf.getvalue())
+
+    def test_resolve_mogmux_argv_and_agy_stop_hook_camel_case_transcript(self) -> None:
+        resolved = resolve_mogmux_argv("/nonexistent/__main__.py", "diverge", "_on-stop")
+        self.assertFalse(resolved[0].endswith("__main__.py"))
+        self.assertTrue(
+            os.access(resolved[0], os.X_OK) or (len(resolved) >= 3 and resolved[1:3] == ["-m", "mogmux"])
+        )
+        self.assertEqual(resolved[-2:], ["diverge", "_on-stop"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": tmp}):
+                run = _sample_run("run-agy-stop")
+                save_run(run)
+                with mock.patch("mogmux.divergence.subprocess.Popen") as mock_popen:
+                    ok = maybe_notify_divergence_stop(
+                        "diverge",
+                        "0",
+                        "/nonexistent/__main__.py",
+                        {"transcriptPath": "/tmp/agy_transcript.jsonl"},
+                    )
+                self.assertTrue(ok)
+                mock_popen.assert_called_once()
+                spawned_cmd = mock_popen.call_args.args[0]
+                self.assertFalse(spawned_cmd[0].endswith("__main__.py"))
+                self.assertIn("--transcript", spawned_cmd)
+                self.assertIn("/tmp/agy_transcript.jsonl", spawned_cmd)
+
+    def test_read_agy_planner_response_transcript_and_auto_split(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp) / "transcript.jsonl"
+            records = [
+                {
+                    "step_index": 0,
+                    "source": "USER_EXPLICIT",
+                    "type": "USER_INPUT",
+                    "content": "Design caching architecture",
+                },
+                {
+                    "step_index": 1,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "content": (
+                        "Evaluated storage approaches.\n\n"
+                        "```mog-diverge\n"
+                        '{"question": "Pick storage engine?", '
+                        '"A": {"title": "SQLite WAL", "prompt": "Implement SQLite WAL"}, '
+                        '"B": {"title": "LMDB Zero-Copy", "prompt": "Implement LMDB"}}\n'
+                        "```\n"
+                    ),
+                },
+            ]
+            tpath.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+
+            text = read_latest_assistant_text(
+                "agy",
+                session="diverge",
+                pane_id="0",
+                transcript_path=str(tpath),
+            )
+            self.assertIn("Evaluated storage approaches.", text)
+            parsed = parse_divergence_block(text)
+            self.assertIsNotNone(parsed)
+            assert parsed is not None
+            self.assertEqual(parsed["question"], "Pick storage engine?")
+            self.assertEqual(parsed["A"]["title"], "SQLite WAL")
+            self.assertEqual(parsed["B"]["title"], "LMDB Zero-Copy")
+
+    def test_agy_pre_invocation_injects_divergence_directive_only_on_inv0(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            div_dir = Path(tmp) / "div"
+            st_dir = Path(tmp) / "state"
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "MOGMUX_DIVERGENCE_DIR": str(div_dir),
+                    "MOGMUX_STATE_DIR": str(st_dir),
+                    "MOGMUX_NO_WATCHER": "1",
+                    "MOGMUX_SOUND": "0",
+                },
+            ):
+                cfg = load_config()
+                run = _sample_run("run-agy-hook")
+                run["root_agent"] = "agy"
+                run["nodes"]["root"]["agent"] = "agy"
+                run["nodes"]["root"]["pane_id"] = "0"
+                save_run(run)
+
+                with mock.patch("mogmux.hooks.apply_pane_appearance"):
+                    resp0 = handle_agy_hook(
+                        {
+                            "hookEventName": "PreInvocation",
+                            "invocationNum": 0,
+                            "conversationId": "conv-1",
+                            "lastUserInput": "Explore architecture options",
+                        },
+                        "diverge",
+                        "0",
+                        cfg,
+                        "/usr/local/bin/mog",
+                    )
+                    self.assertIsNotNone(resp0)
+                    assert resp0 is not None
+                    msg = resp0["injectSteps"][0]["systemMessage"]["systemMessage"]
+                    self.assertIn("mog-diverge", msg)
+
+                    # Tool follow-up invocations inside the same turn must not duplicate injection.
+                    resp1 = handle_agy_hook(
+                        {
+                            "hookEventName": "PreInvocation",
+                            "invocationNum": 1,
+                            "conversationId": "conv-1",
+                        },
+                        "diverge",
+                        "0",
+                        cfg,
+                        "/usr/local/bin/mog",
+                    )
+                    self.assertIsNone(resp1)
+
+                    # Non-divergence session must not inject anything.
+                    resp_other = handle_agy_hook(
+                        {
+                            "hookEventName": "PreInvocation",
+                            "invocationNum": 0,
+                            "conversationId": "conv-2",
+                            "lastUserInput": "Normal chat",
+                        },
+                        "normal-sess",
+                        "0",
+                        cfg,
+                        "/usr/local/bin/mog",
+                    )
+                    self.assertIsNone(resp_other)
 
 
 if __name__ == "__main__":

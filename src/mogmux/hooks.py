@@ -261,7 +261,7 @@ def handle_agy_hook(
     cfg: dict[str, Any],
     mogmux_cmd: str,
     config_override: str | None = None,
-) -> None:
+) -> dict[str, Any] | None:
     event = str(payload.get("hookEventName") or "")
     conv_id = str(payload.get("conversationId") or "")
     ws_paths = payload.get("workspacePaths") or []
@@ -316,12 +316,12 @@ def handle_agy_hook(
             reset_if_untinted=True,
             cwd=str(state.get("cwd") or ""),
         )
-        return
+        return None
 
     if event == "PreToolUse":
         tool_name = str((payload.get("toolCall") or {}).get("name") or "")
         if tool_name and tool_name != AGY_WAITING_TOOL_MATCHER:
-            return
+            return None
         now = time.time()
         transition_status(state, "waiting", now=now)
         if not state.get("title"):
@@ -349,11 +349,11 @@ def handle_agy_hook(
                 mogmux_cmd, session, pane_id, flash_token, "waiting", config_override
             )
         _hook_play_cue("waiting", cfg)
-        return
+        return None
 
     if event == "PostToolUse":
         if state.get("status") != "waiting" and not state.get("flash_token"):
-            return
+            return None
         was_waiting = state.get("status") == "waiting"
         wait_since = state.get("status_since")
         _clear_flash(state)
@@ -377,7 +377,7 @@ def handle_agy_hook(
             record_state_event(
                 session, pane_id, "agy", "waiting_resolved", state, since=wait_since, now=now, cwd=cwd
             )
-        return
+        return None
 
     if event == "PreInvocation":
         inv_num = int(payload.get("invocationNum") or 0)
@@ -386,14 +386,14 @@ def handle_agy_hook(
             if raw_prompt.lower() in CLEAR_COMMANDS:
                 apply_fresh_state(cfg, session, pane_id, "agy", session_id="", cwd=cwd)
                 _hook_play_cue("clear", cfg)
-                return
+                return None
         if (
             inv_num > 0
             and state.get("status") == "working"
             and state.get("title")
             and not state.get("flash_token")
         ):
-            return
+            return None
 
         was_waiting = state.get("status") == "waiting"
         wait_since = state.get("status_since")
@@ -448,7 +448,23 @@ def handle_agy_hook(
             _spawn_worker(mogmux_cmd, session, pane_id)
         if inv_num == 0:
             _hook_play_working(session, cfg)
-        return
+            try:
+                from mogmux.divergence import get_divergence_context
+
+                div_ctx = get_divergence_context(session, pane_id)
+                if div_ctx:
+                    return {
+                        "injectSteps": [
+                            {
+                                "systemMessage": {
+                                    "systemMessage": div_ctx,
+                                }
+                            }
+                        ]
+                    }
+            except Exception:
+                pass
+        return None
 
     if event == "Stop":
         was_active = state.get("status") in ("working", "waiting")
@@ -868,10 +884,15 @@ def handle_hook(agent: str, event_arg: str | None = None, config_override: str |
         mogmux_cmd = sys.argv[0] if sys.argv else "mogmux"
 
         if agent == "agy":
-            handle_agy_hook(
+            agy_resp = handle_agy_hook(
                 payload, session, pane_id, cfg, mogmux_cmd, config_override=config_override
             )
-            _emit_agy_ok()
+            if agy_resp:
+                sys.stdout.write(json.dumps(agy_resp) + "\n")
+                sys.stdout.flush()
+            else:
+                _emit_agy_ok()
+            return 0
         elif agent == "claude":
             handle_claude_hook(
                 payload,

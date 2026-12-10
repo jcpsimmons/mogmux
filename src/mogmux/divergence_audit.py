@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from mogmux.divergence import lineage_path, load_run, update_run
+from mogmux.divergence import lineage_path, load_run, resolve_mogmux_argv, update_run
 
 VALID_LANES: frozenset[str] = frozenset({"main", "tangent", "dead_end"})
 
@@ -390,6 +390,7 @@ def audit_divergence_run(
                     capture_output=True,
                     text=True,
                     timeout=timeout,
+                    env={**os.environ, "MOGMUX_CHILD": "1"},
                 )
             except (OSError, subprocess.TimeoutExpired):
                 continue
@@ -465,7 +466,7 @@ def maybe_spawn_divergence_audit(
     if not claimed:
         return False
 
-    cmd = [mogmux_bin or "mog", "diverge", "_audit", "--run", run_id]
+    cmd = resolve_mogmux_argv(mogmux_bin, "diverge", "_audit", "--run", run_id)
     if force:
         cmd.append("--force")
     try:
@@ -476,6 +477,7 @@ def maybe_spawn_divergence_audit(
             stderr=subprocess.DEVNULL,
             start_new_session=True,
             close_fds=True,
+            env={**os.environ, "MOGMUX_CHILD": "1"},
         )
         return True
     except OSError:
