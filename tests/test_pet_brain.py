@@ -17,13 +17,21 @@ from mogmux.pet_brain import (
     DAILY_VIBES,
     PET_ANIMATION_GROUPS,
     PET_ANIMATIONS,
+    PET_COLLECTIBLES,
+    PET_SKINS,
+    PET_SNACKS,
+    PET_TOYS,
     PetBrain,
     circadian_accent,
     circadian_period,
+    compute_collectibles,
     daily_vibe_for_date,
+    format_pane_alert_label,
     load_pet_memory,
     pet_memory_path,
+    render_pet_journal,
     resolve_companion_tier,
+    resolve_effective_skin,
     save_pet_memory,
 )
 
@@ -178,6 +186,148 @@ class PetMultiTimescaleBehaviorTests(unittest.TestCase):
                     rm = brain.step(base, panes=self.PANES, states=states, win_rect=self.WIN, now_mono=5.0 + m * 35.0, now_wall=w)
                     coords.add((rm["x"], rm["y"]))
                 self.assertGreater(len(coords), 1)
+
+
+class PetLivingCompanionV2Tests(unittest.TestCase):
+    PANES = [
+        {"id": "0", "is_plugin": False, "is_focused": False, "pane_x": 0, "pane_y": 0, "pane_columns": 40, "pane_rows": 20},
+        {"id": "1", "is_plugin": False, "is_focused": False, "pane_x": 40, "pane_y": 0, "pane_columns": 40, "pane_rows": 20},
+        {"id": "2", "is_plugin": False, "is_focused": False, "pane_x": 80, "pane_y": 0, "pane_columns": 40, "pane_rows": 20},
+    ]
+    WIN = (0.0, 0.0, 1200.0, 800.0)
+
+    def test_skins_snacks_toys_and_collectibles_swift_parity(self) -> None:
+        swift_src = PET_SOURCE_PATH.read_text(encoding="utf-8")
+        for skin in PET_SKINS:
+            self.assertIn(f"case {skin}", swift_src)
+        for snack in PET_SNACKS:
+            self.assertIn(f'"{snack}"', swift_src)
+        for toy in PET_TOYS:
+            self.assertIn(f'"{toy}"', swift_src)
+        for prop in PET_COLLECTIBLES:
+            self.assertIn(f'"{prop}"', swift_src)
+
+        self.assertEqual(resolve_effective_skin("auto", "morning"), "solar")
+        self.assertEqual(resolve_effective_skin("auto", "day"), "synth")
+        self.assertEqual(resolve_effective_skin("auto", "evening"), "vapor")
+        self.assertEqual(resolve_effective_skin("auto", "night"), "frost")
+        self.assertEqual(resolve_effective_skin("amber", "night"), "amber")
+
+    def test_contextual_alert_label_and_multi_alert_scout(self) -> None:
+        self.assertEqual(format_pane_alert_label("!", None), "!")
+        self.assertEqual(format_pane_alert_label("!", {"title": "new session"}), "!")
+        self.assertEqual(format_pane_alert_label("!", {"title": "fix auth bug"}), "! FIX AUTH BUG")
+        self.assertEqual(format_pane_alert_label("READY", {"title": "fix auth bug"}), "✓ FIX AUTH BUG")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                brain = PetBrain("demo", rng=random.Random(3), now_mono=0.0, now_wall=_wall(2026, 12, 10, 14), persist=False)
+                base_alert = {"x": 300.0, "y": 100.0, "mood": "alert", "label": "!", "flip": False, "hide": False, "pane_id": "0"}
+                states_multi = {
+                    "0": {"status": "waiting", "title": "api tests"},
+                    "1": {"status": "waiting", "title": "db schema"},
+                    "2": {"status": "idle"},
+                }
+                res = brain.step(base_alert, panes=self.PANES, states=states_multi, win_rect=self.WIN, now_mono=2.0, now_wall=_wall(2026, 12, 10, 14))
+                self.assertEqual(res["label"], "! API TESTS")
+                self.assertEqual(res["scout_mode"], "alert")
+                self.assertEqual(res["scout_label"], "!")
+                self.assertGreater(res["scout_x"], 400.0)
+
+                # Overdrive triggers orbit mode + coil collectible when 3 panes work
+                base_work = {"x": 300.0, "y": 700.0, "mood": "working", "label": "", "flip": False, "hide": False, "pane_id": "0"}
+                states_od = {
+                    "0": {"status": "working"},
+                    "1": {"status": "working"},
+                    "2": {"status": "working"},
+                }
+                res_od = brain.step(base_work, panes=self.PANES, states=states_od, win_rect=self.WIN, now_mono=5.0, now_wall=_wall(2026, 12, 10, 23))
+                self.assertTrue(res_od["overdrive"])
+                self.assertEqual(res_od["scout_mode"], "orbit")
+                self.assertIn("coil", res_od["props"])
+                self.assertIn("lantern", compute_collectibles(brain.memory, tier=0))
+
+    def test_bonds_memory_and_journal_card_width(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                w = _wall(2026, 12, 10, 10)
+                brain = PetBrain("demo", rng=random.Random(9), now_mono=0.0, now_wall=w, persist=True)
+                self.assertEqual(brain.set_name("Pixel Fox!!"), "PIXELFOX")
+                self.assertEqual(brain.set_skin("vapor"), "vapor")
+                self.assertEqual(brain.record_petted(now_wall=w), 1)
+                self.assertEqual(brain.record_snack("coffee", now_wall=w), "CAFFEINE+")
+                self.assertEqual(brain.record_snack("coffee", now_wall=w), "CAFFEINE+")
+                self.assertEqual(brain.record_snack("ramen", now_wall=w), "UMAMI ♥")
+                self.assertEqual(brain.record_toy("ball", now_wall=w), 1)
+
+                reloaded = load_pet_memory(now_wall=w)
+                self.assertEqual(reloaded["name"], "PIXELFOX")
+                self.assertEqual(reloaded["skin"], "vapor")
+                self.assertEqual(reloaded["snacks_eaten"], 3)
+                self.assertEqual(reloaded["pets_given"], 1)
+                self.assertEqual(reloaded["toys_played"], 1)
+                self.assertIn("mug", reloaded["collectibles"])
+                self.assertIn("bento", reloaded["collectibles"])
+                self.assertIn("yarn", reloaded["collectibles"])
+
+                card = render_pet_journal(reloaded, {"chapter": "groover", "anim": "synth_headphones", "skin": "vapor"}, tier=2, use_color=False)
+                self.assertIn("PIXELFOX", card)
+                self.assertIn("coffee (2)", card)
+                for line in card.splitlines():
+                    self.assertLessEqual(len(line), 64)
+
+    def test_atari_quips_corpus_shuffle_bag_and_chatter_modes(self) -> None:
+        from mogmux.pet_quips import ALL_QUIPS, PET_QUIPS, QUIP_CATEGORIES, pick_quip, total_quip_count
+
+        self.assertGreaterEqual(total_quip_count(), 550)
+        self.assertEqual(total_quip_count(), len(ALL_QUIPS))
+        for cat in QUIP_CATEGORIES:
+            pool = PET_QUIPS[cat]
+            self.assertGreaterEqual(len(pool), 20)
+            self.assertEqual(len(pool), len(set(pool)))
+            for line in pool:
+                self.assertTrue(line.strip())
+                self.assertLessEqual(len(line), 64)
+
+        self.assertIn(pick_quip("idle"), PET_QUIPS["idle"])
+        with self.assertRaises(ValueError):
+            pick_quip("nonexistent")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                w = _wall(2026, 12, 10, 14)
+                brain = PetBrain("demo", rng=random.Random(21), now_mono=0.0, now_wall=w, persist=False)
+
+                # Non-repeating shuffle-bag across 25 idle draws
+                spoken = [brain.next_quip("idle", now_wall=w) for _ in range(25)]
+                self.assertEqual(len(spoken), len(set(spoken)))
+                self.assertEqual(brain.memory["quips_spoken"], 25)
+
+                # Boot quip on first step
+                base_work = {"x": 300.0, "y": 400.0, "mood": "working", "label": "", "flip": False, "hide": False}
+                r_boot = brain.step(base_work, panes=self.PANES, states={"0": {"status": "working"}}, win_rect=self.WIN, now_mono=1.0, now_wall=w)
+                self.assertIn(r_boot["whisper"], PET_QUIPS["boot"])
+
+                # Intermittent chatter fires when next_quip_at elapses
+                brain.set_chatter("chatty", now_mono=10.0, now_wall=w)
+                r_quip = brain.step(base_work, panes=self.PANES, states={"0": {"status": "working"}}, win_rect=self.WIN, now_mono=100.0, now_wall=w)
+                self.assertIn(r_quip["whisper"], PET_QUIPS["working"])
+                self.assertGreaterEqual(r_quip["whisper_ttl"], 4.2)
+
+                # Deep sleep & chatter=off stay quiet
+                brain.set_chatter("off", now_mono=100.0, now_wall=w)
+                self.assertEqual(brain.memory["chatter"], "off")
+                r_silent = brain.step(base_work, panes=self.PANES, states={"0": {"status": "working"}}, win_rect=self.WIN, now_mono=500.0, now_wall=w)
+                self.assertNotIn("whisper", r_silent)
+
+                brain.set_chatter("on", now_mono=500.0, now_wall=w)
+                self.assertEqual(brain.memory["chatter"], "normal")
+                base_idle = {"x": 1100.0, "y": 760.0, "mood": "idle", "label": "", "flip": False, "hide": False}
+                brain.idle_since = 0.0
+                brain.last_mood = "idle"
+                brain.next_quip_at = 1300.0
+                r_sleep = brain.step(base_idle, panes=self.PANES, states={}, win_rect=self.WIN, now_mono=1400.0, now_wall=w)
+                self.assertNotIn("whisper", r_sleep)
 
 
 if __name__ == "__main__":

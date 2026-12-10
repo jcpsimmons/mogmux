@@ -15,12 +15,182 @@ struct PetCommand: Decodable {
     let energy: Double?
     let tier: Int?
     let accent: String?
+    let skin: String?
+    let whisper: String?
+    let whisperTtl: Double?
+    let overdrive: Bool?
+    let workingCount: Int?
+    let winX: Double?
+    let winY: Double?
+    let winW: Double?
+    let winH: Double?
+    let scoutX: Double?
+    let scoutY: Double?
+    let scoutMode: String?
+    let scoutLabel: String?
+    let snack: String?
+    let toy: String?
+    let props: [String]?
+    let travel: String?
 }
 
 struct TrailPoint {
     let x: Double
     let y: Double
     let bornAt: Double
+}
+
+enum ParticleKind {
+    case pixel
+    case heart
+    case dust
+    case packet
+}
+
+struct PixelParticle {
+    var x: Double
+    var y: Double
+    var vx: Double
+    var vy: Double
+    let color: CGColor
+    let size: Double
+    let bornAt: Double
+    let ttl: Double
+    let kind: ParticleKind
+}
+
+enum PetSkin: String, CaseIterable {
+    case synth
+    case amber
+    case gameboy
+    case matrix
+    case vapor
+    case frost
+    case solar
+
+    var palette: [Character: CGColor] {
+        switch self {
+        case .synth:
+            return [
+                "k": CGColor(srgbRed: 0.08, green: 0.06, blue: 0.15, alpha: 1.0),
+                "v": CGColor(srgbRed: 0.48, green: 0.36, blue: 1.00, alpha: 1.0),
+                "l": CGColor(srgbRed: 0.66, green: 0.58, blue: 1.00, alpha: 1.0),
+                "w": CGColor(srgbRed: 0.95, green: 0.93, blue: 1.00, alpha: 1.0),
+                "c": CGColor(srgbRed: 0.00, green: 0.96, blue: 1.00, alpha: 1.0),
+                "m": CGColor(srgbRed: 1.00, green: 0.24, blue: 0.62, alpha: 1.0),
+                "y": CGColor(srgbRed: 1.00, green: 0.75, blue: 0.00, alpha: 1.0),
+                "r": CGColor(srgbRed: 1.00, green: 0.22, blue: 0.28, alpha: 1.0),
+                "g": CGColor(srgbRed: 0.20, green: 0.96, blue: 0.56, alpha: 1.0),
+            ]
+        case .amber:
+            return [
+                "k": CGColor(srgbRed: 0.14, green: 0.06, blue: 0.02, alpha: 1.0),
+                "v": CGColor(srgbRed: 0.85, green: 0.44, blue: 0.04, alpha: 1.0),
+                "l": CGColor(srgbRed: 1.00, green: 0.65, blue: 0.16, alpha: 1.0),
+                "w": CGColor(srgbRed: 1.00, green: 0.93, blue: 0.72, alpha: 1.0),
+                "c": CGColor(srgbRed: 1.00, green: 0.76, blue: 0.10, alpha: 1.0),
+                "m": CGColor(srgbRed: 1.00, green: 0.42, blue: 0.12, alpha: 1.0),
+                "y": CGColor(srgbRed: 1.00, green: 0.88, blue: 0.30, alpha: 1.0),
+                "r": CGColor(srgbRed: 1.00, green: 0.28, blue: 0.14, alpha: 1.0),
+                "g": CGColor(srgbRed: 0.95, green: 0.80, blue: 0.20, alpha: 1.0),
+            ]
+        case .gameboy:
+            return [
+                "k": CGColor(srgbRed: 0.06, green: 0.22, blue: 0.06, alpha: 1.0),
+                "v": CGColor(srgbRed: 0.19, green: 0.38, blue: 0.19, alpha: 1.0),
+                "l": CGColor(srgbRed: 0.55, green: 0.67, blue: 0.06, alpha: 1.0),
+                "w": CGColor(srgbRed: 0.61, green: 0.74, blue: 0.06, alpha: 1.0),
+                "c": CGColor(srgbRed: 0.76, green: 0.88, blue: 0.22, alpha: 1.0),
+                "m": CGColor(srgbRed: 0.55, green: 0.67, blue: 0.06, alpha: 1.0),
+                "y": CGColor(srgbRed: 0.84, green: 0.92, blue: 0.32, alpha: 1.0),
+                "r": CGColor(srgbRed: 0.30, green: 0.52, blue: 0.16, alpha: 1.0),
+                "g": CGColor(srgbRed: 0.61, green: 0.74, blue: 0.06, alpha: 1.0),
+            ]
+        case .matrix:
+            return [
+                "k": CGColor(srgbRed: 0.02, green: 0.08, blue: 0.04, alpha: 1.0),
+                "v": CGColor(srgbRed: 0.06, green: 0.42, blue: 0.18, alpha: 1.0),
+                "l": CGColor(srgbRed: 0.14, green: 0.72, blue: 0.32, alpha: 1.0),
+                "w": CGColor(srgbRed: 0.82, green: 1.00, blue: 0.86, alpha: 1.0),
+                "c": CGColor(srgbRed: 0.18, green: 1.00, blue: 0.48, alpha: 1.0),
+                "m": CGColor(srgbRed: 0.40, green: 1.00, blue: 0.65, alpha: 1.0),
+                "y": CGColor(srgbRed: 0.72, green: 1.00, blue: 0.42, alpha: 1.0),
+                "r": CGColor(srgbRed: 1.00, green: 0.30, blue: 0.38, alpha: 1.0),
+                "g": CGColor(srgbRed: 0.20, green: 1.00, blue: 0.55, alpha: 1.0),
+            ]
+        case .vapor:
+            return [
+                "k": CGColor(srgbRed: 0.12, green: 0.06, blue: 0.20, alpha: 1.0),
+                "v": CGColor(srgbRed: 0.96, green: 0.48, blue: 0.78, alpha: 1.0),
+                "l": CGColor(srgbRed: 1.00, green: 0.70, blue: 0.88, alpha: 1.0),
+                "w": CGColor(srgbRed: 0.98, green: 0.96, blue: 1.00, alpha: 1.0),
+                "c": CGColor(srgbRed: 0.32, green: 0.96, blue: 0.94, alpha: 1.0),
+                "m": CGColor(srgbRed: 1.00, green: 0.32, blue: 0.72, alpha: 1.0),
+                "y": CGColor(srgbRed: 1.00, green: 0.82, blue: 0.45, alpha: 1.0),
+                "r": CGColor(srgbRed: 1.00, green: 0.28, blue: 0.48, alpha: 1.0),
+                "g": CGColor(srgbRed: 0.45, green: 0.96, blue: 0.80, alpha: 1.0),
+            ]
+        case .frost:
+            return [
+                "k": CGColor(srgbRed: 0.05, green: 0.10, blue: 0.20, alpha: 1.0),
+                "v": CGColor(srgbRed: 0.34, green: 0.62, blue: 0.98, alpha: 1.0),
+                "l": CGColor(srgbRed: 0.66, green: 0.84, blue: 1.00, alpha: 1.0),
+                "w": CGColor(srgbRed: 0.95, green: 0.98, blue: 1.00, alpha: 1.0),
+                "c": CGColor(srgbRed: 0.48, green: 0.96, blue: 1.00, alpha: 1.0),
+                "m": CGColor(srgbRed: 0.80, green: 0.64, blue: 1.00, alpha: 1.0),
+                "y": CGColor(srgbRed: 0.92, green: 0.96, blue: 0.72, alpha: 1.0),
+                "r": CGColor(srgbRed: 1.00, green: 0.35, blue: 0.48, alpha: 1.0),
+                "g": CGColor(srgbRed: 0.42, green: 0.98, blue: 0.86, alpha: 1.0),
+            ]
+        case .solar:
+            return [
+                "k": CGColor(srgbRed: 0.16, green: 0.06, blue: 0.12, alpha: 1.0),
+                "v": CGColor(srgbRed: 1.00, green: 0.46, blue: 0.20, alpha: 1.0),
+                "l": CGColor(srgbRed: 1.00, green: 0.72, blue: 0.36, alpha: 1.0),
+                "w": CGColor(srgbRed: 1.00, green: 0.96, blue: 0.88, alpha: 1.0),
+                "c": CGColor(srgbRed: 1.00, green: 0.86, blue: 0.20, alpha: 1.0),
+                "m": CGColor(srgbRed: 1.00, green: 0.22, blue: 0.56, alpha: 1.0),
+                "y": CGColor(srgbRed: 1.00, green: 0.92, blue: 0.42, alpha: 1.0),
+                "r": CGColor(srgbRed: 1.00, green: 0.24, blue: 0.24, alpha: 1.0),
+                "g": CGColor(srgbRed: 0.45, green: 0.96, blue: 0.55, alpha: 1.0),
+            ]
+        }
+    }
+
+    var trailColors: [(CGFloat, CGFloat, CGFloat)] {
+        switch self {
+        case .synth:
+            return [(1.0, 0.18, 0.59), (1.0, 0.48, 0.0), (1.0, 0.85, 0.40), (0.20, 1.0, 0.53), (0.0, 0.96, 1.0), (0.61, 0.36, 1.0)]
+        case .amber:
+            return [(1.0, 0.88, 0.35), (1.0, 0.72, 0.12), (1.0, 0.55, 0.05), (0.90, 0.40, 0.02), (0.72, 0.28, 0.02), (0.50, 0.18, 0.02)]
+        case .gameboy:
+            return [(0.76, 0.88, 0.22), (0.61, 0.74, 0.06), (0.55, 0.67, 0.06), (0.30, 0.52, 0.16), (0.19, 0.38, 0.19), (0.06, 0.22, 0.06)]
+        case .matrix:
+            return [(0.82, 1.0, 0.86), (0.40, 1.0, 0.65), (0.18, 1.0, 0.48), (0.14, 0.72, 0.32), (0.08, 0.52, 0.22), (0.04, 0.32, 0.12)]
+        case .vapor:
+            return [(1.0, 0.45, 0.80), (0.98, 0.68, 0.92), (0.72, 0.62, 1.0), (0.38, 0.88, 1.0), (0.32, 0.96, 0.94), (0.68, 0.42, 0.98)]
+        case .frost:
+            return [(0.95, 0.98, 1.0), (0.68, 0.90, 1.0), (0.48, 0.96, 1.0), (0.34, 0.68, 1.0), (0.52, 0.54, 1.0), (0.28, 0.45, 0.90)]
+        case .solar:
+            return [(1.0, 0.92, 0.42), (1.0, 0.76, 0.22), (1.0, 0.52, 0.15), (1.0, 0.28, 0.36), (1.0, 0.22, 0.56), (0.75, 0.18, 0.68)]
+        }
+    }
+
+    var primaryAccent: CGColor {
+        palette["c"] ?? CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 1.0)
+    }
+
+    var secondaryAccent: CGColor {
+        palette["m"] ?? CGColor(srgbRed: 1.0, green: 0.24, blue: 0.62, alpha: 1.0)
+    }
+}
+
+enum TravelStyle: String {
+    case dash
+    case leap
+    case portal
+    case grapple
+    case jetpack
 }
 
 enum PetMood: String {
@@ -462,6 +632,44 @@ private let sleepDeepFrame: [String] = [
     ".kkkkkkkkkkkkkk.",
 ]
 
+private let purrFrame: [String] = [
+    "................",
+    "..kk........kk..",
+    ".kvmk......kmvk.",
+    ".kvlvkkkkkkvlvk.",
+    ".kvvvvvvvvvvvvk.",
+    ".kvkcckkkkcckvk.",
+    ".kvmvvvvvvvvmvk.",
+    ".kvvvkkmmkkvvvk.",
+    "..kkcccccccckk..",
+    "...kvwwwwwwvk...",
+    "..kkvvwwwwvvkk..",
+    "kmkvvvvvvvvvvk..",
+    "kvkkvvwwwwvvvk..",
+    ".kk.kwwkkwwkk...",
+    "....kkk..kkkk...",
+    "................",
+]
+
+private let startleFrame: [String] = [
+    "..kk........kk..",
+    ".kcmk......kmck.",
+    ".kclmk....kmlck.",
+    ".kvlvvkkkkvvlvk.",
+    ".kvkwwwkkwwwkvk.",
+    ".kvkwwckkcwwkvk.",
+    ".kvkwwwkkwwwkvk.",
+    ".kvvvkkrrkkvvvk.",
+    "..kkvvvvvvvvkk..",
+    "...kcccccccck...",
+    "kmkkvwwwwwwvk...",
+    ".kk.kvwwwwvk....",
+    "....kwwkkwwk....",
+    "....kkk..kkk....",
+    "................",
+    "................",
+]
+
 final class OverlayWindow: NSWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -470,14 +678,37 @@ final class OverlayWindow: NSWindow {
 final class PetCanvasView: NSView {
     var mood: PetMood = .idle
     var currentAnim: PetAnimation = .napCurl
+    var activeSkin: PetSkin = .synth
     var chapter: String = "cozy"
     var energy: Double = 0.75
     var tier: Int = 0
     var accent: String = "day"
     var labelText: String = ""
+    var whisperText: String = ""
+    var whisperStartedAt: Double = 0.0
+    var whisperUntil: Double = 0.0
     var flipSprite: Bool = false
     var isMoving: Bool = false
     var isBlinking: Bool = false
+    var isPurring: Bool = false
+    var isStartled: Bool = false
+    var overdrive: Bool = false
+    var workingCount: Int = 0
+    var gazeDX: Double = 0.0
+    var gazeDY: Double = 0.0
+    var squashX: CGFloat = 1.0
+    var squashY: CGFloat = 1.0
+    var spriteScale: CGFloat = 1.0
+    var activeTravelStyle: TravelStyle? = nil
+    var travelArcY: CGFloat = 0.0
+    var grappleFromScreen: (Double, Double)? = nil
+    var grappleToScreen: (Double, Double)? = nil
+    var grappleProgress: Double = 0.0
+    var portalFromScreen: (Double, Double)? = nil
+    var portalToScreen: (Double, Double)? = nil
+    var portalProgress: Double = 0.0
+    var props: [String] = []
+    var particles: [PixelParticle] = []
     var phase: Double = 0.0
     var animElapsed: Double = 0.0
     var petScreenX: Double = 0.0
@@ -486,15 +717,6 @@ final class PetCanvasView: NSView {
     var windowOriginTopLeftY: Double = 0.0
     var trail: [TrailPoint] = []
     let trailTTL: Double = 0.65
-
-    private let rainbowBands: [(CGFloat, CGFloat, CGFloat)] = [
-        (1.00, 0.18, 0.59),
-        (1.00, 0.48, 0.00),
-        (1.00, 0.85, 0.40),
-        (0.20, 1.00, 0.53),
-        (0.00, 0.96, 1.00),
-        (0.61, 0.36, 1.00),
-    ]
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -511,47 +733,53 @@ final class PetCanvasView: NSView {
         let centerY: CGFloat = CGFloat(petScreenY - windowOriginTopLeftY)
 
         var dxOffset: CGFloat = 0.0
-        var dyOffset: CGFloat = 0.0
+        var dyOffset: CGFloat = travelArcY
         var rotAngle: CGFloat = 0.0
 
-        switch currentAnim {
-        case .jetpackHover:
-            dyOffset = CGFloat(-8.0 + sin(phase * 9.0) * 4.0)
-        case .meditateLevitate:
-            dyOffset = CGFloat(-10.0 + sin(phase * 4.5) * 4.5)
-        case .ufoAbductBeam:
-            dyOffset = CGFloat(-12.0 * abs(sin(animElapsed * 1.4)) + sin(phase * 8.0) * 2.0)
-        case .backflipSpin:
-            let p = (animElapsed * 1.6).truncatingRemainder(dividingBy: 1.0)
-            dyOffset = CGFloat(-22.0 * sin(p * .pi))
-            rotAngle = CGFloat(p * Double.pi * 2.0)
-        case .skateboardOllie:
-            let p = (animElapsed * 1.3).truncatingRemainder(dividingBy: 1.0)
-            let hop = p < 0.45 ? sin((p / 0.45) * .pi) : 0.0
-            dyOffset = CGFloat(-16.0 * hop - 5.0)
-            dxOffset = CGFloat(sin(phase * 3.0) * 4.0)
-        case .jumpJacks:
-            dyOffset = CGFloat(-7.0 * abs(sin(phase * 9.0)))
-        case .chaseLaser:
-            dxOffset = CGFloat(sin(phase * 5.0) * 14.0)
-            dyOffset = CGFloat(abs(cos(phase * 5.0)) * -4.0)
-        case .moonwalkGlide:
-            dxOffset = CGFloat(sin(phase * 4.0) * 10.0)
-        case .bigStretch:
-            dyOffset = 1.0
-        case .confettiPop, .trophyLift:
-            dyOffset = CGFloat(-5.0 * abs(sin(phase * 7.5)))
-        case .napCurl, .loafMode, .stargazeBlanket:
-            dyOffset = (sin(phase * 1.6) > 0.6) ? 1.0 : 0.0
-        default:
-            if isMoving {
-                dyOffset = (Int(phase * 10.0) % 2 == 0) ? -1.5 : 0.0
-            } else if mood == .working {
-                dyOffset = CGFloat(round(sin(phase * (6.0 + 4.0 * energy)) * 1.2))
-            } else if mood == .alert {
-                dyOffset = CGFloat(round(abs(sin(phase * 8.0)) * -3.0))
-            } else if mood == .celebrate {
-                dyOffset = CGFloat(round(abs(sin(phase * 9.0)) * -4.0))
+        if isStartled {
+            dyOffset -= CGFloat(abs(sin(phase * 18.0)) * 7.0)
+        } else if isPurring {
+            dyOffset += CGFloat(sin(phase * 10.0) * 1.8)
+        } else {
+            switch currentAnim {
+            case .jetpackHover:
+                dyOffset += CGFloat(-8.0 + sin(phase * 9.0) * 4.0)
+            case .meditateLevitate:
+                dyOffset += CGFloat(-10.0 + sin(phase * 4.5) * 4.5)
+            case .ufoAbductBeam:
+                dyOffset += CGFloat(-12.0 * abs(sin(animElapsed * 1.4)) + sin(phase * 8.0) * 2.0)
+            case .backflipSpin:
+                let p = (animElapsed * 1.6).truncatingRemainder(dividingBy: 1.0)
+                dyOffset += CGFloat(-22.0 * sin(p * .pi))
+                rotAngle = CGFloat(p * Double.pi * 2.0)
+            case .skateboardOllie:
+                let p = (animElapsed * 1.3).truncatingRemainder(dividingBy: 1.0)
+                let hop = p < 0.45 ? sin((p / 0.45) * .pi) : 0.0
+                dyOffset += CGFloat(-16.0 * hop - 5.0)
+                dxOffset += CGFloat(sin(phase * 3.0) * 4.0)
+            case .jumpJacks:
+                dyOffset += CGFloat(-7.0 * abs(sin(phase * 9.0)))
+            case .chaseLaser:
+                dxOffset += CGFloat(sin(phase * 5.0) * 14.0)
+                dyOffset += CGFloat(abs(cos(phase * 5.0)) * -4.0)
+            case .moonwalkGlide:
+                dxOffset += CGFloat(sin(phase * 4.0) * 10.0)
+            case .bigStretch:
+                dyOffset += 1.0
+            case .confettiPop, .trophyLift:
+                dyOffset += CGFloat(-5.0 * abs(sin(phase * 7.5)))
+            case .napCurl, .loafMode, .stargazeBlanket:
+                dyOffset += (sin(phase * 1.6) > 0.6) ? 1.0 : 0.0
+            default:
+                if isMoving {
+                    dyOffset += (Int(phase * 10.0) % 2 == 0) ? -1.5 : 0.0
+                } else if mood == .working {
+                    dyOffset += CGFloat(round(sin(phase * (6.0 + 4.0 * energy)) * 1.2))
+                } else if mood == .alert {
+                    dyOffset += CGFloat(round(abs(sin(phase * 8.0)) * -3.0))
+                } else if mood == .celebrate {
+                    dyOffset += CGFloat(round(abs(sin(phase * 9.0)) * -4.0))
+                }
             }
         }
 
@@ -560,47 +788,193 @@ final class PetCanvasView: NSView {
         let spriteX: CGFloat = drawCenterX - spriteSize * 0.5
         let spriteY: CGFloat = drawCenterY - spriteSize * 0.5
 
-        // Draw rainbow ribbon behind sprite when moving or running sprint tricks
+        // Grapple beam or portal rings if active during traversal
+        drawTravelFX(ctx: ctx)
+
+        // Draw skin-tinted rainbow ribbon behind sprite when moving or running sprint tricks
         drawRainbowTrail(ctx: ctx)
 
+        // Unlocked desk trinkets resting near home perch when calm/idle
+        if mood == .idle && !isMoving && !isPurring && !isStartled && spriteScale > 0.85 {
+            drawDeskProps(ctx: ctx, cx: centerX, cy: centerY)
+        }
+
+        // Overdrive floor ring under pet when 3+ panes run concurrently
+        if overdrive && spriteScale > 0.85 {
+            let ringAlpha = CGFloat(0.28 + 0.16 * abs(sin(phase * 6.0)))
+            let rw = CGFloat(38.0 + sin(phase * 5.0) * 4.0)
+            ctx.setFillColor(activeSkin.primaryAccent.copy(alpha: ringAlpha) ?? activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: drawCenterX - rw * 0.5, y: centerY + 21.0, width: rw, height: 3.0))
+        }
+
         // Ground shadow (shrinks when levitating / jumping)
-        let shadowScale = max(0.35, 1.0 - abs(dyOffset) / 30.0)
+        let shadowScale = max(0.25, (1.0 - abs(dyOffset) / 36.0) * Double(spriteScale))
         let shadowW = 28.0 * shadowScale
         ctx.setFillColor(CGColor(srgbRed: 0.04, green: 0.02, blue: 0.12, alpha: 0.42 * shadowScale))
         ctx.fill(CGRect(x: drawCenterX - shadowW * 0.5, y: centerY + 23.0, width: shadowW, height: 4.0))
 
         // Background props drawn behind sprite
-        drawBehindProps(ctx: ctx, cx: drawCenterX, cy: drawCenterY, spriteY: spriteY)
+        if spriteScale > 0.55 {
+            drawBehindProps(ctx: ctx, cx: drawCenterX, cy: drawCenterY, spriteY: spriteY)
+        }
 
-        // Choose sprite frame + draw pixels (with optional flip/rotation for backflip)
+        // Choose sprite frame + draw pixels (with optional flip/rotation/squash-stretch)
         let frame = selectSpriteFrame()
         ctx.saveGState()
-        if abs(rotAngle) > 0.01 {
-            ctx.translateBy(x: drawCenterX, y: drawCenterY)
-            ctx.rotate(by: flipSprite ? -rotAngle : rotAngle)
-            ctx.translateBy(x: -drawCenterX, y: -drawCenterY)
+        let sx = squashX * spriteScale
+        let sy = squashY * spriteScale
+        if abs(rotAngle) > 0.01 || abs(sx - 1.0) > 0.01 || abs(sy - 1.0) > 0.01 {
+            ctx.translateBy(x: drawCenterX, y: drawCenterY + 20.0 * (1.0 - sy))
+            if abs(rotAngle) > 0.01 {
+                ctx.rotate(by: flipSprite ? -rotAngle : rotAngle)
+            }
+            ctx.scaleBy(x: sx, y: sy)
+            ctx.translateBy(x: -drawCenterX, y: -(drawCenterY + 20.0 * (1.0 - sy)))
         }
-        drawSprite(ctx: ctx, frame: frame, spriteX: spriteX, spriteY: spriteY, px: px)
-        drawTierEvolution(ctx: ctx, cx: drawCenterX, cy: drawCenterY, spriteX: spriteX, spriteY: spriteY, px: px)
+        if spriteScale > 0.08 {
+            drawSprite(ctx: ctx, frame: frame, spriteX: spriteX, spriteY: spriteY, px: px)
+            drawTierEvolution(ctx: ctx, cx: drawCenterX, cy: drawCenterY, spriteX: spriteX, spriteY: spriteY, px: px)
+        }
         ctx.restoreGState()
 
-        // Foreground props, particles, beams & mood badges
-        drawFrontProps(ctx: ctx, cx: drawCenterX, cy: drawCenterY, spriteX: spriteX, spriteY: spriteY, px: px)
+        // Foreground props, particles, whisper & mood badges
+        if spriteScale > 0.55 && !isPurring && !isStartled {
+            drawFrontProps(ctx: ctx, cx: drawCenterX, cy: drawCenterY, spriteX: spriteX, spriteY: spriteY, px: px)
+        }
+        drawParticles(ctx: ctx)
         drawMoodOverlay(ctx: ctx, centerX: drawCenterX, topY: max(4.0, spriteY - 34.0))
+    }
+
+    private func drawTravelFX(ctx: CGContext) {
+        if let from = grappleFromScreen, let to = grappleToScreen, activeTravelStyle == .grapple {
+            let x0 = CGFloat(from.0 - windowOriginTopLeftX)
+            let y0 = CGFloat(from.1 - windowOriginTopLeftY)
+            let x1 = CGFloat(to.0 - windowOriginTopLeftX)
+            let y1 = CGFloat(to.1 - windowOriginTopLeftY)
+            let reach = CGFloat(min(1.0, grappleProgress / 0.28))
+            let ex = x0 + (x1 - x0) * reach
+            let ey = y0 + (y1 - y0) * reach
+            let segs = 16
+            ctx.setFillColor(activeSkin.primaryAccent)
+            for i in 0...segs {
+                let t = CGFloat(i) / CGFloat(segs)
+                let px = x0 + (ex - x0) * t
+                let py = y0 + (ey - y0) * t
+                ctx.fill(CGRect(x: px - 1.5, y: py - 1.5, width: 3.0, height: 3.0))
+            }
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(CGRect(x: ex - 4, y: ey - 4, width: 8, height: 8))
+        }
+
+        if let pFrom = portalFromScreen, let pTo = portalToScreen, activeTravelStyle == .portal {
+            let fx = CGFloat(pFrom.0 - windowOriginTopLeftX)
+            let fy = CGFloat(pFrom.1 - windowOriginTopLeftY)
+            let tx = CGFloat(pTo.0 - windowOriginTopLeftX)
+            let ty = CGFloat(pTo.1 - windowOriginTopLeftY)
+            if portalProgress < 0.55 {
+                let ring = CGFloat(18.0 * sin(min(1.0, portalProgress / 0.5) * .pi))
+                drawPortalRing(ctx: ctx, cx: fx, cy: fy, radius: max(4.0, ring), color: activeSkin.primaryAccent)
+            }
+            if portalProgress > 0.42 {
+                let q = (portalProgress - 0.42) / 0.58
+                let ring = CGFloat(20.0 * sin(min(1.0, q) * .pi))
+                drawPortalRing(ctx: ctx, cx: tx, cy: ty, radius: max(4.0, ring), color: activeSkin.secondaryAccent)
+            }
+        }
+    }
+
+    private func drawPortalRing(ctx: CGContext, cx: CGFloat, cy: CGFloat, radius: CGFloat, color: CGColor) {
+        ctx.setFillColor(color)
+        for i in 0..<10 {
+            let a = Double(i) * (Double.pi * 2.0 / 10.0) + phase * 8.0
+            let rx = cx + CGFloat(cos(a)) * radius
+            let ry = cy + CGFloat(sin(a)) * radius * 0.65
+            ctx.fill(CGRect(x: rx - 2, y: ry - 2, width: 4, height: 4))
+        }
+    }
+
+    private func drawDeskProps(ctx: CGContext, cx: CGFloat, cy: CGFloat) {
+        for (idx, prop) in props.prefix(3).enumerated() {
+            let offsetX: CGFloat = idx == 0 ? -36.0 : (idx == 1 ? 36.0 : -52.0)
+            let pxPos = cx + offsetX
+            let pyPos = cy + 12.0
+            switch prop {
+            case "mug":
+                ctx.setFillColor(CGColor(srgbRed: 0.94, green: 0.94, blue: 1.0, alpha: 0.9))
+                ctx.fill(CGRect(x: pxPos - 4, y: pyPos, width: 8, height: 8))
+                ctx.setFillColor(activeSkin.secondaryAccent)
+                ctx.fill(CGRect(x: pxPos - 4, y: pyPos + 2, width: 8, height: 2))
+            case "lantern":
+                let glow = CGFloat(0.65 + 0.35 * sin(phase * 4.5))
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.20, alpha: glow))
+                ctx.fill(CGRect(x: pxPos - 4, y: pyPos - 3, width: 8, height: 10))
+                ctx.setFillColor(CGColor(srgbRed: 0.25, green: 0.28, blue: 0.40, alpha: 1.0))
+                ctx.fill(CGRect(x: pxPos - 5, y: pyPos - 4, width: 10, height: 2))
+                ctx.fill(CGRect(x: pxPos - 5, y: pyPos + 7, width: 10, height: 2))
+            case "coil":
+                ctx.setFillColor(activeSkin.primaryAccent)
+                ctx.fill(CGRect(x: pxPos - 3, y: pyPos - 2, width: 6, height: 10))
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.82, blue: 0.15, alpha: 1.0))
+                ctx.fill(CGRect(x: pxPos - 5, y: pyPos, width: 10, height: 2))
+                ctx.fill(CGRect(x: pxPos - 5, y: pyPos + 4, width: 10, height: 2))
+            case "trophy":
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.82, blue: 0.12, alpha: 1.0))
+                ctx.fill(CGRect(x: pxPos - 4, y: pyPos - 1, width: 8, height: 6))
+                ctx.fill(CGRect(x: pxPos - 1.5, y: pyPos + 5, width: 3, height: 4))
+                ctx.fill(CGRect(x: pxPos - 3.5, y: pyPos + 9, width: 7, height: 2))
+            case "bento":
+                ctx.setFillColor(CGColor(srgbRed: 0.96, green: 0.26, blue: 0.45, alpha: 1.0))
+                ctx.fill(CGRect(x: pxPos - 6, y: pyPos + 1, width: 12, height: 8))
+                ctx.setFillColor(CGColor(srgbRed: 0.98, green: 0.96, blue: 0.90, alpha: 1.0))
+                ctx.fill(CGRect(x: pxPos - 4, y: pyPos + 2, width: 5, height: 5))
+            case "yarn":
+                ctx.setFillColor(activeSkin.secondaryAccent)
+                ctx.fill(CGRect(x: pxPos - 4, y: pyPos + 1, width: 8, height: 8))
+                ctx.setFillColor(activeSkin.primaryAccent)
+                ctx.fill(CGRect(x: pxPos - 3, y: pyPos + 4, width: 6, height: 2))
+            case "holo":
+                let hy = pyPos - 4 + CGFloat(sin(phase * 4.0) * 2.0)
+                ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: 0.88))
+                ctx.fill(CGRect(x: pxPos - 5, y: hy, width: 10, height: 2))
+                ctx.fill(CGRect(x: pxPos - 5, y: hy - 3, width: 2, height: 3))
+                ctx.fill(CGRect(x: pxPos - 1, y: hy - 4, width: 2, height: 4))
+                ctx.fill(CGRect(x: pxPos + 3, y: hy - 3, width: 2, height: 3))
+            default:
+                break
+            }
+        }
+    }
+
+    private func drawParticles(ctx: CGContext) {
+        for p in particles {
+            let age = phase - p.bornAt
+            if age < 0 || age >= p.ttl { continue }
+            let alpha = CGFloat(max(0.0, 1.0 - age / p.ttl))
+            let lx = CGFloat(p.x - windowOriginTopLeftX)
+            let ly = CGFloat(p.y - windowOriginTopLeftY)
+            let sz = CGFloat(p.size)
+            ctx.setFillColor(p.color.copy(alpha: alpha) ?? p.color)
+            if p.kind == .heart {
+                ctx.fill(CGRect(x: lx - 3, y: ly - 2, width: 2, height: 2))
+                ctx.fill(CGRect(x: lx + 1, y: ly - 2, width: 2, height: 2))
+                ctx.fill(CGRect(x: lx - 3, y: ly, width: 6, height: 2))
+                ctx.fill(CGRect(x: lx - 1, y: ly + 2, width: 2, height: 2))
+            } else {
+                ctx.fill(CGRect(x: lx - sz * 0.5, y: ly - sz * 0.5, width: sz, height: sz))
+            }
+        }
     }
 
     private func drawTierEvolution(ctx: CGContext, cx: CGFloat, cy: CGFloat, spriteX: CGFloat, spriteY: CGFloat, px: CGFloat) {
         if tier >= 1 && !isMoving && currentAnim != .loafMode {
-            // Subtle gold/cyan companion collar clasp at neck row 9
             let collarY = spriteY + 9.0 * px
             let claspColor = tier >= 3
-                ? CGColor(srgbRed: 0.00, green: 0.96, blue: 1.00, alpha: 0.95)
+                ? activeSkin.primaryAccent
                 : CGColor(srgbRed: 1.00, green: 0.80, blue: 0.15, alpha: 0.95)
             ctx.setFillColor(claspColor)
             ctx.fill(CGRect(x: cx - px, y: collarY, width: px * 2, height: px * 0.8))
         }
         if tier >= 5 && (mood == .celebrate || currentAnim == .trophyLift) {
-            // Tiny pixel crown glint on top tier achievements
             ctx.setFillColor(CGColor(srgbRed: 1.00, green: 0.82, blue: 0.10, alpha: 1.0))
             ctx.fill(CGRect(x: cx - 6, y: spriteY - 3, width: 12, height: 3))
             ctx.fill(CGRect(x: cx - 6, y: spriteY - 6, width: 3, height: 3))
@@ -610,6 +984,12 @@ final class PetCanvasView: NSView {
     }
 
     private func selectSpriteFrame() -> [String] {
+        if isStartled {
+            return startleFrame
+        }
+        if isPurring {
+            return purrFrame
+        }
         if isMoving {
             return (Int(phase * 9.0) % 2 == 0) ? walkFrame0 : walkFrame1
         }
@@ -651,12 +1031,30 @@ final class PetCanvasView: NSView {
 
     private func drawSprite(ctx: CGContext, frame: [String], spriteX: CGFloat, spriteY: CGFloat, px: CGFloat) {
         let shouldFlip = (currentAnim == .moonwalkGlide) ? !flipSprite : flipSprite
+        let skinPal = activeSkin.palette
+        let canGazeShift = !isMoving && !isBlinking && !isPurring && !isStartled && currentAnim != .napCurl && currentAnim != .loafMode
+        let shiftCol = canGazeShift ? Int(round(gazeDX)) * (shouldFlip ? -1 : 1) : 0
+        let shiftRow = canGazeShift ? Int(round(gazeDY)) : 0
         for (rowIdx, row) in frame.enumerated() {
             for (colIdx, ch) in row.enumerated() {
-                guard let color = palette[ch] else { continue }
+                if ch == "w" && canGazeShift && (rowIdx == 5 || rowIdx == 6) && (shiftCol != 0 || shiftRow != 0) {
+                    continue
+                }
+                guard let color = skinPal[ch] else { continue }
                 let drawCol = shouldFlip ? (15 - colIdx) : colIdx
                 ctx.setFillColor(color)
                 ctx.fill(CGRect(x: spriteX + CGFloat(drawCol) * px, y: spriteY + CGFloat(rowIdx) * px, width: px, height: px))
+            }
+        }
+        if canGazeShift && (shiftCol != 0 || shiftRow != 0), let wColor = skinPal["w"] {
+            ctx.setFillColor(wColor)
+            for (rowIdx, row) in frame.enumerated() where rowIdx == 5 || rowIdx == 6 {
+                for (colIdx, ch) in row.enumerated() where ch == "w" {
+                    let nc = max(3, min(12, colIdx + shiftCol))
+                    let nr = max(5, min(7, rowIdx + shiftRow))
+                    let drawCol = shouldFlip ? (15 - nc) : nc
+                    ctx.fill(CGRect(x: spriteX + CGFloat(drawCol) * px, y: spriteY + CGFloat(nr) * px, width: px, height: px))
+                }
             }
         }
     }
@@ -664,7 +1062,8 @@ final class PetCanvasView: NSView {
     private func drawRainbowTrail(ctx: CGContext) {
         guard !trail.isEmpty else { return }
         let bandH: CGFloat = 4.0
-        let totalH: CGFloat = bandH * CGFloat(rainbowBands.count)
+        let bands = activeSkin.trailColors
+        let totalH: CGFloat = bandH * CGFloat(bands.count)
         let blockW: CGFloat = 6.0
 
         for (idx, pt) in trail.enumerated() {
@@ -676,7 +1075,7 @@ final class PetCanvasView: NSView {
             let localX = CGFloat(pt.x - windowOriginTopLeftX) - blockW * 0.5
             let localTopY = CGFloat(pt.y - windowOriginTopLeftY) - totalH * 0.5 + stepWave
 
-            for (bIdx, rgb) in rainbowBands.enumerated() {
+            for (bIdx, rgb) in bands.enumerated() {
                 ctx.setFillColor(CGColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: alpha))
                 ctx.fill(CGRect(x: localX, y: localTopY + CGFloat(bIdx) * bandH, width: blockW, height: bandH))
             }
@@ -688,7 +1087,7 @@ final class PetCanvasView: NSView {
                 let sColor = tw == 0
                     ? CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: alpha)
                     : (tw == 1
-                        ? CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: alpha)
+                        ? (activeSkin.primaryAccent.copy(alpha: alpha) ?? activeSkin.primaryAccent)
                         : CGColor(srgbRed: 1.0, green: 0.85, blue: 0.40, alpha: alpha))
                 ctx.setFillColor(sColor)
                 ctx.fill(CGRect(x: sx, y: sy, width: 3.0, height: 3.0))
@@ -1439,6 +1838,87 @@ final class PetCanvasView: NSView {
                 )
             }
         }
+
+        if !whisperText.isEmpty && phase < whisperUntil {
+            let fullText = String(whisperText.prefix(88))
+            let elapsedW = max(0.0, phase - whisperStartedAt)
+            let revealedCount = min(fullText.count, max(1, Int(elapsedW * 42.0) + 1))
+            let shownText = String(fullText.prefix(revealedCount))
+            let lines = wrapWhisperLines(shownText, maxChars: 26, maxLines: 3)
+            let fullLines = wrapWhisperLines(fullText, maxChars: 26, maxLines: 3)
+            let font = PetCanvasView.resolveBadgeFont(size: 12.5)
+            let lineHeight = ceil(("M" as NSString).size(withAttributes: [.font: font]).height) + 2.0
+            var maxW: CGFloat = 46.0
+            for ln in fullLines {
+                let sz = (ln as NSString).size(withAttributes: [.font: font])
+                maxW = max(maxW, ceil(sz.width))
+            }
+            let bw = min(bounds.width - 6.0, max(54.0, maxW + 18.0))
+            let bh = max(24.0, lineHeight * CGFloat(max(1, fullLines.count)) + 10.0)
+            let bx = max(3.0, min(bounds.width - bw - 3.0, centerX - bw * 0.5))
+            let extraClearance: CGFloat = (mood == .alert) ? (bh + 10.0) : (mood == .celebrate ? (bh + 4.0) : (bh - 16.0))
+            let wy = max(3.0, topY - extraClearance)
+            let rect = CGRect(x: bx, y: wy, width: bw, height: bh)
+            let fade = CGFloat(min(1.0, max(0.0, (whisperUntil - phase) * 2.0)))
+
+            // Double-pixel retro arcade border + dark CRT background + corner accents
+            ctx.setFillColor(CGColor(srgbRed: 0.04, green: 0.03, blue: 0.10, alpha: 0.96 * fade))
+            ctx.fill(rect.insetBy(dx: -3.0, dy: -3.0))
+            ctx.setFillColor(activeSkin.primaryAccent.copy(alpha: 0.94 * fade) ?? activeSkin.primaryAccent)
+            ctx.fill(rect.insetBy(dx: -1.5, dy: -1.5))
+            ctx.setFillColor(CGColor(srgbRed: 0.055, green: 0.047, blue: 0.133, alpha: 0.94 * fade))
+            ctx.fill(rect)
+
+            // Pixel corner notches in secondary accent
+            ctx.setFillColor(activeSkin.secondaryAccent.copy(alpha: 0.9 * fade) ?? activeSkin.secondaryAccent)
+            ctx.fill(CGRect(x: bx - 1.5, y: wy - 1.5, width: 3.0, height: 3.0))
+            ctx.fill(CGRect(x: bx + bw - 1.5, y: wy - 1.5, width: 3.0, height: 3.0))
+
+            // Pointer tail to pet
+            let tailX = max(bx + 8.0, min(bx + bw - 14.0, centerX - 3.0))
+            ctx.setFillColor(activeSkin.primaryAccent.copy(alpha: 0.94 * fade) ?? activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: tailX, y: wy + bh, width: 6.0, height: 4.0))
+            ctx.fill(CGRect(x: tailX + 1.0, y: wy + bh + 4.0, width: 3.0, height: 2.0))
+
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            let textColor = NSColor(srgbRed: 0.96, green: 0.98, blue: 1.00, alpha: fade)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: textColor,
+                .paragraphStyle: style,
+            ]
+            for (idx, line) in lines.enumerated() {
+                let ly = wy + 5.0 + CGFloat(idx) * lineHeight
+                let lineRect = CGRect(x: bx + 6.0, y: ly, width: bw - 12.0, height: lineHeight)
+                (line as NSString).draw(in: lineRect, withAttributes: attrs)
+            }
+        }
+    }
+
+    private func wrapWhisperLines(_ text: String, maxChars: Int = 26, maxLines: Int = 3) -> [String] {
+        let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        if words.isEmpty { return [] }
+        var lines: [String] = []
+        var current = ""
+        for word in words {
+            if current.isEmpty {
+                current = String(word.prefix(maxChars))
+            } else if current.count + 1 + word.count <= maxChars {
+                current += " " + word
+            } else {
+                lines.append(current)
+                if lines.count >= maxLines {
+                    current = ""
+                    break
+                }
+                current = String(word.prefix(maxChars))
+            }
+        }
+        if !current.isEmpty && lines.count < maxLines {
+            lines.append(current)
+        }
+        return lines
     }
 
     private func drawPixelStar(ctx: CGContext, x: CGFloat, y: CGFloat, color: CGColor) {
@@ -1463,6 +1943,175 @@ final class PetCanvasView: NSView {
     }
 }
 
+final class ScoutCanvasView: NSView {
+    var mode: String = "off"
+    var badgeLabel: String = "!"
+    var activeSkin: PetSkin = .synth
+    var phase: Double = 0.0
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+        ctx.setShouldAntialias(false)
+        ctx.interpolationQuality = .none
+
+        let cx = bounds.width * 0.5
+        let bob = CGFloat(sin(phase * 6.5) * 3.0)
+        let cy = bounds.height * 0.5 + 4.0 + bob
+
+        // Radar ring pulse
+        let ringR = CGFloat(12.0 + (phase * 14.0).truncatingRemainder(dividingBy: 10.0))
+        let ringAlpha = CGFloat(max(0.08, 0.55 - Double(ringR - 12.0) / 18.0))
+        ctx.setFillColor(activeSkin.primaryAccent.copy(alpha: ringAlpha) ?? activeSkin.primaryAccent)
+        ctx.fill(CGRect(x: cx - ringR, y: cy - 1, width: 2, height: 2))
+        ctx.fill(CGRect(x: cx + ringR - 2, y: cy - 1, width: 2, height: 2))
+        ctx.fill(CGRect(x: cx - 1, y: cy - ringR * 0.65, width: 2, height: 2))
+
+        // Mini cyber-drone shell + fluttering wings + eye
+        let wingY: CGFloat = (Int(phase * 14.0) % 2 == 0) ? -3.0 : 0.0
+        ctx.setFillColor(activeSkin.secondaryAccent)
+        ctx.fill(CGRect(x: cx - 14, y: cy - 2 + wingY, width: 5, height: 4))
+        ctx.fill(CGRect(x: cx + 9, y: cy - 2 - wingY, width: 5, height: 4))
+
+        ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.07, blue: 0.16, alpha: 1.0))
+        ctx.fill(CGRect(x: cx - 9, y: cy - 7, width: 18, height: 14))
+        ctx.setFillColor(activeSkin.primaryAccent)
+        ctx.fill(CGRect(x: cx - 7, y: cy - 5, width: 14, height: 10))
+        ctx.setFillColor(CGColor(srgbRed: 0.98, green: 0.98, blue: 1.0, alpha: 1.0))
+        ctx.fill(CGRect(x: cx - 3, y: cy - 2, width: 6, height: 4))
+
+        if mode == "alert" {
+            let flash = Int(phase * 5.0) % 2 == 0
+            let bx = cx - 9.0
+            let by = cy - 24.0
+            ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.05, blue: 0.14, alpha: 1.0))
+            ctx.fill(CGRect(x: bx - 1, y: by - 1, width: 20, height: 14))
+            ctx.setFillColor(flash ? CGColor(srgbRed: 1.0, green: 0.72, blue: 0.0, alpha: 0.96) : activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: bx, y: by, width: 18, height: 12))
+            let txt = badgeLabel.isEmpty ? "!" : String(badgeLabel.prefix(2))
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 10.0, weight: .bold),
+                .foregroundColor: NSColor(srgbRed: 0.05, green: 0.04, blue: 0.12, alpha: 1.0),
+            ]
+            let sz = (txt as NSString).size(withAttributes: attrs)
+            (txt as NSString).draw(at: NSPoint(x: bx + (18.0 - sz.width) * 0.5, y: by + (12.0 - sz.height) * 0.5), withAttributes: attrs)
+        }
+    }
+}
+
+final class ToyCanvasView: NSView {
+    var itemKind: String = "ball"
+    var activeSkin: PetSkin = .synth
+    var phase: Double = 0.0
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+        ctx.setShouldAntialias(false)
+        ctx.interpolationQuality = .none
+
+        let cx = bounds.width * 0.5
+        let cy = bounds.height * 0.5
+
+        switch itemKind {
+        case "ball":
+            ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.06, blue: 0.14, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 9, y: cy - 9, width: 18, height: 18))
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: cx - 7, y: cy - 7, width: 14, height: 14))
+            let spin = (Int(phase * 10.0) % 2 == 0) ? CGFloat(-3.0) : CGFloat(1.0)
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(CGRect(x: cx + spin, y: cy - 5, width: 4, height: 10))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.9))
+            ctx.fill(CGRect(x: cx - 5, y: cy - 5, width: 3, height: 3))
+
+        case "yarn":
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(CGRect(x: cx - 8, y: cy - 8, width: 16, height: 16))
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: cx - 6, y: cy - 3, width: 12, height: 2))
+            ctx.fill(CGRect(x: cx - 2, y: cy - 6, width: 2, height: 12))
+
+        case "laser":
+            let r = CGFloat(6.0 + abs(sin(phase * 10.0)) * 4.0)
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.14, blue: 0.30, alpha: 0.38))
+            ctx.fill(CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.25, blue: 0.40, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 4, y: cy - 4, width: 8, height: 8))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.95, blue: 0.95, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 1.5, y: cy - 1.5, width: 3, height: 3))
+
+        case "drone":
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: cx - 12, y: cy - 6, width: 24, height: 3))
+            ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.14, blue: 0.24, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 7, y: cy - 3, width: 14, height: 9))
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(CGRect(x: cx - 3, y: cy, width: 6, height: 3))
+
+        case "coffee":
+            ctx.setFillColor(CGColor(srgbRed: 0.96, green: 0.96, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 6, y: cy - 6, width: 12, height: 13))
+            ctx.setFillColor(activeSkin.secondaryAccent)
+            ctx.fill(CGRect(x: cx - 6, y: cy - 2, width: 12, height: 4))
+
+        case "ramen":
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.56, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 9, y: cy - 1, width: 18, height: 9))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.86, blue: 0.35, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 7, y: cy - 5, width: 14, height: 4))
+
+        case "pizza":
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.78, blue: 0.22, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 7, y: cy - 6, width: 14, height: 4))
+            ctx.fill(CGRect(x: cx - 5, y: cy - 2, width: 10, height: 4))
+            ctx.fill(CGRect(x: cx - 3, y: cy + 2, width: 6, height: 4))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.25, blue: 0.25, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 2, y: cy - 3, width: 3, height: 3))
+
+        case "boba":
+            ctx.setFillColor(CGColor(srgbRed: 0.88, green: 0.72, blue: 1.0, alpha: 0.95))
+            ctx.fill(CGRect(x: cx - 6, y: cy - 4, width: 12, height: 14))
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: cx - 1, y: cy - 11, width: 3, height: 8))
+            ctx.setFillColor(CGColor(srgbRed: 0.10, green: 0.08, blue: 0.16, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 4, y: cy + 5, width: 3, height: 3))
+            ctx.fill(CGRect(x: cx + 1, y: cy + 6, width: 3, height: 3))
+
+        case "battery":
+            ctx.setFillColor(CGColor(srgbRed: 0.20, green: 1.0, blue: 0.55, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 6, y: cy - 6, width: 12, height: 14))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.15, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 3, y: cy - 9, width: 6, height: 3))
+            ctx.fill(CGRect(x: cx - 2, y: cy - 3, width: 4, height: 8))
+
+        case "floppy":
+            ctx.setFillColor(CGColor(srgbRed: 0.28, green: 0.48, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 7, y: cy - 7, width: 14, height: 14))
+            ctx.setFillColor(CGColor(srgbRed: 0.92, green: 0.95, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 4, y: cy - 6, width: 8, height: 5))
+
+        case "sushi":
+            ctx.setFillColor(CGColor(srgbRed: 0.98, green: 0.98, blue: 1.0, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 8, y: cy - 2, width: 16, height: 8))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.42, blue: 0.28, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 8, y: cy - 6, width: 16, height: 4))
+            ctx.setFillColor(CGColor(srgbRed: 0.10, green: 0.14, blue: 0.18, alpha: 1.0))
+            ctx.fill(CGRect(x: cx - 2, y: cy - 6, width: 4, height: 12))
+
+        default:
+            ctx.setFillColor(activeSkin.primaryAccent)
+            ctx.fill(CGRect(x: cx - 5, y: cy - 5, width: 10, height: 10))
+        }
+    }
+}
+
 final class PetOverlayController {
     private let spritePadX: Double = 96.0
     private let spritePadY: Double = 82.0
@@ -1471,6 +2120,10 @@ final class PetOverlayController {
 
     private let window: OverlayWindow
     private let canvas: PetCanvasView
+    private let scoutWindow: OverlayWindow
+    private let scoutCanvas: ScoutCanvasView
+    private let toyWindow: OverlayWindow
+    private let toyCanvas: ToyCanvasView
 
     private var currentX: Double = 0.0
     private var currentY: Double = 0.0
@@ -1479,6 +2132,7 @@ final class PetOverlayController {
     private var hasPosition: Bool = false
     private var isHidden: Bool = true
     private var explicitFlip: Bool? = nil
+    private var winRect: (Double, Double, Double, Double)? = nil
     private var tickCount: Int = 0
     private var trail: [TrailPoint] = []
     private var animSwitchAt: Double = 0.0
@@ -1489,6 +2143,70 @@ final class PetOverlayController {
     private var blinkUntil: Double = 0.0
     private var cycleCounter: Int = 0
     private var timer: Timer?
+
+    // Cursor awareness & interactions
+    private var prevMouseCG: (Double, Double)? = nil
+    private var prevMouseDX: Double = 0.0
+    private var rubTimestamps: [Double] = []
+    private var purrUntil: Double = 0.0
+    private var lastPetEmitAt: Double = -10.0
+    private var startleUntil: Double = 0.0
+    private var hoverNearStart: Double? = nil
+    private var dodgeOffsetX: Double = 0.0
+    private var dodgeTargetX: Double = 0.0
+
+    // Travel FX state
+    private var travelStyle: TravelStyle? = nil
+    private var travelStartPhase: Double = 0.0
+    private var travelDuration: Double = 0.55
+    private var travelFrom: (Double, Double) = (0.0, 0.0)
+    private var travelTo: (Double, Double) = (0.0, 0.0)
+    private var portalMidDone: Bool = false
+    private var pendingTravelHint: TravelStyle? = nil
+
+    // Scout Bit state
+    private var scoutMode: String = "off"
+    private var scoutX: Double = 0.0
+    private var scoutY: Double = 0.0
+    private var scoutTargetX: Double = 0.0
+    private var scoutTargetY: Double = 0.0
+    private var scoutHasPos: Bool = false
+
+    // Snack Toss & Interactive Toy state
+    private var activeSnack: String? = nil
+    private var snackStartPhase: Double = 0.0
+    private var snackFrom: (Double, Double) = (0.0, 0.0)
+    private var activeToy: String? = nil
+    private var toyUntil: Double = 0.0
+    private var toyX: Double = 0.0
+    private var toyY: Double = 0.0
+    private var toyVX: Double = 140.0
+    private var toyVY: Double = -110.0
+    private var toyHits: Int = 0
+    private var nextLaserHopAt: Double = 0.0
+
+    private static func makeAuxWindow(size: Double) -> OverlayWindow {
+        let win = OverlayWindow(
+            contentRect: NSRect(x: 0, y: 0, width: size, height: size),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        win.isOpaque = false
+        win.backgroundColor = .clear
+        win.hasShadow = false
+        win.ignoresMouseEvents = true
+        win.level = .floating
+        win.collectionBehavior = [
+            .canJoinAllSpaces,
+            .stationary,
+            .ignoresCycle,
+            .fullScreenAuxiliary,
+        ]
+        win.isReleasedWhenClosed = false
+        win.orderOut(nil)
+        return win
+    }
 
     init() {
         let rect = NSRect(x: 0, y: 0, width: 192.0, height: 164.0)
@@ -1514,6 +2232,19 @@ final class PetOverlayController {
         canvas = PetCanvasView(frame: NSRect(x: 0, y: 0, width: 192.0, height: 164.0))
         window.contentView = canvas
         window.orderOut(nil)
+
+        scoutWindow = PetOverlayController.makeAuxWindow(size: 68.0)
+        scoutCanvas = ScoutCanvasView(frame: NSRect(x: 0, y: 0, width: 68.0, height: 68.0))
+        scoutWindow.contentView = scoutCanvas
+
+        toyWindow = PetOverlayController.makeAuxWindow(size: 56.0)
+        toyCanvas = ToyCanvasView(frame: NSRect(x: 0, y: 0, width: 56.0, height: 56.0))
+        toyWindow.contentView = toyCanvas
+    }
+
+    private func emitEvent(_ jsonLine: String) {
+        fputs(jsonLine + "\n", stdout)
+        fflush(stdout)
     }
 
     func start() {
@@ -1529,6 +2260,9 @@ final class PetOverlayController {
         if cmd.hide == true {
             trail.removeAll(keepingCapacity: true)
             canvas.trail = []
+            cancelToy(emitDone: false)
+            scoutWindow.orderOut(nil)
+            toyWindow.orderOut(nil)
             if !isHidden {
                 isHidden = true
                 window.orderOut(nil)
@@ -1536,7 +2270,24 @@ final class PetOverlayController {
             return
         }
 
+        if let wx = cmd.winX, let wy = cmd.winY, let ww = cmd.winW, let wh = cmd.winH,
+           wx.isFinite, wy.isFinite, ww > 40.0, wh > 40.0 {
+            winRect = (wx, wy, ww, wh)
+        }
+
+        if let rawSkin = cmd.skin, let parsedSkin = PetSkin(rawValue: rawSkin) {
+            canvas.activeSkin = parsedSkin
+            scoutCanvas.activeSkin = parsedSkin
+            toyCanvas.activeSkin = parsedSkin
+        }
+
+        if let tr = cmd.travel, let style = TravelStyle(rawValue: tr) {
+            pendingTravelHint = style
+        }
+
         if let nx = cmd.x, let ny = cmd.y, nx.isFinite, ny.isFinite {
+            let prevTX = targetX
+            let prevTY = targetY
             targetX = nx
             targetY = ny
             if !hasPosition || isHidden || hypot(targetX - currentX, targetY - currentY) > 2200.0 {
@@ -1544,6 +2295,10 @@ final class PetOverlayController {
                 currentY = ny
                 hasPosition = true
                 trail.removeAll(keepingCapacity: true)
+                travelStyle = nil
+            } else if activeToy == nil && travelStyle == nil && hypot(nx - prevTX, ny - prevTY) >= 90.0 {
+                startTravel(toX: nx, toY: ny, hint: pendingTravelHint)
+                pendingTravelHint = nil
             }
         }
 
@@ -1576,6 +2331,49 @@ final class PetOverlayController {
         if let acc = cmd.accent {
             canvas.accent = acc
         }
+        if let od = cmd.overdrive {
+            canvas.overdrive = od
+        }
+        if let wc = cmd.workingCount {
+            canvas.workingCount = max(0, wc)
+        }
+        if let props = cmd.props {
+            canvas.props = props
+        }
+        if let w = cmd.whisper, !w.isEmpty {
+            canvas.whisperText = w
+            canvas.whisperStartedAt = canvas.phase
+            canvas.whisperUntil = canvas.phase + max(1.0, cmd.whisperTtl ?? 4.5)
+        }
+
+        if let sMode = cmd.scoutMode {
+            scoutMode = sMode
+            scoutCanvas.mode = sMode
+        }
+        if let sLbl = cmd.scoutLabel {
+            scoutCanvas.badgeLabel = sLbl
+        }
+        if let sx = cmd.scoutX, let sy = cmd.scoutY, sx.isFinite, sy.isFinite {
+            scoutTargetX = sx
+            scoutTargetY = sy
+            if !scoutHasPos {
+                scoutX = sx
+                scoutY = sy
+                scoutHasPos = true
+            }
+        }
+
+        if canvas.mood == .alert {
+            cancelToy(emitDone: false)
+            dodgeTargetX = 0.0
+        }
+
+        if let sn = cmd.snack, !sn.isEmpty {
+            startSnackToss(sn)
+        }
+        if let ty = cmd.toy, !ty.isEmpty, canvas.mood != .alert {
+            startToyPlay(ty)
+        }
 
         if let rawTrick = cmd.trick, let parsedTrick = PetAnimation(rawValue: rawTrick) {
             canvas.currentAnim = parsedTrick
@@ -1602,6 +2400,100 @@ final class PetOverlayController {
             updateWindowBounds()
             window.orderFrontRegardless()
             canvas.needsDisplay = true
+        }
+    }
+
+    private func startTravel(toX: Double, toY: Double, hint: TravelStyle?) {
+        let dist = hypot(toX - currentX, toY - currentY)
+        var style = hint ?? [.dash, .leap, .grapple, .jetpack].randomElement() ?? .dash
+        if style == .portal && dist < 180.0 {
+            style = .leap
+        }
+        travelStyle = style
+        travelStartPhase = canvas.phase
+        travelFrom = (currentX, currentY)
+        travelTo = (toX, toY)
+        portalMidDone = false
+        canvas.activeTravelStyle = style
+        switch style {
+        case .dash: travelDuration = 0.42
+        case .leap: travelDuration = 0.62
+        case .portal: travelDuration = 0.72
+        case .grapple: travelDuration = 0.56
+        case .jetpack: travelDuration = 0.65
+        }
+        if style == .grapple {
+            canvas.grappleFromScreen = travelFrom
+            canvas.grappleToScreen = travelTo
+            canvas.grappleProgress = 0.0
+        } else if style == .portal {
+            canvas.portalFromScreen = travelFrom
+            canvas.portalToScreen = travelTo
+            canvas.portalProgress = 0.0
+        }
+    }
+
+    private func startSnackToss(_ snackName: String) {
+        activeSnack = snackName
+        snackStartPhase = canvas.phase
+        let wr = winRect ?? (currentX - 240.0, currentY - 180.0, 480.0, 260.0)
+        let dir: Double = (currentX > wr.0 + wr.2 * 0.5) ? -1.0 : 1.0
+        snackFrom = (currentX + dir * 130.0, max(wr.1 + 24.0, currentY - 120.0))
+        toyCanvas.itemKind = snackName
+        toyWindow.orderFrontRegardless()
+    }
+
+    private func startToyPlay(_ toyName: String) {
+        activeToy = toyName
+        toyUntil = canvas.phase + 16.0
+        toyHits = 0
+        let wr = winRect ?? (currentX - 240.0, currentY - 180.0, 480.0, 260.0)
+        toyX = wr.0 + wr.2 * 0.35
+        toyY = wr.1 + wr.3 * 0.45
+        toyVX = (toyName == "drone") ? 130.0 : 195.0
+        toyVY = -140.0
+        nextLaserHopAt = canvas.phase
+        toyCanvas.itemKind = toyName
+        toyWindow.orderFrontRegardless()
+    }
+
+    private func cancelToy(emitDone: Bool) {
+        guard let toyName = activeToy else { return }
+        activeToy = nil
+        if activeSnack == nil {
+            toyWindow.orderOut(nil)
+        }
+        if emitDone {
+            emitEvent("{\"event\":\"toy_done\",\"toy\":\"\(toyName)\",\"hits\":\(toyHits)}")
+        }
+    }
+
+    private func spawnBurst(x: Double, y: Double, count: Int, kind: ParticleKind = .pixel, color: CGColor? = nil) {
+        let baseColors: [CGColor] = [
+            canvas.activeSkin.primaryAccent,
+            canvas.activeSkin.secondaryAccent,
+            CGColor(srgbRed: 1.0, green: 0.85, blue: 0.25, alpha: 1.0),
+        ]
+        for i in 0..<count {
+            let ang = Double.random(in: 0...(Double.pi * 2.0))
+            let spd = Double.random(in: 24.0...85.0)
+            let c = color ?? baseColors[i % baseColors.count]
+            canvas.particles.append(
+                PixelParticle(
+                    x: x,
+                    y: y,
+                    vx: kind == .heart ? Double.random(in: -18.0...18.0) : cos(ang) * spd,
+                    vy: kind == .heart ? Double.random(in: -48.0 ... -24.0) : (kind == .dust ? Double.random(in: -22.0 ... -6.0) : sin(ang) * spd - 12.0),
+                    color: c,
+                    size: kind == .dust ? 4.0 : 3.0,
+                    bornAt: canvas.phase,
+                    ttl: kind == .heart ? 0.95 : 0.52,
+                    kind: kind
+                )
+            )
+        }
+        if canvas.particles.count > 70 {
+            canvas.particles.removeFirst(canvas.particles.count - 70)
         }
     }
 
@@ -1645,14 +2537,242 @@ final class PetOverlayController {
         }
     }
 
+    private func stepCursorPhysics(nowPhase: Double, primaryHeight: Double) {
+        let mouseLoc = NSEvent.mouseLocation
+        let mx = Double(mouseLoc.x)
+        let my = primaryHeight - Double(mouseLoc.y)
+        let dt = 1.0 / 45.0
+
+        var mdx = 0.0
+        var mdy = 0.0
+        if let prev = prevMouseCG {
+            mdx = mx - prev.0
+            mdy = my - prev.1
+        }
+        prevMouseCG = (mx, my)
+        let mDistMove = hypot(mdx, mdy)
+        let mSpeed = mDistMove / dt
+
+        let distToPet = hypot(mx - currentX, my - currentY)
+        let baseAnchorDist = hypot(mx - targetX, my - targetY)
+
+        // Eye gaze tracking when cursor is nearby
+        if distToPet < 220.0 && distToPet > 4.0 {
+            let gx = max(-1.0, min(1.0, (mx - currentX) / 48.0))
+            let gy = max(-1.0, min(1.0, (my - currentY) / 48.0))
+            canvas.gazeDX += (gx - canvas.gazeDX) * 0.25
+            canvas.gazeDY += (gy - canvas.gazeDY) * 0.25
+        } else {
+            canvas.gazeDX *= 0.85
+            canvas.gazeDY *= 0.85
+        }
+
+        // Zero-click mouse petting (rub horizontal back-and-forth over sprite)
+        rubTimestamps.removeAll { (nowPhase - $0) > 1.4 }
+        if distToPet < 48.0 && abs(mdx) > 1.5 {
+            if prevMouseDX != 0.0 && ((mdx > 0.0 && prevMouseDX < 0.0) || (mdx < 0.0 && prevMouseDX > 0.0)) {
+                rubTimestamps.append(nowPhase)
+            }
+            prevMouseDX = mdx
+        } else if distToPet >= 70.0 {
+            prevMouseDX = 0.0
+        }
+
+        if rubTimestamps.count >= 4 {
+            rubTimestamps.removeAll()
+            purrUntil = nowPhase + 2.8
+            canvas.whisperText = "PURR ♥"
+            canvas.whisperStartedAt = nowPhase
+            canvas.whisperUntil = nowPhase + 2.4
+            spawnBurst(x: currentX, y: currentY - 12.0, count: 6, kind: .heart, color: canvas.activeSkin.secondaryAccent)
+            if (nowPhase - lastPetEmitAt) >= 3.5 {
+                lastPetEmitAt = nowPhase
+                emitEvent("{\"event\":\"petted\"}")
+            }
+        }
+        canvas.isPurring = nowPhase < purrUntil
+
+        // Fast flick startle
+        if distToPet < 55.0 && mSpeed > 2600.0 && canvas.mood != .alert && !canvas.isPurring && nowPhase >= startleUntil {
+            startleUntil = nowPhase + 0.70
+            canvas.squashX = 0.86
+            canvas.squashY = 1.18
+            spawnBurst(x: currentX, y: currentY - 18.0, count: 4, kind: .pixel)
+        }
+        canvas.isStartled = nowPhase < startleUntil
+
+        // Smart courtesy dodge when cursor rests over pet while not alerting/playing
+        if baseAnchorDist < 34.0 && mSpeed < 160.0 && canvas.mood != .alert && !canvas.isPurring && activeToy == nil {
+            if hoverNearStart == nil {
+                hoverNearStart = nowPhase
+            } else if (nowPhase - hoverNearStart!) >= 0.75 && dodgeTargetX == 0.0 {
+                var shift = (mx <= targetX) ? 62.0 : -62.0
+                if let wr = winRect {
+                    let cand = targetX + shift
+                    if cand < wr.0 + 44.0 || cand > wr.0 + wr.2 - 44.0 {
+                        shift = -shift
+                    }
+                    let clamped = min(max(targetX + shift, wr.0 + 40.0), wr.0 + wr.2 - 40.0)
+                    dodgeTargetX = clamped - targetX
+                } else {
+                    dodgeTargetX = shift
+                }
+            }
+        } else {
+            hoverNearStart = nil
+            if distToPet > 110.0 && baseAnchorDist > 90.0 {
+                dodgeTargetX = 0.0
+            }
+        }
+        dodgeOffsetX += (dodgeTargetX - dodgeOffsetX) * 0.16
+    }
+
+    private func stepParticles(nowPhase: Double) {
+        let dt = 1.0 / 45.0
+        for idx in canvas.particles.indices {
+            canvas.particles[idx].x += canvas.particles[idx].vx * dt
+            canvas.particles[idx].y += canvas.particles[idx].vy * dt
+            if canvas.particles[idx].kind == .pixel || canvas.particles[idx].kind == .dust {
+                canvas.particles[idx].vy += 90.0 * dt
+            }
+        }
+        canvas.particles.removeAll { (nowPhase - $0.bornAt) >= $0.ttl }
+
+        if canvas.overdrive && tickCount % 8 == 0 && !canvas.isMoving {
+            canvas.particles.append(
+                PixelParticle(
+                    x: currentX + Double.random(in: -16.0...16.0),
+                    y: currentY + 14.0,
+                    vx: Double.random(in: -8.0...8.0),
+                    vy: -42.0,
+                    color: (tickCount % 16 == 0) ? canvas.activeSkin.primaryAccent : canvas.activeSkin.secondaryAccent,
+                    size: 3.0,
+                    bornAt: nowPhase,
+                    ttl: 0.65,
+                    kind: .packet
+                )
+            )
+        }
+    }
+
+    private func stepAuxWindows(nowPhase: Double, primaryHeight: Double) {
+        // 1. Snack toss arc
+        if let snackName = activeSnack {
+            let p = (nowPhase - snackStartPhase) / 0.85
+            if p >= 1.0 {
+                activeSnack = nil
+                if activeToy == nil {
+                    toyWindow.orderOut(nil)
+                }
+                canvas.squashX = 1.18
+                canvas.squashY = 0.84
+                spawnBurst(x: currentX, y: currentY - 6.0, count: 6, kind: .pixel)
+                spawnBurst(x: currentX, y: currentY - 14.0, count: 3, kind: .heart, color: canvas.activeSkin.secondaryAccent)
+                emitEvent("{\"event\":\"snack_eaten\",\"snack\":\"\(snackName)\"}")
+            } else {
+                let sx = snackFrom.0 + (currentX - snackFrom.0) * p
+                let arc = -68.0 * sin(p * .pi)
+                let sy = snackFrom.1 + ((currentY - 6.0) - snackFrom.1) * p + arc
+                let w = 56.0
+                let ox = sx - w * 0.5
+                let oy = primaryHeight - (sy + w * 0.5)
+                toyWindow.setFrame(NSRect(x: ox, y: oy, width: w, height: w), display: false)
+                toyCanvas.phase = nowPhase
+                toyCanvas.needsDisplay = true
+            }
+        } else if let toyName = activeToy {
+            if nowPhase >= toyUntil || canvas.mood == .alert {
+                cancelToy(emitDone: nowPhase >= toyUntil)
+            } else {
+                let wr = winRect ?? (targetX - 240.0, targetY - 180.0, 480.0, 260.0)
+                let dt = 1.0 / 45.0
+                if toyName == "laser" {
+                    if nowPhase >= nextLaserHopAt {
+                        toyX = wr.0 + Double.random(in: 50.0...max(60.0, wr.2 - 50.0))
+                        toyY = wr.1 + Double.random(in: 60.0...max(70.0, wr.3 - 45.0))
+                        nextLaserHopAt = nowPhase + 1.15
+                    }
+                } else {
+                    if toyName == "ball" || toyName == "yarn" {
+                        toyVY += 280.0 * dt
+                    } else if toyName == "drone" {
+                        toyVY = sin(nowPhase * 4.5) * 65.0
+                    }
+                    toyX += toyVX * dt
+                    toyY += toyVY * dt
+                    let leftB = wr.0 + 28.0
+                    let rightB = wr.0 + wr.2 - 28.0
+                    let topB = wr.1 + 42.0
+                    let botB = wr.1 + wr.3 - 26.0
+                    if toyX < leftB { toyX = leftB; toyVX = abs(toyVX) }
+                    if toyX > rightB { toyX = rightB; toyVX = -abs(toyVX) }
+                    if toyY < topB { toyY = topB; toyVY = abs(toyVY) }
+                    if toyY > botB {
+                        toyY = botB
+                        toyVY = (toyName == "ball") ? -max(140.0, abs(toyVY) * 0.86) : -abs(toyVY) * 0.65
+                        toyVX *= 0.96
+                    }
+                }
+                if hypot(toyX - currentX, toyY - currentY) < 28.0 {
+                    toyHits += 1
+                    let dir = (toyX >= currentX) ? 1.0 : -1.0
+                    toyVX = dir * Double.random(in: 200.0...280.0)
+                    toyVY = -Double.random(in: 170.0...240.0)
+                    nextLaserHopAt = nowPhase
+                    canvas.squashX = 1.22
+                    canvas.squashY = 0.82
+                    spawnBurst(x: toyX, y: toyY, count: 6, kind: .pixel)
+                }
+                let w = 56.0
+                toyWindow.setFrame(NSRect(x: toyX - w * 0.5, y: primaryHeight - (toyY + w * 0.5), width: w, height: w), display: false)
+                toyCanvas.phase = nowPhase
+                toyCanvas.needsDisplay = true
+            }
+        }
+
+        // 2. Scout Bit window
+        if scoutMode == "alert" || scoutMode == "orbit" {
+            let destX: Double
+            let destY: Double
+            if scoutMode == "alert" && scoutHasPos {
+                destX = scoutTargetX
+                destY = scoutTargetY
+            } else {
+                destX = currentX + cos(nowPhase * 1.9) * 54.0
+                destY = currentY - 20.0 + sin(nowPhase * 3.8) * 14.0
+                if !scoutHasPos {
+                    scoutX = destX
+                    scoutY = destY
+                    scoutHasPos = true
+                }
+            }
+            scoutX += (destX - scoutX) * 0.16
+            scoutY += (destY - scoutY) * 0.16
+            let sw = 68.0
+            scoutWindow.setFrame(NSRect(x: scoutX - sw * 0.5, y: primaryHeight - (scoutY + sw * 0.5), width: sw, height: sw), display: false)
+            if !scoutWindow.isVisible {
+                scoutWindow.orderFrontRegardless()
+            }
+            scoutCanvas.phase = nowPhase
+            scoutCanvas.needsDisplay = true
+        } else if scoutWindow.isVisible {
+            scoutWindow.orderOut(nil)
+        }
+    }
+
     private func step() {
         guard !isHidden, hasPosition else { return }
 
         tickCount += 1
         canvas.phase += 1.0 / 45.0
         let nowPhase = canvas.phase
+        let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1080.0)
         canvas.animElapsed = max(0.0, nowPhase - animStartedAt)
         trail.removeAll { (nowPhase - $0.bornAt) >= trailTTL }
+
+        // Smooth squash-and-stretch decay back to (1, 1)
+        canvas.squashX += (1.0 - canvas.squashX) * 0.18
+        canvas.squashY += (1.0 - canvas.squashY) * 0.18
 
         if nowPhase >= nextBlinkAt {
             blinkUntil = nowPhase + 0.16
@@ -1666,13 +2786,100 @@ final class PetOverlayController {
             }
         }
 
-        let dx = targetX - currentX
-        let dy = targetY - currentY
+        stepCursorPhysics(nowPhase: nowPhase, primaryHeight: primaryHeight)
+        stepParticles(nowPhase: nowPhase)
+        stepAuxWindows(nowPhase: nowPhase, primaryHeight: primaryHeight)
+
+        // Handle active travel FX or normal movement
+        var goalX = targetX + dodgeOffsetX
+        var goalY = targetY
+        if activeToy != nil && canvas.mood != .alert {
+            goalX = toyX
+            goalY = toyY
+        }
+
+        if let st = travelStyle {
+            let p = min(1.0, (nowPhase - travelStartPhase) / travelDuration)
+            let prevX = currentX
+            let prevY = currentY
+            switch st {
+            case .leap:
+                let dist = hypot(travelTo.0 - travelFrom.0, travelTo.1 - travelFrom.1)
+                currentX = travelFrom.0 + (travelTo.0 - travelFrom.0) * p
+                currentY = travelFrom.1 + (travelTo.1 - travelFrom.1) * p
+                canvas.travelArcY = CGFloat(-min(90.0, dist * 0.26) * sin(p * .pi))
+                if p < 0.2 {
+                    canvas.squashX = 0.85; canvas.squashY = 1.22
+                } else if p > 0.85 {
+                    canvas.squashX = 1.24; canvas.squashY = 0.78
+                }
+            case .portal:
+                canvas.portalProgress = p
+                if p < 0.45 {
+                    canvas.spriteScale = CGFloat(max(0.05, 1.0 - p / 0.45))
+                } else {
+                    if !portalMidDone {
+                        portalMidDone = true
+                        currentX = travelTo.0
+                        currentY = travelTo.1
+                        spawnBurst(x: currentX, y: currentY, count: 8, kind: .pixel, color: canvas.activeSkin.secondaryAccent)
+                    }
+                    canvas.spriteScale = CGFloat(min(1.0, (p - 0.45) / 0.45))
+                }
+            case .grapple:
+                canvas.grappleProgress = p
+                if p >= 0.28 {
+                    let q = (p - 0.28) / 0.72
+                    currentX = travelFrom.0 + (travelTo.0 - travelFrom.0) * q
+                    currentY = travelFrom.1 + (travelTo.1 - travelFrom.1) * q
+                }
+            case .jetpack:
+                currentX = travelFrom.0 + (travelTo.0 - travelFrom.0) * p
+                currentY = travelFrom.1 + (travelTo.1 - travelFrom.1) * p
+                canvas.travelArcY = CGFloat(-42.0 * sin(p * .pi))
+                if tickCount % 2 == 0 {
+                    spawnBurst(x: currentX, y: currentY + 14.0, count: 2, kind: .pixel, color: CGColor(srgbRed: 1.0, green: 0.62, blue: 0.12, alpha: 1.0))
+                }
+            case .dash:
+                currentX = travelFrom.0 + (travelTo.0 - travelFrom.0) * p
+                currentY = travelFrom.1 + (travelTo.1 - travelFrom.1) * p
+                canvas.squashX = 1.18; canvas.squashY = 0.88
+            }
+            if abs(travelTo.0 - travelFrom.0) > 3.0 {
+                canvas.flipSprite = travelTo.0 < travelFrom.0
+            }
+            if st != .portal {
+                appendTrailSegment(fromX: prevX, fromY: prevY, toX: currentX, toY: currentY, bornAt: nowPhase)
+            }
+            canvas.isMoving = true
+            if p >= 1.0 {
+                if st == .leap {
+                    spawnBurst(x: currentX, y: currentY + 18.0, count: 5, kind: .dust, color: CGColor(srgbRed: 0.85, green: 0.92, blue: 1.0, alpha: 0.85))
+                }
+                travelStyle = nil
+                canvas.activeTravelStyle = nil
+                canvas.travelArcY = 0.0
+                canvas.spriteScale = 1.0
+                canvas.grappleFromScreen = nil
+                canvas.grappleToScreen = nil
+                canvas.portalFromScreen = nil
+                canvas.portalToScreen = nil
+                currentX = travelTo.0
+                currentY = travelTo.1
+            }
+            updateWindowBounds()
+            canvas.needsDisplay = true
+            return
+        }
+
+        let dx = goalX - currentX
+        let dy = goalY - currentY
         let dist = hypot(dx, dy)
 
         if dist > 1.0 {
-            let energyBoost = (canvas.mood == .alert || canvas.mood == .celebrate) ? 1.0 : canvas.energy
-            let speed = max(dist * (0.14 + 0.12 * energyBoost), 2.8 + 2.2 * energyBoost)
+            let energyBoost = (canvas.mood == .alert || canvas.mood == .celebrate || activeToy != nil) ? 1.0 : canvas.energy
+            let mult = (activeToy != nil) ? 0.22 : (0.14 + 0.12 * energyBoost)
+            let speed = max(dist * mult, 2.8 + 2.2 * energyBoost)
             let move = min(dist, speed)
             let prevX = currentX
             let prevY = currentY
@@ -1689,12 +2896,12 @@ final class PetOverlayController {
         }
 
         if dist > 0.0 {
-            currentX = targetX
-            currentY = targetY
+            currentX = goalX
+            currentY = goalY
         }
 
         canvas.isMoving = false
-        if let flip = explicitFlip {
+        if activeToy == nil, let flip = explicitFlip {
             canvas.flipSprite = flip
         }
 
@@ -1712,9 +2919,12 @@ final class PetOverlayController {
     }
 
     private func updateWindowBounds() {
-        var minX = currentX - spritePadX
-        var maxX = currentX + spritePadX
-        var minY = currentY - spritePadY
+        let hasWhisper = !canvas.whisperText.isEmpty && canvas.phase < canvas.whisperUntil
+        let padX = hasWhisper ? max(spritePadX, 168.0) : spritePadX
+        let padTop = hasWhisper ? max(spritePadY, 124.0) : spritePadY
+        var minX = currentX - padX
+        var maxX = currentX + padX
+        var minY = currentY - padTop
         var maxY = currentY + spritePadY
 
         for pt in trail {
@@ -1722,6 +2932,24 @@ final class PetOverlayController {
             maxX = max(maxX, pt.x + 16.0)
             minY = min(minY, pt.y - 24.0)
             maxY = max(maxY, pt.y + 24.0)
+        }
+        for part in canvas.particles {
+            minX = min(minX, part.x - 8.0)
+            maxX = max(maxX, part.x + 8.0)
+            minY = min(minY, part.y - 8.0)
+            maxY = max(maxY, part.y + 8.0)
+        }
+        if let gFrom = canvas.grappleFromScreen, let gTo = canvas.grappleToScreen, travelStyle == .grapple {
+            minX = min(minX, min(gFrom.0, gTo.0) - 24.0)
+            maxX = max(maxX, max(gFrom.0, gTo.0) + 24.0)
+            minY = min(minY, min(gFrom.1, gTo.1) - 24.0)
+            maxY = max(maxY, max(gFrom.1, gTo.1) + 24.0)
+        }
+        if let pFrom = canvas.portalFromScreen, let pTo = canvas.portalToScreen, travelStyle == .portal {
+            minX = min(minX, min(pFrom.0, pTo.0) - 32.0)
+            maxX = max(maxX, max(pFrom.0, pTo.0) + 32.0)
+            minY = min(minY, min(pFrom.1, pTo.1) - 32.0)
+            maxY = max(maxY, max(pFrom.1, pTo.1) + 32.0)
         }
 
         let width = max(192.0, ceil(maxX - minX))
@@ -1745,6 +2973,7 @@ private func startStdinReader(controller: PetOverlayController) {
         var buffer = Data()
         var chunk = [UInt8](repeating: 0, count: 4096)
         let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
 
         while true {
             let count = Darwin.read(STDIN_FILENO, &chunk, chunk.count)

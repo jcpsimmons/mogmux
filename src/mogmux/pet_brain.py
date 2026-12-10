@@ -7,6 +7,7 @@ import json
 import math
 import os
 import random
+import re
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
@@ -14,6 +15,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from mogmux.pet_quips import (
+    ALL_QUIPS,
+    PET_QUIPS,
+    QUIP_CATEGORIES,
+    total_quip_count,
+)
 from mogmux.state import _safe_segment, normalize_pane_id, state_dir
 
 PET_ANIMATION_GROUPS: dict[str, tuple[str, ...]] = {
@@ -255,6 +262,160 @@ _VIBE_CHAPTER_BIAS: dict[str, tuple[str, ...]] = {
     "arcade": ("tinkerer", "groover", "explorer", "observer"),
 }
 
+PET_SKINS: tuple[str, ...] = (
+    "synth",
+    "amber",
+    "gameboy",
+    "matrix",
+    "vapor",
+    "frost",
+    "solar",
+)
+PET_SKIN_CHOICES: tuple[str, ...] = (*PET_SKINS, "auto")
+
+PET_SNACKS: tuple[str, ...] = (
+    "coffee",
+    "ramen",
+    "pizza",
+    "boba",
+    "battery",
+    "floppy",
+    "sushi",
+)
+SNACK_REACTIONS: dict[str, tuple[str, float]] = {
+    "coffee": ("CAFFEINE+", 0.16),
+    "ramen": ("UMAMI ♥", 0.14),
+    "pizza": ("CHEESY!", 0.14),
+    "boba": ("BOBA POP", 0.12),
+    "battery": ("+9000V ⚡", 0.20),
+    "floppy": ("SAVED!", 0.10),
+    "sushi": ("FRESH ★", 0.14),
+}
+
+PET_TOYS: tuple[str, ...] = ("ball", "laser", "yarn", "drone")
+PET_TRAVEL_STYLES: tuple[str, ...] = (
+    "auto",
+    "dash",
+    "leap",
+    "portal",
+    "grapple",
+    "jetpack",
+)
+CHATTER_MODES: dict[str, tuple[float, float] | None] = {
+    "off": None,
+    "quiet": (120.0, 240.0),
+    "normal": (45.0, 110.0),
+    "chatty": (18.0, 40.0),
+}
+
+PET_COLLECTIBLES: dict[str, str] = {
+    "mug": "Espresso Mug (5+ turns or 1+ snack)",
+    "lantern": "Night Owl Lantern (late-night session)",
+    "coil": "Overdrive Coil (3+ panes working at once)",
+    "trophy": "Clean Sweep Trophy (10+ alerts cleared)",
+    "bento": "Pixel Bento (3+ snacks fed)",
+    "yarn": "Synth Yarn Ball (1+ play or 3+ pets)",
+    "holo": "Overlord Holocrown (Tier 5 / 1B+ tokens)",
+}
+_FEATURED_COLLECTIBLE_ORDER: tuple[str, ...] = (
+    "holo",
+    "coil",
+    "lantern",
+    "trophy",
+    "mug",
+    "bento",
+    "yarn",
+)
+_GENERIC_PANE_TITLES: frozenset[str] = frozenset(
+    {
+        "",
+        "new session",
+        "mogmux",
+        "bash",
+        "zsh",
+        "fish",
+        "sh",
+        "agent",
+        "terminal",
+    }
+)
+
+
+def resolve_effective_skin(skin: str | None, period: str) -> str:
+    """Resolve explicit skin or ``auto`` circadian skin into a valid skin ID."""
+    cleaned = str(skin or "synth").strip().lower()
+    if cleaned == "auto":
+        return {
+            "morning": "solar",
+            "day": "synth",
+            "evening": "vapor",
+            "night": "frost",
+        }.get(period, "synth")
+    return cleaned if cleaned in PET_SKINS else "synth"
+
+
+def sanitize_pet_name(raw: str | None) -> str:
+    """Normalize a custom CyberPet name to uppercase ASCII ``[A-Z0-9_-]`` (max 12)."""
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "", str(raw or "").strip()).upper()
+    return cleaned[:12] if cleaned else "MOG"
+
+
+def compute_collectibles(memory: Mapping[str, Any], *, tier: int = 0) -> list[str]:
+    """Compute unlocked CyberPet collectible IDs in canonical order."""
+    unlocked: set[str] = set()
+    raw_existing = memory.get("collectibles")
+    if isinstance(raw_existing, list):
+        for item in raw_existing:
+            s = str(item or "").strip().lower()
+            if s in PET_COLLECTIBLES:
+                unlocked.add(s)
+
+    turns = int(memory.get("turns_witnessed", 0) or 0)
+    alerts = int(memory.get("alerts_resolved", 0) or 0)
+    snacks = int(memory.get("snacks_eaten", 0) or 0)
+    pets = int(memory.get("pets_given", 0) or 0)
+    toys = int(memory.get("toys_played", 0) or 0)
+    overdrives = int(memory.get("overdrives_seen", 0) or 0)
+    late_nights = memory.get("late_night_dates")
+    has_night = isinstance(late_nights, list) and len(late_nights) > 0
+
+    if turns >= 5 or snacks >= 1:
+        unlocked.add("mug")
+    if has_night:
+        unlocked.add("lantern")
+    if overdrives >= 1:
+        unlocked.add("coil")
+    if alerts >= 10:
+        unlocked.add("trophy")
+    if snacks >= 3:
+        unlocked.add("bento")
+    if toys >= 1 or pets >= 3:
+        unlocked.add("yarn")
+    if tier >= 5:
+        unlocked.add("holo")
+
+    return [key for key in PET_COLLECTIBLES if key in unlocked]
+
+
+def format_pane_alert_label(
+    base_label: str,
+    pane_state: Mapping[str, Any] | None,
+) -> str:
+    """Enrich an alert/done badge with a concise pane title when meaningful."""
+    if not isinstance(pane_state, Mapping):
+        return base_label
+    raw_title = str(pane_state.get("title") or "").strip()
+    if raw_title.lower() in _GENERIC_PANE_TITLES:
+        return base_label
+    compact = " ".join(raw_title.upper().split())
+    if not compact:
+        return base_label
+    prefix = "✓ " if base_label == "READY" else "! "
+    budget = 14 - len(prefix)
+    if len(compact) > budget:
+        compact = compact[:budget].rstrip()
+    return f"{prefix}{compact}" if compact else base_label
+
 
 def circadian_period(local_hour: int) -> str:
     """Map local clock hour (0..23) to ``morning``, ``day``, ``evening``, or ``night``."""
@@ -356,17 +517,61 @@ def _normalize_memory(raw: Any, *, now_wall: float | None = None) -> dict[str, A
         vibe_date = today
         raw_vibe = daily_vibe_for_date(today)
 
-    return {
-        "version": 1,
+    raw_skin = str(mapping.get("skin") or "synth").strip().lower()
+    skin = raw_skin if raw_skin in PET_SKIN_CHOICES else "synth"
+    raw_chatter = str(mapping.get("chatter") or "normal").strip().lower()
+    chatter = raw_chatter if raw_chatter in CHATTER_MODES else "normal"
+    name = sanitize_pet_name(mapping.get("name"))
+
+    fav_raw = mapping.get("favorite_snacks")
+    fav_snacks: dict[str, int] = {}
+    if isinstance(fav_raw, Mapping):
+        for k, v in fav_raw.items():
+            sk = str(k or "").strip().lower()
+            if sk in PET_SNACKS and not isinstance(v, bool):
+                try:
+                    cnt = max(0, int(v))
+                except (TypeError, ValueError):
+                    cnt = 0
+                if cnt > 0:
+                    fav_snacks[sk] = cnt
+
+    nights_raw = mapping.get("late_night_dates")
+    late_nights: list[str] = []
+    if isinstance(nights_raw, list):
+        seen_n: set[str] = set()
+        for item in nights_raw:
+            s = str(item or "").strip()
+            if s and s not in seen_n:
+                seen_n.add(s)
+                late_nights.append(s)
+    if len(late_nights) > 90:
+        late_nights = late_nights[-90:]
+
+    base_mem: dict[str, Any] = {
+        "version": 2,
+        "name": name,
+        "skin": skin,
+        "chatter": chatter,
         "born_at": born_at,
         "days_seen": days,
         "turns_witnessed": _int_field("turns_witnessed"),
         "alerts_resolved": _int_field("alerts_resolved"),
         "tricks_performed": _int_field("tricks_performed"),
+        "pets_given": _int_field("pets_given"),
+        "snacks_eaten": _int_field("snacks_eaten"),
+        "favorite_snacks": fav_snacks,
+        "toys_played": _int_field("toys_played"),
+        "overdrives_seen": _int_field("overdrives_seen"),
+        "quips_spoken": _int_field("quips_spoken"),
+        "late_night_dates": late_nights,
         "longest_grind_sec": round(longest_grind, 1),
         "daily_vibe_date": vibe_date,
         "daily_vibe": raw_vibe,
+        "collectibles": mapping.get("collectibles") if isinstance(mapping.get("collectibles"), list) else [],
     }
+    base_mem["collectibles"] = compute_collectibles(base_mem, tier=0)
+    return base_mem
 
 
 def load_pet_memory(*, now_wall: float | None = None) -> dict[str, Any]:
@@ -521,6 +726,144 @@ class PetBrain:
         self._last_state_flush_ts: float = -999.0
         self._last_energy_ts: float = mono
         self._memory_dirty: bool = False
+        self._overdrive_active: bool = False
+        self._greeted: bool = False
+        self._last_travel_pos: tuple[float, float] | None = None
+        self._queued_whisper: tuple[str, float] | None = None
+        self.recent_quips: list[str] = []
+        self.quip_bags: dict[str, list[str]] = {}
+        self.next_quip_at: float = self._schedule_next_quip(mono)
+
+    def _schedule_next_quip(self, mono: float) -> float:
+        mode = str(self.memory.get("chatter") or "normal")
+        window = CHATTER_MODES.get(mode, CHATTER_MODES["normal"])
+        if window is None:
+            return mono + 86400.0
+        lo, hi = window
+        return mono + self.rng.uniform(lo, hi)
+
+    @staticmethod
+    def quip_ttl_for(text: str) -> float:
+        return round(min(7.5, max(4.2, 2.8 + len(text) * 0.065)), 1)
+
+    def next_quip(
+        self,
+        category: str | None = None,
+        *,
+        now_wall: float | None = None,
+    ) -> str:
+        cat = str(category or "").strip().lower()
+        if not cat or cat == "any":
+            key = "any"
+            pool = ALL_QUIPS
+        else:
+            if cat not in PET_QUIPS:
+                raise ValueError(
+                    f"Unknown quip category {category!r}. Valid: any, {', '.join(QUIP_CATEGORIES)}"
+                )
+            key = cat
+            pool = PET_QUIPS[cat]
+
+        bag = self.quip_bags.get(key, [])
+        pool_set = set(pool)
+        bag = [q for q in bag if q in pool_set]
+        if not bag:
+            bag = list(pool)
+            self.rng.shuffle(bag)
+
+        recent_tail = set(self.recent_quips)
+        idx = 0
+        for i, cand in enumerate(bag):
+            if cand not in recent_tail:
+                idx = i
+                break
+        chosen = bag.pop(idx)
+        self.quip_bags[key] = bag
+        self.recent_quips.append(chosen)
+        if len(self.recent_quips) > 48:
+            del self.recent_quips[:-48]
+        self.memory["quips_spoken"] = int(self.memory.get("quips_spoken", 0)) + 1
+        self._memory_dirty = True
+        _ = now_wall
+        return chosen
+
+    def set_chatter(
+        self,
+        mode: str,
+        *,
+        now_mono: float | None = None,
+        now_wall: float | None = None,
+    ) -> str:
+        cleaned = str(mode or "").strip().lower()
+        if cleaned == "on":
+            cleaned = "normal"
+        if cleaned not in CHATTER_MODES:
+            raise ValueError(
+                f"Unknown chatter mode {mode!r}. Valid: on, {', '.join(CHATTER_MODES)}"
+            )
+        mono = float(time.monotonic() if now_mono is None else now_mono)
+        self.memory["chatter"] = cleaned
+        self.next_quip_at = self._schedule_next_quip(mono)
+        self._flush_memory(now_wall=now_wall)
+        return cleaned
+
+    def _flush_memory(self, *, now_wall: float | None = None) -> None:
+        self.tier = resolve_companion_tier(self.memory)
+        self.memory["collectibles"] = compute_collectibles(self.memory, tier=self.tier)
+        self._memory_dirty = True
+        if self.persist:
+            try:
+                self.memory = save_pet_memory(self.memory, now_wall=now_wall)
+                self._memory_dirty = False
+            except OSError:
+                pass
+
+    def queue_whisper(self, text: str, ttl: float = 3.5) -> None:
+        cleaned = str(text or "").strip()
+        if cleaned:
+            self._queued_whisper = (cleaned[:88], max(1.0, float(ttl)))
+
+    def record_petted(self, *, now_wall: float | None = None) -> int:
+        self.memory["pets_given"] = int(self.memory.get("pets_given", 0)) + 1
+        self.energy = min(1.0, self.energy + 0.05)
+        self._flush_memory(now_wall=now_wall)
+        return int(self.memory["pets_given"])
+
+    def record_snack(self, snack: str, *, now_wall: float | None = None) -> str:
+        cleaned = str(snack or "ramen").strip().lower()
+        if cleaned not in SNACK_REACTIONS:
+            cleaned = "ramen"
+        whisper, boost = SNACK_REACTIONS[cleaned]
+        self.memory["snacks_eaten"] = int(self.memory.get("snacks_eaten", 0)) + 1
+        favs = dict(self.memory.get("favorite_snacks") or {})
+        favs[cleaned] = int(favs.get(cleaned, 0)) + 1
+        self.memory["favorite_snacks"] = favs
+        self.energy = min(1.0, self.energy + boost)
+        self._flush_memory(now_wall=now_wall)
+        return whisper
+
+    def record_toy(self, toy: str = "ball", *, now_wall: float | None = None) -> int:
+        _ = toy
+        self.memory["toys_played"] = int(self.memory.get("toys_played", 0)) + 1
+        self.energy = min(1.0, self.energy + 0.08)
+        self._flush_memory(now_wall=now_wall)
+        return int(self.memory["toys_played"])
+
+    def set_skin(self, skin: str, *, now_wall: float | None = None) -> str:
+        cleaned = str(skin or "").strip().lower()
+        if cleaned not in PET_SKIN_CHOICES:
+            raise ValueError(
+                f"Unknown skin {skin!r}. Valid: {', '.join(PET_SKIN_CHOICES)}"
+            )
+        self.memory["skin"] = cleaned
+        self._flush_memory(now_wall=now_wall)
+        return cleaned
+
+    def set_name(self, name: str, *, now_wall: float | None = None) -> str:
+        cleaned = sanitize_pet_name(name)
+        self.memory["name"] = cleaned
+        self._flush_memory(now_wall=now_wall)
+        return cleaned
 
     def _pick_initial_chapter(self, now_wall: float) -> str:
         vibe = str(self.memory.get("daily_vibe") or "cozy")
@@ -853,6 +1196,80 @@ class PetBrain:
         self.last_anchor_x = px
         return px, py, flip
 
+    def _compute_scout_target(
+        self,
+        *,
+        mood: str,
+        primary_pane_id: Any,
+        overdrive: bool,
+        panes: Sequence[Mapping[str, Any]],
+        states: Mapping[str, Mapping[str, Any]],
+        win_rect: tuple[float, float, float, float] | None,
+    ) -> dict[str, Any]:
+        """Compute auxiliary Scout Bit mode & coordinates for multi-alert awareness."""
+        if win_rect is not None and len(win_rect) == 4 and float(win_rect[2]) > 0 and float(win_rect[3]) > 0:
+            wr = (float(win_rect[0]), float(win_rect[1]), float(win_rect[2]), float(win_rect[3]))
+            max_col = 0
+            max_row = 0
+            for p in panes:
+                try:
+                    max_col = max(max_col, int(p.get("pane_x") or 0) + max(0, int(p.get("pane_columns") or 0)))
+                    max_row = max(max_row, int(p.get("pane_y") or 0) + max(0, int(p.get("pane_rows") or 0)))
+                except (TypeError, ValueError):
+                    continue
+            norm_primary = normalize_pane_id(primary_pane_id) if primary_pane_id is not None else ""
+            candidates = [p for p in panes if not p.get("is_plugin") and not p.get("is_suppressed")]
+            secondary_waiting: list[tuple[Mapping[str, Any], str]] = []
+            secondary_done: list[tuple[Mapping[str, Any], str]] = []
+            for pane in candidates:
+                if pane.get("is_focused"):
+                    continue
+                pid = normalize_pane_id(pane.get("id"))
+                if not pid or pid == norm_primary:
+                    continue
+                st = states.get(pid, {})
+                if st.get("status") == "waiting":
+                    secondary_waiting.append((pane, "!"))
+                elif st.get("flash_mode") == "done":
+                    secondary_done.append((pane, "✓"))
+            picked = secondary_waiting[0] if secondary_waiting else (secondary_done[0] if secondary_done else None)
+            if picked is not None:
+                pane, badge = picked
+                left, top, right, bottom = _pane_rect_local(pane, wr, max_col, max_row)
+                sx, sy = _clamp_window_coords(
+                    right - min(36.0, max(12.0, (right - left) * 0.2)),
+                    top + min(40.0, max(12.0, (bottom - top) * 0.25)),
+                    wr,
+                )
+                return {
+                    "scout_mode": "alert",
+                    "scout_x": sx,
+                    "scout_y": sy,
+                    "scout_label": badge,
+                }
+        if overdrive or (mood in ("working", "celebrate") and self.tier >= 3):
+            return {"scout_mode": "orbit"}
+        return {"scout_mode": "off"}
+
+    def _choose_travel_style(self, x: float, y: float, mood: str) -> str | None:
+        if self._last_travel_pos is None:
+            self._last_travel_pos = (x, y)
+            return None
+        dist = math.hypot(x - self._last_travel_pos[0], y - self._last_travel_pos[1])
+        self._last_travel_pos = (x, y)
+        if dist < 90.0:
+            return None
+        if mood == "alert":
+            return self.rng.choice(("dash", "grapple", "leap"))
+        choices = ["dash", "leap", "grapple", "jetpack"]
+        if dist >= 240.0:
+            choices.append("portal")
+        return self.rng.choice(choices)
+
+    def _featured_props(self, collectibles: Sequence[str]) -> list[str]:
+        present = [k for k in _FEATURED_COLLECTIBLE_ORDER if k in collectibles]
+        return present[:3]
+
     def step(
         self,
         base_target: dict[str, Any],
@@ -887,10 +1304,48 @@ class PetBrain:
                     if nid:
                         state_map[nid] = item
 
+        # Record late-night attendance once per day
+        if period == "night":
+            today_str = datetime.fromtimestamp(wall).strftime("%Y-%m-%d")
+            nights = list(self.memory.get("late_night_dates") or [])
+            if today_str not in nights:
+                nights.append(today_str)
+                if len(nights) > 90:
+                    nights = nights[-90:]
+                self.memory["late_night_dates"] = nights
+                self._memory_dirty = True
+
         working_count = sum(1 for st in state_map.values() if st.get("status") == "working")
+        overdrive = working_count >= 3
+        if overdrive and not self._overdrive_active:
+            self.memory["overdrives_seen"] = int(self.memory.get("overdrives_seen", 0)) + 1
+            self._memory_dirty = True
+            if str(self.memory.get("chatter") or "normal") != "off":
+                self.queue_whisper(self.next_quip("overdrive", now_wall=wall), 5.2)
+            else:
+                self.queue_whisper(f"{working_count}X OVERDRIVE", 4.0)
+        self._overdrive_active = overdrive
+
         mood = str(out.get("mood") or "idle")
         dt = max(0.0, mono - self._last_energy_ts)
         self._last_energy_ts = mono
+
+        if not self._greeted and mood != "alert":
+            self._greeted = True
+            if str(self.memory.get("chatter") or "normal") != "off":
+                boot_line = self.next_quip("boot", now_wall=wall)
+                self.queue_whisper(boot_line, 4.8)
+            else:
+                pet_name = sanitize_pet_name(self.memory.get("name"))
+                self.queue_whisper(f"{pet_name} ONLINE", 3.2)
+            if str(self.memory.get("chatter") or "normal") != "off":
+                self.next_quip_at = self._schedule_next_quip(mono)
+
+        # Contextual alert badge from pane title when meaningful
+        if mood == "alert" and out.get("pane_id") is not None:
+            apid = normalize_pane_id(out.get("pane_id"))
+            if apid in state_map:
+                out["label"] = format_pane_alert_label(str(out.get("label") or "!"), state_map[apid])
 
         # Update timescale timers (real-time dt-based exponential smoothing)
         if mood == "idle":
@@ -958,12 +1413,66 @@ class PetBrain:
             out["y"] = ny
             out["flip"] = nflip
 
+        travel = self._choose_travel_style(float(out.get("x") or 0.0), float(out.get("y") or 0.0), mood)
+        if travel is not None:
+            out["travel"] = travel
+
+        scout_info = self._compute_scout_target(
+            mood=mood,
+            primary_pane_id=out.get("pane_id"),
+            overdrive=overdrive,
+            panes=panes,
+            states=state_map,
+            win_rect=win_rect,
+        )
+        out.update(scout_info)
+
+        self.tier = resolve_companion_tier(self.memory)
+        collectibles = compute_collectibles(self.memory, tier=self.tier)
+        if collectibles != self.memory.get("collectibles"):
+            self.memory["collectibles"] = collectibles
+            self._memory_dirty = True
+
         self.energy = round(max(0.25, min(1.0, self.energy)), 3)
+        eff_skin = resolve_effective_skin(self.memory.get("skin", "synth"), period)
+        chatter_mode = str(self.memory.get("chatter") or "normal")
+        if chatter_mode != "off" and mono >= self.next_quip_at and self._queued_whisper is None:
+            if mood == "idle" and self.idle_stage(mono) == "deep_sleep":
+                self.next_quip_at = mono + 30.0
+            elif mood == "alert" and self.alert_urgency_stage(mono) != "dramatic":
+                self.next_quip_at = mono + 12.0
+            else:
+                if mood == "alert":
+                    q_cat = "alert"
+                elif mood == "celebrate":
+                    q_cat = "celebrate"
+                elif period == "night" and mood in ("idle", "working") and self.rng.random() < 0.4:
+                    q_cat = "night"
+                elif overdrive:
+                    q_cat = "overdrive"
+                elif mood == "working":
+                    q_cat = "working"
+                else:
+                    q_cat = "idle"
+                line = self.next_quip(q_cat, now_wall=wall)
+                self.queue_whisper(line, self.quip_ttl_for(line))
+                self.next_quip_at = self._schedule_next_quip(mono)
+
         out["anim"] = self.current_anim
         out["chapter"] = self.chapter
         out["energy"] = self.energy
         out["tier"] = self.tier
         out["accent"] = accent
+        out["skin"] = eff_skin
+        out["overdrive"] = overdrive
+        out["working_count"] = working_count
+        out["chatter"] = chatter_mode
+        out["props"] = self._featured_props(collectibles)
+        if self._queued_whisper is not None:
+            w_text, w_ttl = self._queued_whisper
+            out["whisper"] = w_text
+            out["whisper_ttl"] = w_ttl
+            self._queued_whisper = None
 
         if self.persist:
             if self._memory_dirty and (mono - self._last_mem_flush_ts) >= 15.0:
@@ -977,6 +1486,11 @@ class PetBrain:
                 self._last_state_flush_ts = mono
                 snap = {
                     "session": self.session,
+                    "name": self.memory.get("name", "MOG"),
+                    "skin": eff_skin,
+                    "chatter": chatter_mode,
+                    "quips_spoken": self.memory.get("quips_spoken", 0),
+                    "quip_corpus_size": total_quip_count(),
                     "mood": mood,
                     "anim": self.current_anim,
                     "chapter": self.chapter,
@@ -986,6 +1500,11 @@ class PetBrain:
                     "idle_stage": self.idle_stage(mono) if mood == "idle" else None,
                     "energy": self.energy,
                     "tier": self.tier,
+                    "overdrive": overdrive,
+                    "collectibles": collectibles,
+                    "pets_given": self.memory.get("pets_given", 0),
+                    "snacks_eaten": self.memory.get("snacks_eaten", 0),
+                    "toys_played": self.memory.get("toys_played", 0),
                     "turns_witnessed": self.memory.get("turns_witnessed", 0),
                     "alerts_resolved": self.memory.get("alerts_resolved", 0),
                     "days_seen": len(self.memory.get("days_seen", ())),
@@ -997,3 +1516,64 @@ class PetBrain:
                     pass
 
         return out
+
+
+def render_pet_journal(
+    memory: Mapping[str, Any],
+    live_state: Mapping[str, Any] | None = None,
+    *,
+    tier: int | None = None,
+    use_color: bool = True,
+) -> str:
+    """Render a compact <=64-col CyberPet companion memory & collectibles card."""
+    live = live_state if isinstance(live_state, Mapping) else {}
+    eff_tier = resolve_companion_tier(memory) if tier is None else max(0, min(5, int(tier)))
+    collectibles = compute_collectibles(memory, tier=eff_tier)
+    name = sanitize_pet_name(memory.get("name"))
+    skin = str(live.get("skin") or memory.get("skin") or "synth")
+    vibe = str(live.get("daily_vibe") or memory.get("daily_vibe") or "cozy")
+    chapter = str(live.get("chapter") or "idle")
+    anim = str(live.get("anim") or "nap_curl")
+    days = len(memory.get("days_seen", ()))
+    turns = int(memory.get("turns_witnessed", 0) or 0)
+    alerts = int(memory.get("alerts_resolved", 0) or 0)
+    pets = int(memory.get("pets_given", 0) or 0)
+    snacks = int(memory.get("snacks_eaten", 0) or 0)
+    toys = int(memory.get("toys_played", 0) or 0)
+    quips = int(memory.get("quips_spoken", 0) or 0)
+    chatter = str(live.get("chatter") or memory.get("chatter") or "normal")
+    favs = memory.get("favorite_snacks")
+    fav_str = "none"
+    if isinstance(favs, Mapping) and favs:
+        top_snack = max(favs.items(), key=lambda kv: (int(kv[1]), kv[0]))[0]
+        fav_str = f"{top_snack} ({int(favs[top_snack])})"
+
+    c_cyan = "\x1b[38;2;0;245;255m" if use_color else ""
+    c_gold = "\x1b[38;2;255;214;74m" if use_color else ""
+    c_pink = "\x1b[38;2;255;78;214m" if use_color else ""
+    c_dim = "\x1b[2m" if use_color else ""
+    c_rst = "\x1b[0m" if use_color else ""
+
+    inner = 60
+    bar = "+" + ("-" * inner) + "+"
+
+    def _row(text: str) -> str:
+        plain = text[:inner]
+        return f"| {plain:<{inner - 2}} |"
+
+    lines = [
+        f"{c_cyan}{bar}{c_rst}",
+        f"{c_gold}{_row(f'CYBERPET JOURNAL :: {name}   TIER {eff_tier}/5   DAYS {days}')}{c_rst}",
+        f"{c_cyan}{bar}{c_rst}",
+        _row(f"Skin: {skin:<10} Vibe: {vibe:<10} Chapter: {chapter}"),
+        _row(f"Anim: {anim:<18} Fav Snack: {fav_str}"),
+        _row(f"Turns: {turns:<6} Alerts: {alerts:<6} Pets: {pets:<5} Play: {toys}"),
+        _row(f"Snacks: {snacks:<5} Talk: {chatter:<7} Quips: {quips} ({total_quip_count()} bank)"),
+        f"{c_pink}{_row('COLLECTIBLES (' + str(len(collectibles)) + '/' + str(len(PET_COLLECTIBLES)) + ')')}{c_rst}",
+    ]
+    for key, desc in PET_COLLECTIBLES.items():
+        mark = "[x]" if key in collectibles else "[ ]"
+        prefix = c_gold if key in collectibles else c_dim
+        lines.append(f"{prefix}{_row(f'{mark} {desc}')}{c_rst}")
+    lines.append(f"{c_cyan}{bar}{c_rst}")
+    return "\n".join(lines)

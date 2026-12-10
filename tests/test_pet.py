@@ -653,6 +653,140 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 self.assertEqual(rc3, 0)
                 self.assertIn(json.loads(out_rand.getvalue())["trick"], PET_ANIMATIONS)
 
+    def test_interactive_pet_cli_actions_and_daemon_event_flow(self) -> None:
+        from mogmux.pet import _consume_pet_actions, queue_pet_action
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                # feed / play / say / pat / skin / mood / name / journal CLI
+                for argv, key, val in (
+                    (["feed", "coffee", "-s", "demo", "--json"], "snack", "coffee"),
+                    (["play", "ball", "-s", "demo", "--json"], "toy", "ball"),
+                    (["say", "ship", "it!", "-s", "demo", "--json"], "text", "ship it!"),
+                    (["skin", "vapor", "-s", "demo", "--json"], "skin", "vapor"),
+                    (["mood", "groover", "-s", "demo", "--json"], "chapter", "groover"),
+                    (["name", "byte", "-s", "demo", "--json"], "name", "BYTE"),
+                    (["pat", "-s", "demo", "--json"], "action", "pat"),
+                ):
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = main(argv)
+                    self.assertEqual(rc, 0)
+                    parsed = json.loads(out.getvalue())
+                    self.assertTrue(parsed["ok"])
+                    self.assertEqual(parsed[key], val)
+
+                # Invalid choices return 2
+                for bad_argv in (
+                    ["feed", "bogus_snack", "-s", "demo", "--json"],
+                    ["play", "bogus_toy", "-s", "demo", "--json"],
+                    ["skin", "bogus_skin", "-s", "demo", "--json"],
+                    ["mood", "bogus_mood", "-s", "demo", "--json"],
+                    ["say", "-s", "demo", "--json"],
+                ):
+                    with redirect_stdout(io.StringIO()):
+                        self.assertEqual(main(bad_argv), 2)
+
+                # Journal CLI (both json and text)
+                out_j = io.StringIO()
+                with redirect_stdout(out_j):
+                    self.assertEqual(main(["journal", "-s", "demo", "--json"]), 0)
+                j_data = json.loads(out_j.getvalue())
+                self.assertEqual(j_data["memory"]["name"], "BYTE")
+
+                out_txt = io.StringIO()
+                with redirect_stdout(out_txt):
+                    self.assertEqual(main(["journal", "-s", "demo"]), 0)
+                self.assertIn("CYBERPET JOURNAL :: BYTE", out_txt.getvalue())
+
+                # Daemon consumes queued actions and emits them in overlay JSON payload
+                _ = _consume_pet_actions("demo")  # clear queue first
+                queue_pet_action("demo", {"action": "feed", "snack": "sushi"})
+                queue_pet_action("demo", {"action": "say", "text": "HELLO"})
+
+                save_pet_enabled("demo", True)
+                fake_proc = _FakeOverlayProc()
+                panes = [
+                    {
+                        "id": "1",
+                        "is_plugin": False,
+                        "is_focused": False,
+                        "pane_x": 0,
+                        "pane_y": 0,
+                        "pane_columns": 80,
+                        "pane_rows": 24,
+                    }
+                ]
+                times = iter([10.0, 10.5, 11.0])
+                with (
+                    mock.patch(
+                        "mogmux.pet.get_frontmost_window_if_owner",
+                        return_value=(0.0, 0.0, 1000.0, 700.0),
+                    ),
+                    mock.patch(
+                        "mogmux.pet.query_wezterm_active_pane",
+                        return_value={"title": "demo | claude"},
+                    ),
+                    mock.patch("mogmux.pet.list_panes", return_value=panes),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
+                    mock.patch("mogmux.pet.time.sleep"),
+                ):
+                    rc = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=1,
+                        spawn_overlay_fn=lambda _p: fake_proc,
+                        binary_path=Path("/fake/pet"),
+                    )
+                self.assertEqual(rc, 0)
+                sent = [json.loads(line) for line in fake_proc.stdin.lines]
+                self.assertEqual(len(sent), 1)
+                self.assertEqual(sent[0]["snack"], "sushi")
+                self.assertEqual(sent[0]["whisper"], "HELLO")
+                self.assertEqual(sent[0]["win_w"], 1000.0)
+
+    def test_cli_quip_talk_and_long_say(self) -> None:
+        from mogmux.pet import _consume_pet_actions
+        from mogmux.pet_quips import PET_QUIPS, total_quip_count
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                out_q = io.StringIO()
+                with redirect_stdout(out_q):
+                    rc = main(["quip", "idle", "-s", "demo", "--json"])
+                self.assertEqual(rc, 0)
+                q_data = json.loads(out_q.getvalue())
+                self.assertEqual(q_data["category"], "idle")
+                self.assertIn(q_data["quip"], PET_QUIPS["idle"])
+                self.assertEqual(q_data["corpus_size"], total_quip_count())
+
+                for mode_in, mode_expected in (("quiet", "quiet"), ("off", "off"), ("on", "normal"), ("chatty", "chatty")):
+                    out_t = io.StringIO()
+                    with redirect_stdout(out_t):
+                        rc_t = main(["talk", mode_in, "-s", "demo", "--json"])
+                    self.assertEqual(rc_t, 0)
+                    self.assertEqual(json.loads(out_t.getvalue())["chatter"], mode_expected)
+
+                # Multi-word long say (>20 chars) passes cleanly up to 88 chars
+                long_msg = "PLAYER ONE READY! INSERT COIN TO CONTINUE GRINDING"
+                out_s = io.StringIO()
+                with redirect_stdout(out_s):
+                    self.assertEqual(main(["say", long_msg, "-s", "demo", "--json"]), 0)
+                self.assertEqual(json.loads(out_s.getvalue())["text"], long_msg)
+
+                for bad_argv in (
+                    ["quip", "bogus_cat", "-s", "demo", "--json"],
+                    ["talk", "bogus_mode", "-s", "demo", "--json"],
+                ):
+                    with redirect_stdout(io.StringIO()):
+                        self.assertEqual(main(bad_argv), 2)
+
+                acts = _consume_pet_actions("demo")
+                self.assertTrue(any(a["action"] == "quip" for a in acts))
+                self.assertTrue(any(a["action"] == "talk" for a in acts))
+
 
 if __name__ == "__main__":
     unittest.main()

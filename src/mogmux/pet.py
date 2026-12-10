@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import io
 import json
 import math
 import os
 import random
+import select
 import shutil
 import signal
 import subprocess
@@ -29,13 +31,27 @@ from mogmux.mouse_daemon import (
 )
 from mogmux.pet_brain import (
     BEHAVIOR_CHAPTERS,
+    CHATTER_MODES,
     PET_ANIMATION_GROUPS,
     PET_ANIMATIONS,
+    PET_SKIN_CHOICES,
+    PET_SNACKS,
+    PET_TOYS,
     PetBrain,
+    SNACK_REACTIONS,
+    compute_collectibles,
     load_pet_brain_state,
     load_pet_memory,
     pet_brain_state_path,
+    render_pet_journal,
     resolve_companion_tier,
+    sanitize_pet_name,
+    save_pet_memory,
+)
+from mogmux.pet_quips import (
+    QUIP_CATEGORIES,
+    pick_quip,
+    total_quip_count,
 )
 from mogmux.state import (
     _safe_segment,
@@ -46,7 +62,25 @@ from mogmux.state import (
 )
 from mogmux.zellij import list_panes, list_sessions, list_tabs
 
-_PET_ACTIONS = ("status", "on", "off", "toggle", "once", "tricks", "trick")
+_PET_ACTIONS = (
+    "status",
+    "on",
+    "off",
+    "toggle",
+    "once",
+    "tricks",
+    "trick",
+    "feed",
+    "play",
+    "say",
+    "quip",
+    "talk",
+    "pat",
+    "skin",
+    "mood",
+    "name",
+    "journal",
+)
 _DEFAULT_SWIFTC = "/usr/bin/swiftc"
 PET_BINARY_NAME = "mogmux-pet-overlay"
 PET_SOURCE_PATH = Path(__file__).resolve().parent / "assets" / "pet_overlay.swift"
@@ -559,6 +593,62 @@ def pet_trick_path(session: str) -> Path:
     return state_dir() / f"pet-trick-{_safe_segment(session)}.json"
 
 
+def pet_actions_path(session: str) -> Path:
+    """Return the queued interactive actions JSON file path for ``mog pet``."""
+    return state_dir() / f"pet-actions-{_safe_segment(session)}.json"
+
+
+def queue_pet_action(
+    session: str,
+    action: dict[str, Any],
+    *,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Append an interactive CyberPet action for the running ``mog _pet`` daemon."""
+    ts = float(now if now is not None else time.time())
+    entry = {**action, "ts": ts}
+    path = pet_actions_path(session)
+    existing: list[dict[str, Any]] = []
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                existing = [item for item in raw if isinstance(item, dict)]
+        except (OSError, ValueError):
+            existing = []
+    existing.append(entry)
+    if len(existing) > 20:
+        existing = existing[-20:]
+    _atomic_write_text(path, json.dumps(existing), ".tmp-pet-act-")
+    return entry
+
+
+def _consume_pet_actions(session: str, *, max_age_sec: float = 15.0) -> list[dict[str, Any]]:
+    """Read and remove queued interactive CyberPet actions if fresh."""
+    path = pet_actions_path(session)
+    if not path.is_file():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        if not isinstance(raw, list):
+            return []
+        now_val = time.time()
+        out: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            ts = float(item.get("ts") or 0.0)
+            if (now_val - ts) <= max_age_sec:
+                out.append(item)
+        return out
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def trigger_pet_trick(
     session: str,
     trick_name: str = "random",
@@ -743,8 +833,15 @@ def pet_status(
     bin_path = pet_binary_path()
     mem = load_pet_memory()
     live = load_pet_brain_state(session) or {}
+    tier = int(live.get("tier", resolve_companion_tier(mem)))
+    collectibles = compute_collectibles(mem, tier=tier)
     return {
         "session": session,
+        "name": mem.get("name", "MOG"),
+        "skin": live.get("skin", mem.get("skin", "synth")),
+        "chatter": live.get("chatter", mem.get("chatter", "normal")),
+        "quips_spoken": mem.get("quips_spoken", 0),
+        "quip_corpus_size": total_quip_count(),
         "running": running,
         "pid": pid,
         "enabled": enabled,
@@ -758,11 +855,16 @@ def pet_status(
         "circadian": live.get("circadian"),
         "idle_stage": live.get("idle_stage"),
         "energy": live.get("energy"),
-        "tier": live.get("tier", resolve_companion_tier(mem)),
+        "overdrive": live.get("overdrive", False),
+        "tier": tier,
         "daily_vibe": live.get("daily_vibe", mem.get("daily_vibe")),
         "days_seen": len(mem.get("days_seen", ())),
         "alerts_resolved": mem.get("alerts_resolved", 0),
         "turns_witnessed": mem.get("turns_witnessed", 0),
+        "pets_given": mem.get("pets_given", 0),
+        "snacks_eaten": mem.get("snacks_eaten", 0),
+        "toys_played": mem.get("toys_played", 0),
+        "collectibles": collectibles,
     }
 
 
@@ -770,12 +872,59 @@ def _spawn_overlay(binary_path: Path) -> subprocess.Popen[str]:
     return subprocess.Popen(
         [str(binary_path)],
         stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
         encoding="utf-8",
         bufsize=1,
     )
+
+
+def _poll_overlay_events(proc: Any, buf_holder: list[str]) -> list[dict[str, Any]]:
+    """Non-blocking read of JSON event lines emitted by the Swift overlay."""
+    stdout = getattr(proc, "stdout", None)
+    if stdout is None:
+        return []
+    try:
+        fd = stdout.fileno()
+    except (AttributeError, OSError, ValueError, io.UnsupportedOperation):
+        return []
+    events: list[dict[str, Any]] = []
+    try:
+        while True:
+            ready, _, _ = select.select([fd], [], [], 0.0)
+            if not ready:
+                break
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                break
+            buf_holder[0] += chunk.decode("utf-8", errors="replace")
+            while "\n" in buf_holder[0]:
+                line, rest = buf_holder[0].split("\n", 1)
+                buf_holder[0] = rest
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    parsed = json.loads(line)
+                    if isinstance(parsed, dict):
+                        events.append(parsed)
+                except ValueError:
+                    pass
+    except (OSError, ValueError):
+        pass
+    return events
+
+
+def _play_pet_sfx(cue: str, *, volume: float = 0.30) -> None:
+    """Trigger subtle non-blocking Atari SFX if sound mode is active."""
+    try:
+        from mogmux.atari_sfx import is_sound_enabled, play_cue
+
+        if is_sound_enabled():
+            play_cue(cue, volume=volume)
+    except Exception:
+        pass
 
 
 def _send_overlay_cmd(proc: Any, payload: dict[str, Any]) -> bool:
@@ -899,6 +1048,7 @@ def run_pet_daemon(
     celebrate_pane_id: str | None = None
     last_x: float | None = None
     last_payload: dict[str, Any] | None = None
+    stdout_buf = [""]
     brain = PetBrain(session=session)
 
     iterations = 0
@@ -939,16 +1089,33 @@ def run_pet_daemon(
                         overlay_proc = spawner(resolved_bin)
                         last_spawn_ts = now
                         last_payload = None
+                        stdout_buf = [""]
                     except Exception as exc:
                         log(f"[{session}] pet overlay spawn failed: {exc!r}")
                         last_spawn_ts = now
                         overlay_proc = None
+
+            if overlay_proc is not None:
+                for ev in _poll_overlay_events(overlay_proc, stdout_buf):
+                    ev_type = str(ev.get("event") or "").strip().lower()
+                    if ev_type == "petted":
+                        brain.record_petted()
+                        if str(brain.memory.get("chatter") or "normal") != "off":
+                            line = brain.next_quip("petted")
+                            brain.queue_whisper(line, brain.quip_ttl_for(line))
+                        _play_pet_sfx("hover", volume=0.30)
+                    elif ev_type == "snack_eaten":
+                        brain.record_snack(str(ev.get("snack") or "ramen"))
+                        _play_pet_sfx("ack", volume=0.30)
+                    elif ev_type == "toy_done":
+                        brain.record_toy(str(ev.get("toy") or "ball"))
 
             front_rect, cached_wt_pane, last_wt_ts = _window_for_session(
                 session, owner_hint, cached_wt_pane, last_wt_ts, now
             )
 
             if front_rect is not None:
+                prev_states_snapshot = dict(cached_states)
                 if last_panes_ts < 0 or (now - last_panes_ts) >= 0.35:
                     cached_panes = list_panes(session)
                     cached_tabs = list_tabs(session)
@@ -970,9 +1137,17 @@ def run_pet_daemon(
                     celebrate_until = now + 2.5
                     celebrate_pane_id = sorted(cleared)[0]
                     brain.record_alert_resolved()
+                    if len(prev_alert_panes) >= 2 and not cur_alerts:
+                        brain.queue_whisper("ALL CLEAR ★", 4.0)
                 finished_work = prev_working_panes - cur_working
                 if finished_work:
                     brain.record_turn_witnessed()
+                    wall_now = time.time()
+                    for fpid in finished_work:
+                        since = prev_states_snapshot.get(fpid, {}).get("status_since")
+                        if isinstance(since, (int, float)) and (wall_now - float(since)) >= 480.0:
+                            brain.queue_whisper("SHIPPED ★", 4.0)
+                            break
                 prev_alert_panes = cur_alerts
                 prev_working_panes = cur_working
 
@@ -1006,21 +1181,142 @@ def run_pet_daemon(
                 "flip": bool(target["flip"]),
                 "hide": bool(target["hide"]),
             }
-            for opt_key in ("anim", "chapter", "energy", "tier", "accent"):
+            if front_rect is not None and not target.get("hide"):
+                payload["win_x"] = round(float(front_rect[0]), 1)
+                payload["win_y"] = round(float(front_rect[1]), 1)
+                payload["win_w"] = round(float(front_rect[2]), 1)
+                payload["win_h"] = round(float(front_rect[3]), 1)
+
+            for opt_key in (
+                "anim",
+                "chapter",
+                "energy",
+                "tier",
+                "accent",
+                "skin",
+                "whisper",
+                "whisper_ttl",
+                "overdrive",
+                "working_count",
+                "scout_x",
+                "scout_y",
+                "scout_mode",
+                "scout_label",
+                "props",
+                "travel",
+            ):
                 if opt_key in target:
                     payload[opt_key] = target[opt_key]
+
             queued_trick = _consume_pet_trick(session)
             if queued_trick is not None:
                 payload["trick"] = queued_trick
                 brain.record_trick()
 
-            if overlay_proc is not None and (
+            queued_actions = _consume_pet_actions(session)
+            for act in queued_actions:
+                kind = str(act.get("action") or "").strip().lower()
+                if kind == "feed":
+                    sn = str(act.get("snack") or "ramen")
+                    payload["snack"] = sn
+                    reaction, _boost = SNACK_REACTIONS.get(sn, ("NOM ♥", 0.14))
+                    if str(brain.memory.get("chatter") or "normal") != "off" and brain.rng.random() < 0.5:
+                        q_sn = brain.next_quip("snack")
+                        payload["whisper"] = q_sn
+                        payload["whisper_ttl"] = brain.quip_ttl_for(q_sn)
+                    else:
+                        payload["whisper"] = reaction
+                        payload["whisper_ttl"] = 3.5
+                    _play_pet_sfx("popup_open", volume=0.30)
+                    if overlay_proc is None:
+                        brain.record_snack(sn)
+                elif kind == "play":
+                    payload["toy"] = str(act.get("toy") or "ball")
+                    _play_pet_sfx("working", volume=0.28)
+                elif kind == "say":
+                    text = str(act.get("text") or "").strip()
+                    if text:
+                        payload["whisper"] = text[:88]
+                        payload["whisper_ttl"] = float(act.get("ttl") or 6.0)
+                elif kind == "quip":
+                    cat = str(act.get("category") or "any").strip().lower()
+                    pre = str(act.get("text") or "").strip()
+                    if pre:
+                        line = pre[:88]
+                        brain.memory["quips_spoken"] = int(brain.memory.get("quips_spoken", 0)) + 1
+                        brain._memory_dirty = True
+                    else:
+                        try:
+                            line = brain.next_quip(cat)
+                        except ValueError:
+                            line = brain.next_quip("any")
+                    payload["whisper"] = line
+                    payload["whisper_ttl"] = brain.quip_ttl_for(line)
+                elif kind == "talk":
+                    try:
+                        mode = brain.set_chatter(str(act.get("mode") or "normal"), now_mono=now)
+                        label = "SILENT MODE" if mode == "off" else f"TALK: {mode.upper()}"
+                        payload["whisper"] = label
+                        payload["whisper_ttl"] = 3.2
+                    except ValueError:
+                        pass
+                elif kind == "pat":
+                    brain.record_petted()
+                    if str(brain.memory.get("chatter") or "normal") != "off":
+                        q_pat = brain.next_quip("petted")
+                        payload["whisper"] = q_pat
+                        payload["whisper_ttl"] = brain.quip_ttl_for(q_pat)
+                    else:
+                        payload["whisper"] = "PURR ♥"
+                        payload["whisper_ttl"] = 3.0
+                    payload.setdefault("trick", "groom_paw")
+                    _play_pet_sfx("hover", volume=0.30)
+                elif kind == "skin":
+                    try:
+                        brain.set_skin(str(act.get("skin") or "synth"))
+                        payload["skin"] = str(act.get("skin") or "synth")
+                        if payload["skin"] == "auto":
+                            from mogmux.pet_brain import circadian_period, resolve_effective_skin
+                            from datetime import datetime
+                            payload["skin"] = resolve_effective_skin("auto", circadian_period(datetime.now().hour))
+                        payload["whisper"] = f"SKIN:{payload['skin'].upper()}"
+                        payload["whisper_ttl"] = 2.8
+                    except ValueError:
+                        pass
+                elif kind == "mood":
+                    try:
+                        ch = str(act.get("chapter") or "cozy")
+                        brain.set_chapter(ch, now_mono=now)
+                        payload["chapter"] = brain.chapter
+                        payload["whisper"] = brain.chapter.upper()
+                        payload["whisper_ttl"] = 3.0
+                    except ValueError:
+                        pass
+                elif kind == "name":
+                    new_name = brain.set_name(str(act.get("name") or "MOG"))
+                    payload["whisper"] = f"HI! {new_name}"
+                    payload["whisper_ttl"] = 3.5
+
+            has_oneshot = bool(
                 queued_trick is not None
-                or payload != last_payload
+                or queued_actions
+                or "whisper" in payload
+                or "snack" in payload
+                or "toy" in payload
+            )
+            state_only = {
+                k: v
+                for k, v in payload.items()
+                if k not in ("trick", "snack", "toy", "whisper", "whisper_ttl", "travel")
+            }
+
+            if overlay_proc is not None and (
+                has_oneshot
+                or state_only != last_payload
                 or (now - last_send_ts) >= 0.4
             ):
                 if _send_overlay_cmd(overlay_proc, payload):
-                    last_payload = payload
+                    last_payload = state_only
                     last_send_ts = now
                 else:
                     _close_overlay(overlay_proc)
@@ -1069,7 +1365,7 @@ def _emit_pet_status(
     enabled_str = "on" if payload.get("enabled") else "off"
     bin_state = "cached" if payload.get("binary_exists") else "uncompiled"
     print(f"Pet daemon ({payload.get('session')}): {state}{pid_part}")
-    print(f"  enabled: {enabled_str}")
+    print(f"  enabled: {enabled_str}  name={payload.get('name', 'MOG')}  skin={payload.get('skin', 'synth')}")
     if payload.get("chapter"):
         stage = f" ({payload['idle_stage']})" if payload.get("idle_stage") else ""
         print(
@@ -1082,9 +1378,29 @@ def _emit_pet_status(
             f"  brain: vibe={payload.get('daily_vibe')}  tier={payload.get('tier')}  "
             f"days={payload.get('days_seen')}  anims={payload.get('animation_count')}"
         )
+    print(
+        f"  bonds: pets={payload.get('pets_given', 0)}  "
+        f"snacks={payload.get('snacks_eaten', 0)}  "
+        f"toys={payload.get('toys_played', 0)}  "
+        f"collectibles={len(payload.get('collectibles', ()))}"
+    )
+    print(
+        f"  talk: chatter={payload.get('chatter', 'normal')}  "
+        f"quips={payload.get('quips_spoken', 0)}/{payload.get('quip_corpus_size', 0)}"
+    )
     print(f"  overlay: {bin_state} ({payload.get('binary_path')})")
     if not payload.get("platform_supported"):
         print("  note: overlay requires macOS")
+
+
+def _target_tokens(args: argparse.Namespace) -> list[str]:
+    raw = getattr(args, "target", None)
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        s = raw.strip()
+        return [s] if s else []
+    return [str(x) for x in raw if str(x).strip()]
 
 
 def cmd_pet(args: argparse.Namespace) -> int:
@@ -1130,7 +1446,8 @@ def cmd_pet(args: argparse.Namespace) -> int:
         return 0
 
     if action == "trick":
-        raw_name = str(getattr(args, "target", None) or "random").strip()
+        tokens = _target_tokens(args)
+        raw_name = tokens[0] if tokens else "random"
         try:
             res = trigger_pet_trick(session, raw_name)
         except ValueError as exc:
@@ -1143,6 +1460,250 @@ def cmd_pet(args: argparse.Namespace) -> int:
             print(json.dumps({"ok": True, "session": session, **res}, indent=2))
         else:
             print(f"Queued CyberPet trick -> {res['trick']}")
+        return 0
+
+    if action == "feed":
+        tokens = _target_tokens(args)
+        raw_snack = (tokens[0] if tokens else "random").strip().lower()
+        snack = random.choice(PET_SNACKS) if raw_snack in ("", "random") else raw_snack
+        if snack not in PET_SNACKS:
+            msg = f"Unknown snack {snack!r}. Valid: random, {', '.join(PET_SNACKS)}"
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        queue_pet_action(session, {"action": "feed", "snack": snack})
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "action": "feed", "snack": snack}, indent=2))
+        else:
+            print(f"Tossed {snack} snack to CyberPet in {session!r}")
+        return 0
+
+    if action == "play":
+        tokens = _target_tokens(args)
+        raw_toy = (tokens[0] if tokens else "random").strip().lower()
+        toy = random.choice(PET_TOYS) if raw_toy in ("", "random") else raw_toy
+        if toy not in PET_TOYS:
+            msg = f"Unknown toy {toy!r}. Valid: random, {', '.join(PET_TOYS)}"
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        queue_pet_action(session, {"action": "play", "toy": toy})
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "action": "play", "toy": toy}, indent=2))
+        else:
+            print(f"Launched CyberPet toy '{toy}' in {session!r}")
+        return 0
+
+    if action == "say":
+        tokens = _target_tokens(args)
+        text = " ".join(tokens).strip()
+        if not text:
+            msg = "Usage: mog pet say <message>"
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        clipped = text[:88]
+        queue_pet_action(session, {"action": "say", "text": clipped, "ttl": 6.0})
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "action": "say", "text": clipped}, indent=2))
+        else:
+            print(f"CyberPet whisper -> {clipped!r}")
+        return 0
+
+    if action == "quip":
+        tokens = _target_tokens(args)
+        raw_cat = (tokens[0] if tokens else "any").strip().lower()
+        cat = "any" if raw_cat in ("", "any", "random") else raw_cat
+        if cat != "any" and cat not in QUIP_CATEGORIES:
+            msg = f"Unknown quip category {cat!r}. Valid: any, {', '.join(QUIP_CATEGORIES)}"
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        text = pick_quip(cat)
+        queue_pet_action(session, {"action": "quip", "category": cat, "text": text})
+        if use_json:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "session": session,
+                        "action": "quip",
+                        "category": cat,
+                        "quip": text,
+                        "corpus_size": total_quip_count(),
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(f"CyberPet quip [{cat}] -> {text!r}")
+        return 0
+
+    if action == "talk":
+        tokens = _target_tokens(args)
+        raw_mode = (tokens[0] if tokens else "").strip().lower()
+        if not raw_mode:
+            mem = load_pet_memory()
+            cur = mem.get("chatter", "normal")
+            if use_json:
+                print(
+                    json.dumps(
+                        {
+                            "ok": True,
+                            "chatter": cur,
+                            "corpus_size": total_quip_count(),
+                            "choices": ["on", *CHATTER_MODES.keys()],
+                        },
+                        indent=2,
+                    )
+                )
+            else:
+                print(f"CyberPet chatter: {cur} ({total_quip_count()} Atari/arcade lines)")
+                print("Modes: on, off, quiet, normal, chatty")
+            return 0
+        normalized = "normal" if raw_mode == "on" else raw_mode
+        if normalized not in CHATTER_MODES:
+            msg = f"Unknown talk mode {raw_mode!r}. Valid: on, {', '.join(CHATTER_MODES)}"
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        mem = load_pet_memory()
+        mem["chatter"] = normalized
+        save_pet_memory(mem)
+        queue_pet_action(session, {"action": "talk", "mode": normalized})
+        if use_json:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "session": session,
+                        "action": "talk",
+                        "chatter": normalized,
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(f"Set CyberPet chatter -> {normalized}")
+        return 0
+
+    if action == "pat":
+        queue_pet_action(session, {"action": "pat"})
+        running, _pid = _probe_pet_lock(session)
+        if not running:
+            brain = PetBrain(session=session)
+            brain.record_petted()
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "action": "pat"}, indent=2))
+        else:
+            print(f"Petted CyberPet in {session!r} ♥")
+        return 0
+
+    if action == "skin":
+        tokens = _target_tokens(args)
+        raw_skin = (tokens[0] if tokens else "").strip().lower()
+        if not raw_skin:
+            mem = load_pet_memory()
+            cur_skin = mem.get("skin", "synth")
+            if use_json:
+                print(json.dumps({"ok": True, "skin": cur_skin, "choices": list(PET_SKIN_CHOICES)}, indent=2))
+            else:
+                print(f"Current CyberPet skin: {cur_skin}")
+                print(f"Available skins: {', '.join(PET_SKIN_CHOICES)}")
+            return 0
+        if raw_skin not in PET_SKIN_CHOICES:
+            msg = f"Unknown skin {raw_skin!r}. Valid: {', '.join(PET_SKIN_CHOICES)}"
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        mem = load_pet_memory()
+        mem["skin"] = raw_skin
+        save_pet_memory(mem)
+        queue_pet_action(session, {"action": "skin", "skin": raw_skin})
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "action": "skin", "skin": raw_skin}, indent=2))
+        else:
+            print(f"Set CyberPet skin -> {raw_skin}")
+        return 0
+
+    if action == "mood":
+        tokens = _target_tokens(args)
+        raw_ch = (tokens[0] if tokens else "").strip().lower()
+        if not raw_ch:
+            live = load_pet_brain_state(session) or {}
+            if use_json:
+                print(json.dumps({"ok": True, "chapter": live.get("chapter"), "choices": list(BEHAVIOR_CHAPTERS)}, indent=2))
+            else:
+                print(f"Chapters: {', '.join(BEHAVIOR_CHAPTERS)}")
+            return 0
+        if raw_ch not in BEHAVIOR_CHAPTERS:
+            msg = f"Unknown chapter {raw_ch!r}. Valid: {', '.join(BEHAVIOR_CHAPTERS)}"
+            if use_json:
+                print(json.dumps({"ok": False, "session": session, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        queue_pet_action(session, {"action": "mood", "chapter": raw_ch})
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "action": "mood", "chapter": raw_ch}, indent=2))
+        else:
+            print(f"Switched CyberPet chapter -> {raw_ch}")
+        return 0
+
+    if action == "name":
+        tokens = _target_tokens(args)
+        raw_nm = " ".join(tokens).strip()
+        if not raw_nm:
+            mem = load_pet_memory()
+            if use_json:
+                print(json.dumps({"ok": True, "name": mem.get("name", "MOG")}, indent=2))
+            else:
+                print(f"CyberPet name: {mem.get('name', 'MOG')}")
+            return 0
+        cleaned = sanitize_pet_name(raw_nm)
+        mem = load_pet_memory()
+        mem["name"] = cleaned
+        save_pet_memory(mem)
+        queue_pet_action(session, {"action": "name", "name": cleaned})
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "action": "name", "name": cleaned}, indent=2))
+        else:
+            print(f"Renamed CyberPet -> {cleaned}")
+        return 0
+
+    if action == "journal":
+        mem = load_pet_memory()
+        live = load_pet_brain_state(session)
+        tier = resolve_companion_tier(mem)
+        collectibles = compute_collectibles(mem, tier=tier)
+        if use_json:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "session": session,
+                        "tier": tier,
+                        "collectibles": collectibles,
+                        "memory": mem,
+                        "live": live,
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(render_pet_journal(mem, live, tier=tier, use_color=sys.stdout.isatty()))
         return 0
 
     if action == "once":
@@ -1230,9 +1791,9 @@ def configure_pet_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     )
     parser.add_argument(
         "target",
-        nargs="?",
-        default=None,
-        help="Optional animation trick name (with 'trick')",
+        nargs="*",
+        default=[],
+        help="Optional target argument (trick, snack, toy, skin, chapter, name, or message)",
     )
     parser.add_argument(
         "-s",

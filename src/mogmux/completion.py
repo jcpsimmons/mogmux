@@ -915,13 +915,66 @@ _mog() {
             '1:action:(show sync reset)'
           ;;
         pet)
-          _arguments \
+          local curcontext="$curcontext" state line
+          _arguments -C \
             '(-h --help)'{-h,--help}'[Show help]' \
             '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
             '--json[Output JSON]' \
             '--config[Path to config.toml]:config file:_files' \
-            '1:action:(status on off toggle once tricks trick)' \
-            '2:trick:(random nap_curl groom_paw big_stretch yawn_big tail_swish ear_twitch_blink loaf_mode sip_coffee ramen_nom synth_headphones chase_laser butterfly_watch reading_manual bonsai_trim campfire_warm rain_umbrella stargaze_blanket firefly_jar telescope_sky vinyl_spin cassette_tape paper_plane origami_crane fishing_bobber laptop_hack keytar_shred dj_turntable wizard_cast skateboard_ollie jetpack_hover meditate_levitate juggle_tokens solder_pcb oscilloscope_tune rubber_duck synth_patchbay server_rack_blink whiteboard_math espresso_double floppy_save radar_sweep terminal_matrix flag_wave megaphone_shout siren_hat jump_jacks laser_eyes drum_roll knock_glass hourglass_flip spotlight_beam tap_foot pager_buzz nyan_sprint backflip_spin moonwalk_glide ufo_abduct_beam fireworks_cheer matrix_shades aurora_curtain shooting_star trophy_lift confetti_pop constellation_draw)'
+            '1:action:->pet_action' \
+            '*::arg:->pet_arg'
+          case "$state" in
+            pet_action)
+              local -a pet_actions
+              pet_actions=(
+                'status:Show pet daemon status and bond stats'
+                'on:Enable CyberPet overlay daemon'
+                'off:Disable CyberPet overlay daemon'
+                'toggle:Toggle CyberPet overlay on/off'
+                'once:Evaluate one CyberPet target snapshot'
+                'tricks:List all 64 CyberPet animations'
+                'trick:Trigger a specific or random animation'
+                'feed:Toss a snack to CyberPet'
+                'play:Launch an interactive physics toy'
+                'say:Display a custom pixel speech bubble'
+                'quip:Speak a random Atari / golden-age arcade line'
+                'talk:Set intermittent Atari speech mode (off/quiet/normal/chatty)'
+                'pat:Pet CyberPet for a purr and heart burst'
+                'skin:Switch retro palette skin or auto circadian'
+                'mood:Switch CyberPet behavioral chapter'
+                'name:View or rename your CyberPet companion'
+                'journal:Display companion stats and collectibles'
+              )
+              _describe -t pet-actions 'pet action' pet_actions
+              ;;
+            pet_arg)
+              case "${line[1]}" in
+                trick)
+                  local -a pet_tricks
+                  pet_tricks=(random nap_curl groom_paw big_stretch yawn_big tail_swish ear_twitch_blink loaf_mode sip_coffee ramen_nom synth_headphones chase_laser butterfly_watch reading_manual bonsai_trim campfire_warm rain_umbrella stargaze_blanket firefly_jar telescope_sky vinyl_spin cassette_tape paper_plane origami_crane fishing_bobber laptop_hack keytar_shred dj_turntable wizard_cast skateboard_ollie jetpack_hover meditate_levitate juggle_tokens solder_pcb oscilloscope_tune rubber_duck synth_patchbay server_rack_blink whiteboard_math espresso_double floppy_save radar_sweep terminal_matrix flag_wave megaphone_shout siren_hat jump_jacks laser_eyes drum_roll knock_glass hourglass_flip spotlight_beam tap_foot pager_buzz nyan_sprint backflip_spin moonwalk_glide ufo_abduct_beam fireworks_cheer matrix_shades aurora_curtain shooting_star trophy_lift confetti_pop constellation_draw)
+                  _describe -t pet-tricks 'pet animation' pet_tricks
+                  ;;
+                feed)
+                  _values 'snack' random coffee ramen pizza boba battery floppy sushi
+                  ;;
+                play)
+                  _values 'toy' random ball laser yarn drone
+                  ;;
+                skin)
+                  _values 'skin' auto synth amber gameboy matrix vapor frost solar
+                  ;;
+                quip)
+                  _values 'category' any idle working alert celebrate overdrive night petted snack boot
+                  ;;
+                talk)
+                  _values 'mode' on off quiet normal chatty
+                  ;;
+                mood)
+                  _values 'chapter' observer tinkerer explorer groover cozy
+                  ;;
+              esac
+              ;;
+          esac
           ;;
         vibe)
           _arguments \
