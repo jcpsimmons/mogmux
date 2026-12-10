@@ -429,15 +429,15 @@ class KalmanFilter2D:
 
 
 class GazeStabilizer:
-    """Kalman + I-VT velocity check + spatial deadband gaze stabilizer."""
+    """3-frame median + Kalman + 2-frame I-VT saccade gate + fixation deadband."""
 
     def __init__(
         self,
-        deadband_radius: float = 0.036,
-        ivt_vel_thresh: float = 0.48,
-        process_noise: float = 0.45,
-        meas_noise: float = 0.012,
-        saccade_jump: float = 0.14,
+        deadband_radius: float = 0.052,
+        ivt_vel_thresh: float = 0.65,
+        process_noise: float = 0.22,
+        meas_noise: float = 0.025,
+        saccade_jump: float = 0.18,
     ) -> None:
         self.deadband_radius = max(0.0, float(deadband_radius))
         self.ivt_vel_thresh = max(0.01, float(ivt_vel_thresh))
@@ -447,33 +447,60 @@ class GazeStabilizer:
             saccade_jump=saccade_jump,
         )
         self._anchor: tuple[float, float] | None = None
-        self._prev_raw: tuple[float, float] | None = None
+        self._prev_med: tuple[float, float] | None = None
         self._prev_t: float | None = None
+        self._buf_x: list[float] = []
+        self._buf_y: list[float] = []
+        self._saccade_streak: int = 0
 
     def reset(self) -> None:
         self.kalman.reset()
         self._anchor = None
-        self._prev_raw = None
+        self._prev_med = None
         self._prev_t = None
+        self._buf_x.clear()
+        self._buf_y.clear()
+        self._saccade_streak = 0
+
+    @staticmethod
+    def _median3(buf: list[float]) -> float:
+        s = sorted(buf)
+        if len(s) == 2:
+            return (s[0] + s[1]) * 0.5
+        return s[len(s) // 2]
 
     def step(self, raw_nx: float, raw_ny: float, t: float | None = None) -> tuple[float, float]:
         now = float(t if t is not None else time.monotonic())
         rx = _clamp(float(raw_nx), 0.0, 1.0)
         ry = _clamp(float(raw_ny), 0.0, 1.0)
-        kx, ky = self.kalman.filter(rx, ry, now)
+
+        self._buf_x.append(rx)
+        self._buf_y.append(ry)
+        if len(self._buf_x) > 3:
+            self._buf_x.pop(0)
+            self._buf_y.pop(0)
+        mx = self._median3(self._buf_x)
+        my = self._median3(self._buf_y)
+
+        kx, ky = self.kalman.filter(mx, my, now)
         kx = _clamp(kx, 0.0, 1.0)
         ky = _clamp(ky, 0.0, 1.0)
 
         speed = 0.0
-        if self._prev_raw is not None and self._prev_t is not None:
+        if self._prev_med is not None and self._prev_t is not None:
             dt = max(1e-3, now - self._prev_t)
-            speed = math.hypot(rx - self._prev_raw[0], ry - self._prev_raw[1]) / dt
-        self._prev_raw = (rx, ry)
+            speed = math.hypot(mx - self._prev_med[0], my - self._prev_med[1]) / dt
+        self._prev_med = (mx, my)
         self._prev_t = now
+
+        if speed >= self.ivt_vel_thresh:
+            self._saccade_streak += 1
+        else:
+            self._saccade_streak = 0
 
         if (
             self._anchor is None
-            or speed >= self.ivt_vel_thresh
+            or self._saccade_streak >= 2
             or math.hypot(kx - self._anchor[0], ky - self._anchor[1]) > self.deadband_radius
         ):
             self._anchor = (kx, ky)
@@ -618,13 +645,24 @@ def fit_feature_calibration(
     )
     w_sum = max(1e-6, sum(sample_w))
 
+    r_val = max(1e-4, float(ridge))
     means = [0.0] * d
     stds = [1.0] * d
+    penalties = [r_val] * d
     for j in range(d):
         m = sum(sample_w[idx] * float(pairs[idx][0][j]) for idx in range(len(pairs))) / w_sum
         means[j] = m
         var = sum(sample_w[idx] * ((float(pairs[idx][0][j]) - m) ** 2) for idx in range(len(pairs))) / w_sum
-        stds[j] = max(0.02, math.sqrt(var))
+        raw_std = math.sqrt(var)
+        if j in (0, 1):
+            stds[j] = max(0.10, raw_std)
+            penalties[j] = r_val
+        elif j in (2, 3):
+            stds[j] = max(0.14, raw_std)
+            penalties[j] = r_val * (1.2 if raw_std >= 0.05 else 6.0)
+        else:
+            stds[j] = max(0.25, raw_std)
+            penalties[j] = r_val * (1.0 if raw_std >= 0.08 else 25.0)
 
     dim = d + 1
     ztz = [[0.0] * dim for _ in range(dim)]
@@ -640,9 +678,8 @@ def fit_feature_calibration(
             ztx[i] += zi_w * float(tnx)
             zty[i] += zi_w * float(tny)
 
-    r_val = max(1e-4, float(ridge))
-    for i in range(1, dim):
-        ztz[i][i] += r_val
+    for j in range(d):
+        ztz[j + 1][j + 1] += penalties[j]
 
     ux = _solve_linear_nxn(ztz, ztx)
     uy = _solve_linear_nxn(ztz, zty)
@@ -650,7 +687,7 @@ def fit_feature_calibration(
     def _unstd(u: list[float]) -> list[float]:
         coef = [u[j + 1] / stds[j] for j in range(d)]
         bias = u[0] - sum(coef[j] * means[j] for j in range(d))
-        return [round(bias, 6)] + [round(_clamp(c, -8.0, 8.0), 6) for c in coef]
+        return [round(bias, 6)] + [round(_clamp(c, -4.5, 4.5), 6) for c in coef]
 
     wx = _unstd(ux)
     wy = _unstd(uy)

@@ -89,7 +89,16 @@ from mogmux.state import (
     normalize_pane_id,
     state_dir,
 )
-from mogmux.zellij import close_pane, focus_pane_id, list_panes, list_sessions, list_tabs, new_pane, set_pane_border_style
+from mogmux.zellij import (
+    close_pane,
+    focus_pane_id,
+    list_panes,
+    list_sessions,
+    list_tabs,
+    new_pane,
+    set_pane_border_style,
+    set_pane_color,
+)
 
 _PET_ACTIONS = (
     "status",
@@ -1207,14 +1216,20 @@ def run_pet_daemon(
     calibrating_samples: list[dict[str, Any]] = []
     cal_stream_path: Path | None = None
     cal_stream_until = -1.0
-    gaze_stabilizer = GazeStabilizer(deadband_radius=0.036, ivt_vel_thresh=0.48)
+    gaze_stabilizer = GazeStabilizer(
+        deadband_radius=0.052,
+        ivt_vel_thresh=0.65,
+        process_noise=0.22,
+        meas_noise=0.025,
+        saccade_jump=0.18,
+    )
     click_calibrator = OnlineClickCalibrator()
     click_calibrator.seed_anchors(eye_cfg.get("cal_anchors"))
     latest_raw_features: list[float] | None = None
     latest_raw_features_at = -10.0
     latest_raw_blink = False
     last_click_count: int | None = None
-    gaze_focus_tracker = GazePaneFocusTracker(dwell_seconds=0.22, cooldown_seconds=0.15)
+    gaze_focus_tracker = GazePaneFocusTracker(dwell_seconds=0.28, cooldown_seconds=0.22)
     styled_focus_pane: str | None = None
     eye_spawned_fps: float | None = None
     eye_error_whispered = False
@@ -1225,8 +1240,10 @@ def run_pet_daemon(
             return
         if styled_focus_pane is not None:
             set_pane_border_style(session, f"terminal_{styled_focus_pane}", "single")
+            set_pane_color(session, f"terminal_{styled_focus_pane}", reset=True)
         if pane_norm is not None:
-            set_pane_border_style(session, f"terminal_{pane_norm}", "heavy")
+            set_pane_border_style(session, f"terminal_{pane_norm}", "double")
+            set_pane_color(session, f"terminal_{pane_norm}", bg="#26081f")
         styled_focus_pane = pane_norm
     eye_follow_x: float | None = None
     eye_follow_y: float | None = None
@@ -2220,7 +2237,7 @@ def _handle_pet_eye(
                 t0 = tracks[0]
                 print(f"  latest: {t0['name']} ({t0['duration']:.1f}s, {t0['sample_count']} samples)")
             if eye_cfg["mode"] != "off":
-                print("  hotkeys: Cmd+R (recalibrate) | Cmd+Esc (stop)")
+                print("  hotkeys: Cmd+R (recalibrate) | Cmd+E (stop)")
         return 0
 
     if sub in ("on", "eyes", "start", "follow", "focus", "reticle", "off", "stop", "toggle"):
@@ -2265,7 +2282,7 @@ def _handle_pet_eye(
             print(json.dumps({"ok": True, "session": session, "mode": new_mode, "eye": eye_cfg, "started_pet": started}, indent=2))
         else:
             rec_note = " + recording" if (new_mode != "off" and eye_cfg["record"]) else ""
-            hint_note = " (Cmd+R recalibrate, Cmd+Esc stop)" if new_mode != "off" else ""
+            hint_note = " (Cmd+R recalibrate, Cmd+E stop)" if new_mode != "off" else ""
             print(f"CyberPet eye tracking ({session}) -> {new_mode}{rec_note}{hint_note}")
         return 0
 

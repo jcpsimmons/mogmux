@@ -3458,14 +3458,14 @@ final class EyeReticleCanvasView: NSView {
         let pulse = 0.78 + 0.22 * sin(phase * 8.0)
         let locked = dwell >= 0.99
 
-        // Soft neon pink halo
-        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.66, alpha: CGFloat(locked ? 0.26 : 0.16 * pulse)))
+        // Soft neon pink halo (subtle when locked so reading stays calm)
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.66, alpha: CGFloat(locked ? 0.08 : 0.16 * pulse)))
         ctx.fillEllipse(in: CGRect(x: cx - 15.0, y: cy - 15.0, width: 30.0, height: 30.0))
 
         // Crisp outer reticle ring
         let r: CGFloat = 11.5
-        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.30, blue: 0.72, alpha: CGFloat(locked ? 0.95 : 0.65)))
-        ctx.setLineWidth(locked ? 2.2 : 1.5)
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.30, blue: 0.72, alpha: CGFloat(locked ? 0.30 : 0.80)))
+        ctx.setLineWidth(locked ? 1.3 : 1.8)
         ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2.0, height: r * 2.0))
 
         // Dwell progress arc when focusing a new pane
@@ -3480,8 +3480,8 @@ final class EyeReticleCanvasView: NSView {
         }
 
         // Crosshair ticks
-        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.42, blue: 0.78, alpha: 0.92))
-        ctx.setLineWidth(1.6)
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.42, blue: 0.78, alpha: CGFloat(locked ? 0.32 : 0.90)))
+        ctx.setLineWidth(1.5)
         ctx.setLineCap(.round)
         let inner: CGFloat = 6.0
         let outer: CGFloat = 16.5
@@ -3495,10 +3495,10 @@ final class EyeReticleCanvasView: NSView {
         ctx.addLine(to: CGPoint(x: cx, y: cy + outer))
         ctx.strokePath()
 
-        // Bright pink center core + pinpoint
-        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.18, blue: 0.64, alpha: 0.98))
+        // Pink center core + pinpoint
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.18, blue: 0.64, alpha: CGFloat(locked ? 0.50 : 0.98)))
         ctx.fillEllipse(in: CGRect(x: cx - 3.2, y: cy - 3.2, width: 6.4, height: 6.4))
-        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.92, blue: 0.98, alpha: 0.98))
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.92, blue: 0.98, alpha: CGFloat(locked ? 0.55 : 0.98)))
         ctx.fillEllipse(in: CGRect(x: cx - 1.2, y: cy - 1.2, width: 2.4, height: 2.4))
     }
 }
@@ -3536,7 +3536,7 @@ final class EyeHudCanvasView: NSView {
         let recCapW = eyeRec ? (8.0 + recSz.width + 12.0) : 0.0
         let cap1KeyW = measure("CMD+R", font: keyFont).width + 16.0
         let cap1LblW = measure("RECALIBRATE", font: mainFont).width
-        let cap2KeyW = measure("CMD+ESC", font: keyFont).width + 16.0
+        let cap2KeyW = measure("CMD+E", font: keyFont).width + 16.0
         let cap2LblW = measure("STOP", font: mainFont).width
 
         let totalW = 14.0
@@ -3625,12 +3625,12 @@ final class EyeHudCanvasView: NSView {
 
         x += 14.0
 
-        // Keycap 2: CMD+ESC STOP
+        // Keycap 2: CMD+E STOP
         _ = drawKeycapAction(
             ctx: ctx,
             x: x,
             midY: midY,
-            keyText: "CMD+ESC",
+            keyText: "CMD+E",
             actionText: "STOP",
             keyFont: keyFont,
             actionFont: mainFont,
@@ -4588,8 +4588,8 @@ final class PetOverlayController {
 
         if reticleMode {
             if reticleHasPos {
-                reticleX += (reticleTargetX - reticleX) * 0.60
-                reticleY += (reticleTargetY - reticleY) * 0.60
+                reticleX += (reticleTargetX - reticleX) * 0.24
+                reticleY += (reticleTargetY - reticleY) * 0.24
                 let rs = 52.0
                 reticleWindow.setFrame(
                     NSRect(x: reticleX - rs * 0.5, y: primaryHeight - (reticleY + rs * 0.5), width: rs, height: rs),

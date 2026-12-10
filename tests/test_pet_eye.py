@@ -955,6 +955,7 @@ class TestPetEyeCLI(unittest.TestCase):
                     mock.patch("mogmux.pet.focus_pane_id", return_value=True) as mock_focus,
                     mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True) as mock_ack,
                     mock.patch("mogmux.pet.set_pane_border_style", return_value=True) as mock_border,
+                    mock.patch("mogmux.pet.set_pane_color", return_value=True) as mock_color,
                     mock.patch("mogmux.pet.get_left_click_count", return_value=1),
                     mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
                     mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
@@ -979,10 +980,19 @@ class TestPetEyeCLI(unittest.TestCase):
                 self.assertEqual(
                     mock_border.call_args_list,
                     [
-                        mock.call("demo", "terminal_1", "heavy"),
+                        mock.call("demo", "terminal_1", "double"),
                         mock.call("demo", "terminal_1", "single"),
-                        mock.call("demo", "terminal_2", "heavy"),
+                        mock.call("demo", "terminal_2", "double"),
                         mock.call("demo", "terminal_2", "single"),
+                    ],
+                )
+                self.assertEqual(
+                    mock_color.call_args_list,
+                    [
+                        mock.call("demo", "terminal_1", bg="#26081f"),
+                        mock.call("demo", "terminal_1", reset=True),
+                        mock.call("demo", "terminal_2", bg="#26081f"),
+                        mock.call("demo", "terminal_2", reset=True),
                     ],
                 )
 
@@ -1029,14 +1039,49 @@ class TestPetEyeCLI(unittest.TestCase):
         self.assertAlmostEqual(pnx, pairs_10[3][1], places=2)
         self.assertAlmostEqual(pny, pairs_10[3][2], places=2)
 
-        # 3. GazeStabilizer locks dead-still inside deadband & tracks saccades quickly
-        stab = GazeStabilizer(deadband_radius=0.04, ivt_vel_thresh=0.50)
+        # 2b. Stationary-head 7-point calibration resists Z-depth/pose overfitting
+        stationary_raw8 = [
+            [0.16, 0.51, -0.01, -0.21, 0.02, -0.39, 0.37, 0.0],
+            [-0.20, 0.58, -0.02, -0.21, 0.00, -0.36, 0.39, 0.0],
+            [0.14, 0.55, -0.03, -0.20, 0.00, -0.36, 0.39, 0.0],
+            [0.46, 0.54, -0.03, -0.20, 0.01, -0.36, 0.39, 0.0],
+            [-0.18, 0.38, -0.01, -0.19, 0.00, -0.36, 0.39, 0.0],
+            [0.13, 0.39, -0.02, -0.19, 0.01, -0.36, 0.40, 0.0],
+            [0.39, 0.38, -0.03, -0.19, 0.01, -0.36, 0.40, 0.0],
+        ]
+        stat_targets = [
+            (0.50, 0.50),
+            (0.17, 0.25),
+            (0.50, 0.25),
+            (0.83, 0.25),
+            (0.17, 0.75),
+            (0.50, 0.75),
+            (0.83, 0.75),
+        ]
+        stat_pairs = [(expand_eye_features(rf), tx, ty) for rf, (tx, ty) in zip(stationary_raw8, stat_targets)]
+        stat_model, _ = fit_feature_calibration(stat_pairs)
+        base_f = list(stationary_raw8[0])
+        lean_f = list(base_f)
+        lean_f[4] += 0.08
+        lean_f[5] += 0.08
+        lean_f[6] += 0.15
+        _, _, bnx, bny = apply_calibration(0.0, 0.0, {"cal_model": stat_model}, features=base_f)
+        _, _, lnx, lny = apply_calibration(0.0, 0.0, {"cal_model": stat_model}, features=lean_f)
+        self.assertLess(abs(lnx - bnx), 0.05)
+        self.assertLess(abs(lny - bny), 0.05)
+
+        # 3. GazeStabilizer rejects 1-frame spikes, holds deadband, and tracks sustained saccades
+        stab = GazeStabilizer(deadband_radius=0.05, ivt_vel_thresh=0.60)
         x0, y0 = stab.step(0.50, 0.50, 1.00)
         self.assertEqual((x0, y0), (0.50, 0.50))
-        x1, y1 = stab.step(0.512, 0.492, 1.05)  # speed ~0.29 < 0.50, shift < 0.04 -> locked!
+        x1, y1 = stab.step(0.512, 0.492, 1.05)
         self.assertEqual((x1, y1), (x0, y0))
-        x2, y2 = stab.step(0.85, 0.50, 1.10)  # speed 6.76 >= 0.50 -> saccade snap!
-        self.assertGreater(x2, 0.65)
+        xs, ys = stab.step(0.95, 0.10, 1.09)  # single-frame Vision spike must be ignored
+        self.assertEqual((xs, ys), (x0, y0))
+        stab.step(0.85, 0.50, 1.13)
+        stab.step(0.85, 0.50, 1.17)
+        x3, y3 = stab.step(0.85, 0.50, 1.21)
+        self.assertGreater(x3, 0.65)
 
         # 4. OnlineClickCalibrator preserves explicit anchors and incorporates clicks
         cal = OnlineClickCalibrator(max_clicks=12, anchor_weight=3.0, click_weight=1.0)
@@ -1095,6 +1140,7 @@ class TestPetEyeCLI(unittest.TestCase):
                     mock.patch("mogmux.pet.focus_pane_id", return_value=True),
                     mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True),
                     mock.patch("mogmux.pet.set_pane_border_style", return_value=True),
+                    mock.patch("mogmux.pet.set_pane_color", return_value=True),
                     mock.patch("mogmux.pet.get_left_click_count", side_effect=lambda: next(clicks, 6)),
                     mock.patch("mogmux.pet.get_mouse_location", return_value=(750.0, 400.0)),
                     mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: c_clock[0]),

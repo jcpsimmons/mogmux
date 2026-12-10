@@ -965,7 +965,7 @@ class SetupWeztermTests(unittest.TestCase):
                 self.assertIn(f'key = "{key}"', snippet)
                 self.assertIn(f'"{action}"', snippet)
             self.assertIn("_mogmux_eye_active", snippet)
-            self.assertIn('key = "Escape"', snippet)
+            self.assertIn('key = "e"', snippet)
             self.assertIn('key = "r"', snippet)
             self.assertIn('mods = "SUPER"', snippet)
             self.assertIn("ReloadConfiguration", snippet)

@@ -103,7 +103,7 @@ class PetOverlaySwiftTests(unittest.TestCase):
         self.assertIn("eyeHudWindow", src)
         self.assertIn("CMD+R", src)
         self.assertIn("RECALIBRATE", src)
-        self.assertIn("CMD+ESC", src)
+        self.assertIn("CMD+E", src)
         self.assertIn("STOP", src)
 
     def test_swiftc_compiles_cleanly_and_exits_on_eof(self) -> None:
