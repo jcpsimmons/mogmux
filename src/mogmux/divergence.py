@@ -55,7 +55,8 @@ from mogmux.zellij import (
 
 DEFAULT_SESSION_BASE = "diverge"
 DEFAULT_MAX_BRANCHES = 128
-DEFAULT_MAX_DEPTH = 7
+DEFAULT_MAX_DEPTH = 3
+DEFAULT_MAX_LIVE = 6
 DEFAULT_PANES_PER_TAB = 6
 TREE_TAB_NAME = "tree"
 
@@ -905,6 +906,7 @@ def execute_split(
     pane_spawner: Callable[..., tuple[bool, str]] | None = None,
     tab_spawner: Callable[..., tuple[bool, str]] | None = None,
     balancer: Callable[[str, str, Mapping[str, Any]], None] | None = None,
+    ignore_live_cap: bool = False,
 ) -> dict[str, Any]:
     """Apply A in-place and spawn Branch B in a sibling pane for ``node_id``."""
     cfg_dict = dict(cfg) if cfg is not None else load_config()
@@ -926,6 +928,10 @@ def execute_split(
         max_branches = int(run.get("max_branches") or DEFAULT_MAX_BRANCHES)
         if active_node_count(run) + 1 > max_branches:
             return {"skipped": f"max_branches={max_branches}"}
+
+        max_live = int(run.get("max_live") or 0)
+        if not ignore_live_cap and max_live > 0 and len(live_pane_nodes(run)) >= max_live:
+            return {"skipped": f"max_live={max_live}"}
 
         eff = dict(proposal or parent.get("pending_split") or {})
         if not eff or "A" not in eff or "B" not in eff:
@@ -1246,6 +1252,168 @@ def crown_branch(
     return {"run": run, "rendered": rendered, "closed_losers": len(info["losers"])}
 
 
+def _kill_divergence_procs(
+    run_id: str,
+    session: str,
+    *,
+    include_generic_agy: bool = False,
+) -> int:
+    """Terminate lingering divergence wrapper/watcher/agent processes safely."""
+    patterns: list[str] = []
+    if run_id:
+        patterns.extend(
+            [
+                f"mogmux diverge _branch --run {run_id}",
+                f"mogmux diverge _root --run {run_id}",
+                f"mogmux diverge _audit --run {run_id}",
+            ]
+        )
+    if session:
+        patterns.extend(
+            [
+                f"mogmux diverge zoom --session {session}",
+                f"mogmux _watch {session}",
+            ]
+        )
+    if include_generic_agy:
+        patterns.append("Mogmux Divergence")
+    if not patterns:
+        return 0
+    killed = 0
+    for sig in ("-TERM", "-KILL"):
+        any_hit = False
+        for pat in patterns:
+            try:
+                res = subprocess.run(
+                    ["pkill", sig, "-f", pat],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=2,
+                )
+                if res.returncode == 0:
+                    any_hit = True
+                    killed += 1
+            except (OSError, subprocess.SubprocessError):
+                pass
+        if sig == "-TERM" and any_hit:
+            time.sleep(0.25)
+        else:
+            break
+    return killed
+
+
+def _cleanup_stale_3d_sentinel() -> None:
+    path = state_dir() / "diverge_3d_active.pid"
+    if not path.is_file():
+        return
+    try:
+        pid = int(path.read_text(encoding="utf-8").strip())
+        if pid > 0:
+            os.kill(pid, 0)
+            return
+    except (OSError, ValueError):
+        pass
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def stop_divergence_run(
+    run_id: str | None = None,
+    *,
+    session: str | None = None,
+    stop_all: bool = False,
+    kill_session: bool = True,
+    session_deleter: Callable[[str], bool] | None = None,
+    proc_killer: Callable[[str, str, bool], int] | None = None,
+) -> dict[str, Any]:
+    """Emergency killswitch: end Divergence run(s), kill Zellij session(s), and halt agents."""
+    targets: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    if stop_all:
+        for r in list_runs():
+            rid = str(r.get("run_id") or "").strip()
+            if rid and r.get("ended_at") is None and rid not in seen_ids:
+                seen_ids.add(rid)
+                targets.append(r)
+        root = divergence_root_dir()
+        if root.is_dir():
+            for ptr_file in sorted(root.glob("session-*.json")):
+                ptr = _read_json_safe(ptr_file)
+                rid = str(ptr.get("run_id") or "").strip()
+                if rid and ptr.get("ended_at") is None and rid not in seen_ids:
+                    r = load_run(rid)
+                    if r and r.get("ended_at") is None:
+                        seen_ids.add(rid)
+                        targets.append(r)
+    elif run_id:
+        r = load_run(str(run_id).strip())
+        if r:
+            targets.append(r)
+    else:
+        eff_sess = (session or "").strip()
+        r = load_session_run(eff_sess) if eff_sess else {}
+        if r and r.get("ended_at") is None:
+            targets.append(r)
+        elif not eff_sess:
+            active = [item for item in list_runs() if item.get("ended_at") is None]
+            if active:
+                targets.append(active[0])
+
+    now = time.time()
+    stopped_runs: list[str] = []
+    killed_sessions: list[str] = []
+    total_killed = 0
+    deleter = session_deleter or delete_session
+    killer = proc_killer or (
+        lambda rid, sess, gen: _kill_divergence_procs(rid, sess, include_generic_agy=gen)
+    )
+
+    for r in targets:
+        rid = str(r.get("run_id") or "").strip()
+        if not rid:
+            continue
+        target_sess = str(r.get("session") or session or "").strip()
+
+        def _mark_ended(doc: dict[str, Any]) -> None:
+            if doc.get("ended_at") is None:
+                doc["ended_at"] = now
+            for node in (doc.get("nodes") or {}).values():
+                if not isinstance(node, dict):
+                    continue
+                if str(node.get("status") or "") != "crowned" and node.get("pane_id"):
+                    node["pane_id"] = ""
+
+        try:
+            update_run(rid, _mark_ended)
+        except FileNotFoundError:
+            pass
+        stopped_runs.append(rid)
+
+        if kill_session and target_sess:
+            if deleter(target_sess) and target_sess not in killed_sessions:
+                killed_sessions.append(target_sess)
+
+        total_killed += int(killer(rid, target_sess, bool(stop_all or len(targets) == 1)) or 0)
+
+    if kill_session and not targets and stop_all:
+        active_sess = [s for s, _ in list_sessions() if s.startswith(DEFAULT_SESSION_BASE)]
+        for s in active_sess:
+            if deleter(s) and s not in killed_sessions:
+                killed_sessions.append(s)
+
+    if kill_session:
+        _cleanup_stale_3d_sentinel()
+
+    return {
+        "stopped_runs": stopped_runs,
+        "killed_sessions": killed_sessions,
+        "procs_signaled": total_killed,
+    }
+
+
 def focus_branch_node(run: Mapping[str, Any], node_id: str) -> bool:
     """Jump Zellij to the tab & pane of ``node_id``."""
     node = (run.get("nodes") or {}).get(node_id)
@@ -1323,10 +1491,10 @@ def handle_divergence_stop(
     proposal = parse_divergence_block(text)
     snippet = extract_latest_snippet(text)
 
-    def _record_turn(r: dict[str, Any]) -> tuple[bool, str, str]:
+    def _record_turn(r: dict[str, Any]) -> tuple[bool, str, str, bool]:
         cur = r["nodes"].get(node_id)
         if not cur:
-            return False, "missing", ""
+            return False, "missing", "", False
         cur["turn_count"] = int(cur.get("turn_count") or 0) + 1
         if sid:
             cur["harness_session_id"] = sid
@@ -1335,20 +1503,24 @@ def handle_divergence_stop(
         if text:
             cur["last_excerpt"] = text[-1200:]
         if not proposal:
-            return False, str(cur.get("status") or "active"), str(cur.get("title") or "")
+            return False, str(cur.get("status") or "active"), str(cur.get("title") or ""), False
         fp = proposal["fingerprint"]
         if fp in list(cur.get("split_fingerprints") or []):
-            return False, str(cur.get("status") or "active"), str(cur.get("title") or "")
+            return False, str(cur.get("status") or "active"), str(cur.get("title") or ""), False
         cur["pending_split"] = proposal
         cur["question"] = proposal["question"]
         if str(cur.get("status") or "") == "paused":
-            return False, "paused", str(cur.get("title") or "")
-        if bool(r.get("auto_fork", True)):
-            return True, "auto_split", str(cur.get("title") or "")
+            return False, "paused", str(cur.get("title") or ""), False
+        auto_ok = bool(r.get("auto_fork", False))
+        max_live = int(r.get("max_live") or 0)
+        live_now = len(live_pane_nodes(r))
+        live_capped = bool(auto_ok and max_live > 0 and live_now >= max_live)
+        if auto_ok and not live_capped:
+            return True, "auto_split", str(cur.get("title") or ""), False
         cur["status"] = "waiting_split"
-        return False, "waiting_split", str(cur.get("title") or "")
+        return False, "waiting_split", str(cur.get("title") or ""), live_capped
 
-    run, (should_split, new_status, title) = update_run(str(run["run_id"]), _record_turn)
+    run, (should_split, new_status, title, live_capped) = update_run(str(run["run_id"]), _record_turn)
     if new_status == "waiting_split" and pane_id:
         rename_pane(session, pane_id, format_branch_pane_title(node_id, title, "waiting_split"))
     if should_split and proposal:
@@ -1356,7 +1528,10 @@ def handle_divergence_stop(
     from mogmux.divergence_audit import maybe_spawn_divergence_audit
 
     maybe_spawn_divergence_audit(str(run["run_id"]), mogmux_bin=mogmux_bin)
-    return {"node_id": node_id, "status": new_status, "proposal": bool(proposal)}
+    out_res: dict[str, Any] = {"node_id": node_id, "status": new_status, "proposal": bool(proposal)}
+    if live_capped:
+        out_res["live_cap_reached"] = True
+    return out_res
 
 
 def maybe_notify_divergence_stop(
@@ -1592,9 +1767,10 @@ def _cmd_start(args: argparse.Namespace, *, mogmux_bin: str) -> int:
     initial_prompt = " ".join(str(p) for p in prompt_parts).strip()
     cwd = str(Path(getattr(args, "cwd", None) or os.getcwd()).expanduser().resolve())
     mode = "code" if bool(getattr(args, "code", False)) else str(getattr(args, "mode", None) or "idea")
-    auto_fork = False if bool(getattr(args, "gated", False)) else True
+    auto_fork = bool(getattr(args, "auto", False)) and not bool(getattr(args, "gated", False))
     max_branches = max(2, int(getattr(args, "max_branches", DEFAULT_MAX_BRANCHES) or DEFAULT_MAX_BRANCHES))
     max_depth = max(1, int(getattr(args, "max_depth", DEFAULT_MAX_DEPTH) or DEFAULT_MAX_DEPTH))
+    max_live = max(2, int(getattr(args, "max_live", DEFAULT_MAX_LIVE) or DEFAULT_MAX_LIVE))
     panes_per_tab = max(2, int(getattr(args, "panes_per_tab", DEFAULT_PANES_PER_TAB) or DEFAULT_PANES_PER_TAB))
 
     base_session = (getattr(args, "session", None) or "").strip() or DEFAULT_SESSION_BASE
@@ -1614,6 +1790,7 @@ def _cmd_start(args: argparse.Namespace, *, mogmux_bin: str) -> int:
         "auto_fork": auto_fork,
         "max_branches": max_branches,
         "max_depth": max_depth,
+        "max_live": max_live,
         "panes_per_tab": panes_per_tab,
         "root_agent": agent,
         "root_cwd": cwd,
@@ -1710,10 +1887,11 @@ def configure_diverge_parser(parser: argparse.ArgumentParser) -> None:
     p_start.add_argument("--mode", choices=["idea", "code"], default="idea")
     p_start.add_argument("--code", action="store_true", help="Isolate Branch B edits in git worktrees")
     p_start.add_argument("--idea", action="store_true", help="Share cwd across branches (default)")
-    p_start.add_argument("--auto", action="store_true", help="Auto-fork immediately on A/B output (default)")
-    p_start.add_argument("--gated", action="store_true", help="Require Cmd+Shift+Y before forking B")
+    p_start.add_argument("--auto", action="store_true", help="Auto-fork immediately on A/B output (opt-in; subject to --max-depth and --max-live)")
+    p_start.add_argument("--gated", action="store_true", help="Require [y] / Alt+Shift+Y before forking B (default)")
     p_start.add_argument("--max-branches", type=int, default=DEFAULT_MAX_BRANCHES)
     p_start.add_argument("--max-depth", type=int, default=DEFAULT_MAX_DEPTH)
+    p_start.add_argument("--max-live", type=int, default=DEFAULT_MAX_LIVE, help="Max concurrent live branch panes before auto-fork pauses (default: 6)")
     p_start.add_argument("--panes-per-tab", type=int, default=DEFAULT_PANES_PER_TAB)
     p_start.add_argument("-s", "--session", help="Session name (default: diverge[-N])")
     p_start.add_argument("--cwd", help="Starting working directory")
@@ -1756,12 +1934,22 @@ def configure_diverge_parser(parser: argparse.ArgumentParser) -> None:
         p.add_argument("-r", "--run")
         p.add_argument("-n", "--node")
         p.add_argument("-p", "--pane")
+        if action_name == "split":
+            p.add_argument("--force", action="store_true", help="Bypass --max-live concurrency cap")
         if action_name == "prune":
             p.add_argument("--subtree", action="store_true", help="Also prune all descendants")
         if action_name == "crown":
             p.add_argument("--keep-losers", action="store_true", help="Leave losing panes open")
             p.add_argument("--no-open", action="store_true", help="Do not open PNG in Preview")
         p.add_argument("--config", default=argparse.SUPPRESS)
+
+    p_stop_run = sub.add_parser("stop", help="Emergency killswitch: end Divergence run, kill session, and stop all branch agents")
+    p_stop_run.add_argument("-s", "--session", help="Target Divergence session name")
+    p_stop_run.add_argument("-r", "--run", help="Target Divergence run ID")
+    p_stop_run.add_argument("--all", action="store_true", help="Stop all active Divergence runs & sessions")
+    p_stop_run.add_argument("--keep-session", action="store_true", help="Mark run ended without killing Zellij session")
+    p_stop_run.add_argument("--json", action="store_true")
+    p_stop_run.add_argument("--config", default=argparse.SUPPRESS)
 
     p_graph = sub.add_parser("graph", help="Render ANSI + Murphy Terminal SVG/PNG traversal tree")
     p_graph.add_argument("run_id", nargs="?", help="Run ID (default: current session's latest)")
@@ -2019,6 +2207,28 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
         print(f"Cleaned Divergence run {run['run_id']} (worktrees removed: {removed}).")
         return 0
 
+    if action == "stop":
+        stop_all = bool(getattr(args, "all", False))
+        session = (getattr(args, "session", None) or "").strip() or os.environ.get("ZELLIJ_SESSION_NAME", "").strip()
+        run_id = (getattr(args, "run", None) or "").strip() or None
+        res = stop_divergence_run(
+            run_id=run_id,
+            session=None if stop_all else (session or None),
+            stop_all=stop_all,
+            kill_session=not bool(getattr(args, "keep_session", False)),
+        )
+        if getattr(args, "json", False):
+            sys.stdout.write(json.dumps(res, indent=2) + "\n")
+        elif res["stopped_runs"] or res["killed_sessions"]:
+            print(
+                f"Stopped {len(res['stopped_runs'])} run(s), "
+                f"killed session(s): {', '.join(res['killed_sessions']) or '(none)'}"
+            )
+        else:
+            print("No active Divergence run found to stop.")
+            return 1 if not stop_all else 0
+        return 0
+
     run, nid = _resolve_active_run_and_node(args)
     if not run:
         print("Error: No active Divergence run found.", file=sys.stderr)
@@ -2038,7 +2248,12 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
         return 1
 
     if action == "split":
-        res = execute_split(run["run_id"], nid, mogmux_bin=mogmux_bin)
+        res = execute_split(
+            run["run_id"],
+            nid,
+            mogmux_bin=mogmux_bin,
+            ignore_live_cap=bool(getattr(args, "force", False)),
+        )
         print(json.dumps(res))
         return 0
     if action == "prune":

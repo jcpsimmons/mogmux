@@ -26,6 +26,7 @@ from mogmux.divergence import (
     load_session_run,
     node_depth,
     prune_branch,
+    stop_divergence_run,
     toggle_pause_branch,
     zoom_ipc_path,
 )
@@ -58,7 +59,7 @@ STATUS_GLYPHS: dict[str, str] = {
 
 _FOOTER_TEXT = (
     "[Wheel] Zoom/Scroll  [Click] Open  [1/2/3] Cards/Tree/3D  [x/X] Prune  "
-    "[w] Crown  [y] Split  [l] Lock  [Space] Fold  [p] Pruned  [/] Filter  [g] PNG  [q] Back"
+    "[w] Crown  [y] Split  [l] Lock  [Space] Fold  [p] Pruned  [K] Stop  [q] Back"
 )
 
 _SGR_MOUSE_RE = re.compile(rb"^\x1b\[<(\d+);(\d+);(\d+)([Mm])")
@@ -802,8 +803,10 @@ class ZoomController:
                     "Color mode: status" if self.color_mode == "status" else "Color mode: lane + topic"
                 )
                 return ""
-            if key in ("u", "U"):
-                return "audit"
+        if key == "K" or (key == "k" and self.level == 3):
+            return "stop_run"
+        if key in ("u", "U") and self.level == 3:
+            return "audit"
 
         if key in ("TAB", "n"):
             self._cycle_selected(ordered, 1)
@@ -1360,6 +1363,12 @@ def run_zoom_tui(
                         crown_branch(run["run_id"], ctrl.selected_id, close_losers=True, open_graphic=True)
                 elif action == "pause" and ctrl.selected_id and local_demo is None:
                     toggle_pause_branch(run["run_id"], ctrl.selected_id)
+                elif action == "stop_run":
+                    if local_demo is not None:
+                        ctrl.status_banner = "Killswitch triggered (demo preview)"
+                    else:
+                        stop_divergence_run(str(run.get("run_id") or ""), session=session)
+                        return 0
                 elif action == "graph":
                     from mogmux.divergence_render import render_and_save_run
 

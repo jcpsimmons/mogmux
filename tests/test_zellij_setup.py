@@ -355,7 +355,9 @@ class ZellijSetupCliTests(unittest.TestCase):
             self.assertIn(BLOCK_START, buf3.getvalue())
             self.assertIn('bind "Alt Shift k"', buf3.getvalue())
             self.assertIn('bind "Alt Shift v"', buf3.getvalue())
+            self.assertIn('bind "Ctrl Shift k"', buf3.getvalue())
             self.assertIn('"diverge" "crown"', buf3.getvalue())
+            self.assertIn('"diverge" "stop"', buf3.getvalue())
 
 
 if __name__ == "__main__":

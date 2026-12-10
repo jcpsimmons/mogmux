@@ -876,11 +876,15 @@ def _build_inspector_spec(
     detail_lines = _wrap_card_lines(detail_src, cw, max_lines=3)
 
     kids = children_of(nodes, focus_id)
-    kid_line = (
-        f"Branches: {', '.join(f'{c[-1]}:{c}' for c in kids[:2])}"
-        if kids
-        else "Leaf · Click card: Open"
-    )
+    pending = node.get("pending_split") if isinstance(node.get("pending_split"), Mapping) else None
+    if pending and isinstance(pending.get("A"), Mapping) and isinstance(pending.get("B"), Mapping):
+        a_t = str(pending["A"].get("title") or "Path A")[:10]
+        b_t = str(pending["B"].get("title") or "Path B")[:10]
+        kid_line = f"Next [y]: A:{a_t} | B:{b_t}"
+    elif kids:
+        kid_line = f"Branches: {', '.join(f'{c[-1]}:{c}' for c in kids[:2])}"
+    else:
+        kid_line = "Leaf · Click card: Open"
     base_meta = f"{glyph} {st} · {agent} · t{turns}"
     if tab and len(base_meta) + 3 + len(tab) <= cw:
         meta_line = f"{base_meta} · {tab}"
@@ -1474,8 +1478,8 @@ def render_3d_frame(
         tag_grid[h - 2][x] = info_tag
 
     footer = (
-        " [Drag] Orbit  [MMB/Shift] Pan  [Wheel] Zoom  [F] Frame  [i] Info  "
-        "[t] Tangents  [m] Color  [R] Reset  [1/2/3] View  [q] Quit"
+        " [Drag] Orbit  [MMB] Pan  [Wheel] Zoom  [y] Split  [x] Prune  "
+        "[t] Tangents  [K] Stop  [1/2/3] View  [q] Quit"
     )
     in_key = False
     key_idx = 0

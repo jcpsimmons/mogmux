@@ -34,6 +34,7 @@ _KEYBIND_SPECS: tuple[tuple[str, str | tuple[str, ...]], ...] = (
     ("Alt Shift w", ("diverge", "crown")),
     ("Alt Shift l", ("diverge", "pause")),
     ("Alt Shift v", ("diverge", "zoom-out")),
+    ("Ctrl Shift k", ("diverge", "stop")),
 )
 
 

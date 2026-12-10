@@ -16,9 +16,12 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from mogmux.cli import main
+from mogmux.cli_parser import build_parser
 from mogmux.config import load_config
 from mogmux.divergence import (
     DEFAULT_MAX_BRANCHES,
+    DEFAULT_MAX_DEPTH,
+    DEFAULT_MAX_LIVE,
     active_node_count,
     build_fork_command,
     build_transcript_handoff_seed,
@@ -40,6 +43,7 @@ from mogmux.divergence import (
     read_latest_assistant_text,
     resolve_mogmux_argv,
     save_run,
+    stop_divergence_run,
     toggle_pause_branch,
 )
 from mogmux.hooks import handle_agy_hook
@@ -496,6 +500,124 @@ class DivergenceCoreTests(unittest.TestCase):
                         "/usr/local/bin/mog",
                     )
                     self.assertIsNone(resp_other)
+
+    def test_gated_default_max_live_cap_and_stop_killswitch(self) -> None:
+        self.assertEqual(DEFAULT_MAX_DEPTH, 3)
+        self.assertEqual(DEFAULT_MAX_LIVE, 6)
+
+        parser = build_parser()
+        start_defaults = parser.parse_args(["diverge", "start"])
+        self.assertFalse(start_defaults.auto)
+        self.assertEqual(start_defaults.max_depth, 3)
+        self.assertEqual(start_defaults.max_live, 6)
+
+        start_auto = parser.parse_args(["diverge", "start", "--auto", "--max-live", "4", "--max-depth", "5"])
+        self.assertTrue(start_auto.auto)
+        self.assertEqual(start_auto.max_live, 4)
+        self.assertEqual(start_auto.max_depth, 5)
+
+        prop_text = (
+            "Analysis done.\n"
+            "```mog-diverge\n"
+            '{"question":"Pick engine?","A":{"title":"SQLite","prompt":"Do SQLite"},'
+            '"B":{"title":"DuckDB","prompt":"Do DuckDB"}}\n'
+            "```"
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            div_dir = Path(tmp) / "div"
+            st_dir = Path(tmp) / "state"
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "MOGMUX_DIVERGENCE_DIR": str(div_dir),
+                    "MOGMUX_STATE_DIR": str(st_dir),
+                    "MOGMUX_NO_AUDIT": "1",
+                },
+            ):
+                # 1) Gated default (auto_fork=False) queues waiting_split without spawning
+                gated = _sample_run("run-gated", auto_fork=False)
+                gated["max_depth"] = DEFAULT_MAX_DEPTH
+                gated["max_live"] = DEFAULT_MAX_LIVE
+                save_run(gated)
+                with (
+                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
+                    mock.patch("mogmux.divergence.load_pane_state", return_value={}),
+                ):
+                    res_gated = handle_divergence_stop(
+                        "diverge",
+                        "terminal_1",
+                        assistant_text=prop_text,
+                    )
+                self.assertIsNotNone(res_gated)
+                assert res_gated is not None
+                self.assertEqual(res_gated["status"], "waiting_split")
+                self.assertTrue(res_gated["proposal"])
+                reloaded_gated = load_run("run-gated")
+                self.assertIsNotNone(reloaded_gated["nodes"]["root"]["pending_split"])
+                self.assertNotIn("B", reloaded_gated["nodes"])
+
+                # 2) Auto-fork pauses when live_pane_nodes >= max_live; execute_split respects cap unless forced
+                capped = _sample_run("run-capped", auto_fork=True)
+                capped["session"] = "diverge-cap"
+                capped["max_live"] = 2
+                capped["nodes"]["root"]["status"] = "split"
+                capped["nodes"]["root"]["pane_id"] = ""
+                capped["nodes"]["A"] = {
+                    "node_id": "A",
+                    "parent_id": "root",
+                    "choice_slot": "A",
+                    "title": "Alpha",
+                    "prompt": "Go A",
+                    "pane_id": "terminal_2",
+                    "tab_name": "live-1",
+                    "tab_index": 1,
+                    "agent": "claude",
+                    "status": "active",
+                }
+                capped["nodes"]["B"] = {
+                    "node_id": "B",
+                    "parent_id": "root",
+                    "choice_slot": "B",
+                    "title": "Beta",
+                    "prompt": "Go B",
+                    "pane_id": "terminal_3",
+                    "tab_name": "live-1",
+                    "tab_index": 1,
+                    "agent": "claude",
+                    "status": "active",
+                }
+                save_run(capped)
+                with (
+                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
+                    mock.patch("mogmux.divergence.load_pane_state", return_value={}),
+                ):
+                    res_cap = handle_divergence_stop(
+                        "diverge-cap",
+                        "terminal_2",
+                        assistant_text=prop_text,
+                    )
+                self.assertIsNotNone(res_cap)
+                assert res_cap is not None
+                self.assertEqual(res_cap["status"], "waiting_split")
+                self.assertTrue(res_cap.get("live_cap_reached"))
+
+                skip_res = execute_split("run-capped", "A", mogmux_bin="mog")
+                self.assertEqual(skip_res, {"skipped": "max_live=2"})
+
+                # 3) Emergency killswitch stops run, kills session & processes, clears active pointer
+                killed_sess: list[str] = []
+                killed_procs: list[tuple[str, str, bool]] = []
+                stop_res = stop_divergence_run(
+                    stop_all=True,
+                    session_deleter=lambda s: killed_sess.append(s) or True,
+                    proc_killer=lambda rid, sess, g: killed_procs.append((rid, sess, g)) or 1,
+                )
+                self.assertEqual(sorted(stop_res["stopped_runs"]), ["run-capped", "run-gated"])
+                self.assertEqual(sorted(killed_sess), ["diverge", "diverge-cap"])
+                self.assertEqual(len(killed_procs), 2)
+                self.assertFalse(has_active_divergence("diverge"))
+                self.assertFalse(has_active_divergence("diverge-cap"))
 
 
 if __name__ == "__main__":

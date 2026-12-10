@@ -301,6 +301,17 @@ class DivergenceZoomTests(unittest.TestCase):
         ctrl.handle_event({"type": "mouse", "cb": 0, "col": 18, "row": 12, "release": True}, run, rects, ordered, 28, now=2.1)
         self.assertNotEqual(ctrl.cam.vel_yaw, 0.0)
 
+        # Pressing K (all levels) or k (Level 3) triggers emergency stop_run killswitch
+        self.assertEqual(
+            ctrl.handle_event({"type": "key", "key": "k"}, run, rects, ordered, 28, now=2.4),
+            "stop_run",
+        )
+        ctrl.level = 2
+        self.assertEqual(
+            ctrl.handle_event({"type": "key", "key": "K"}, run, rects, ordered, 28, now=2.5),
+            "stop_run",
+        )
+
     def test_positioned_frame_no_autowrap_and_resize_clear(self) -> None:
         frame = format_positioned_frame(["row1", "row2"], clear_screen=False)
         self.assertTrue(frame.startswith("\x1b[?2026h\x1b[?7l"))
