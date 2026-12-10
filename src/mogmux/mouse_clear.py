@@ -765,6 +765,7 @@ def render_wezterm_block(varname: str = "config", mog_bin: str | None = None) ->
         "--   Shift+Right-Click -> mog clone-at",
         "--   Cmd+Shift+G       -> mog pet game toggle",
         "--   Cmd+Shift+K/Y/W/L/V & Cmd+WheelDown -> mog diverge actions",
+        f"{var}.enable_kitty_graphics = true",
         f"{var}.mouse_bindings = {var}.mouse_bindings or {{}}",
         f"{var}.keys = {var}.keys or {{}}",
         f"table.insert({var}.keys, {{",

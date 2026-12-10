@@ -35,6 +35,16 @@ from mogmux.divergence_3d import (
     format_ansi_frame,
     render_3d_frame,
 )
+from mogmux.divergence_3d_gfx import (
+    Native3DRasterClient,
+    build_3d_scene_payload,
+    clear_kitty_graphics,
+    detect_3d_gfx_protocol,
+    encode_kitty_frame,
+    encode_osc1337_frame,
+    ensure_3d_raster_binary,
+    get_terminal_pixel_size,
+)
 from mogmux.state import state_dir
 from mogmux.zellij import go_to_tab_name
 
@@ -471,8 +481,13 @@ def parse_input_events(data: bytes) -> tuple[list[dict[str, Any]], bytes]:
 class ZoomController:
     """Testable state & Blender-style 3D input controller for Divergence Semantic Zoom."""
 
-    def __init__(self, *, initial_level: int = 3) -> None:
+    def __init__(self, *, initial_level: int = 3, render_mode: str = "auto") -> None:
         self.level: int = initial_level if initial_level in (1, 2, 3) else 3
+        req_mode = str(render_mode or "auto").lower()
+        if req_mode in ("hd", "ansi"):
+            self.render_mode: str = req_mode
+        else:
+            self.render_mode = "hd" if detect_3d_gfx_protocol() in ("kitty", "osc1337") else "ansi"
         self.cam: Camera3D = Camera3D()
         self.auto_orbit: bool = False
         self.show_inspector: bool = True
@@ -764,6 +779,12 @@ class ZoomController:
                 self.show_inspector = not self.show_inspector
                 self.status_banner = "Inspector shown" if self.show_inspector else "Inspector hidden"
                 return ""
+            if key in ("v", "V"):
+                self.render_mode = "ansi" if self.render_mode == "hd" else "hd"
+                self.status_banner = (
+                    "Renderer: HD (KGP)" if self.render_mode == "hd" else "Renderer: ANSI"
+                )
+                return ""
 
         if key in ("TAB", "n"):
             self._cycle_selected(ordered, 1)
@@ -981,15 +1002,29 @@ def run_zoom_tui(
     persistent: bool = False,
     mogmux_bin: str = "mog",
     demo_run: Mapping[str, Any] | None = None,
+    render_mode: str = "auto",
 ) -> int:
-    """Launch the raw-TTY SGR-1006 Mouse + 24-bit Truecolor Semantic Zoom TUI."""
+    """Launch the raw-TTY SGR-1006 Mouse + Truecolor / HD KGP Semantic Zoom TUI."""
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         return 0
 
     stdin_fd = sys.stdin.fileno()
     old_attrs = termios.tcgetattr(stdin_fd)
     local_demo = dict(demo_run) if demo_run is not None else None
-    ctrl = ZoomController(initial_level=initial_level)
+    ctrl = ZoomController(initial_level=initial_level, render_mode=render_mode)
+    gfx_proto = detect_3d_gfx_protocol()
+    raster_bin = ensure_3d_raster_binary() if (ctrl.render_mode == "hd" or str(render_mode).lower() in ("auto", "hd")) else None
+    if str(render_mode).lower() == "auto" and (gfx_proto not in ("kitty", "osc1337") or raster_bin is None):
+        ctrl.render_mode = "ansi"
+    elif ctrl.render_mode == "hd" and raster_bin is None:
+        ctrl.render_mode = "ansi"
+    hd_client: Native3DRasterClient | None = None
+    kgp_active = False
+    hd_settle_pending = False
+    hd_settle_deadline = 0.0
+    coords_cache_key: tuple[int, int, str] | None = None
+    coords_cache_val: tuple[dict[str, tuple[float, float, float]], tuple[float, float, float], float] | None = None
+
     mmb = MacOSMiddleButtonTracker()
     ipc_path = zoom_ipc_path(session)
     last_ipc_ts = 0.0
@@ -1008,6 +1043,12 @@ def run_zoom_tui(
     def _write(s: str) -> None:
         sys.stdout.write(s)
         sys.stdout.flush()
+
+    def _clear_gfx_if_needed(*, clear_screen: bool = True) -> None:
+        nonlocal kgp_active
+        if kgp_active:
+            _write(clear_kitty_graphics() + ("\x1b[2J\x1b[H" if clear_screen else ""))
+            kgp_active = False
 
     try:
         _write_active_3d_sentinel()
@@ -1035,18 +1076,26 @@ def run_zoom_tui(
                 last_dims = (w, h)
                 dirty = True
 
+            is_moving = bool(mmb_held or ctrl.drag_mode or ctrl.auto_orbit)
             if ctrl.level == 3:
                 cam_moving = ctrl.cam.step(dt)
+                is_moving = is_moving or cam_moving
                 if cam_moving:
                     dirty = True
-                if (now_t - last_pulse_draw) >= 0.085:
+                if hd_settle_pending and not is_moving and now_t >= hd_settle_deadline:
+                    hd_settle_pending = False
+                    dirty = True
+                pulse_interval = 0.16 if ctrl.render_mode == "hd" else 0.085
+                if (now_t - last_pulse_draw) >= pulse_interval:
                     last_pulse_draw = now_t
                     dirty = True
             else:
                 cam_moving = False
+                is_moving = False
 
             if not run:
                 if dirty:
+                    _clear_gfx_if_needed(clear_screen=False)
                     _write(f"\x1b[?2026h\x1b[H\x1b[2JWaiting for active Divergence run in '{session}'...\x1b[?2026l")
                     dirty = False
                 r, _, _ = select.select([stdin_fd], [], [], 0.25)
@@ -1062,43 +1111,103 @@ def run_zoom_tui(
             ctrl.ensure_selected(ordered)
 
             if dirty:
-                if ctrl.level == 3:
-                    lines, tag_grid, hit_rects = render_3d_frame(
-                        run,
-                        width=w,
-                        height=h,
-                        yaw=ctrl.cam.yaw,
-                        pitch=ctrl.cam.pitch,
-                        cam_dist=ctrl.cam.cam_dist,
-                        pan=ctrl.cam.pan_tuple,
-                        selected_id=ctrl.selected_id,
-                        hovered_id=ctrl.hovered_id,
-                        anim_phase=now_t - anim_start,
-                        show_pruned=ctrl.show_pruned,
-                        auto_orbit=ctrl.auto_orbit,
-                        filter_query=ctrl.filter_query,
-                        status_banner=(f"Filter: /{ctrl.filter_query}▌" if ctrl.filter_mode else ctrl.status_banner),
-                        show_inspector=ctrl.show_inspector,
-                    )
-                    frame_str = format_ansi_frame(lines, tag_grid, color=True).replace("\n", "\r\n")
-                else:
-                    lines, hit_rects = render_zoom_frame_lines(
-                        run,
-                        level=ctrl.level,
-                        width=w,
-                        height=h,
-                        selected_id=ctrl.selected_id,
-                        scroll_y=ctrl.scroll_y,
-                        show_pruned=ctrl.show_pruned,
-                        collapsed=ctrl.collapsed,
-                        filter_query=ctrl.filter_query,
-                        filter_mode=ctrl.filter_mode,
-                        status_banner=ctrl.status_banner,
-                    )
-                    frame_str = _render_2d_ansi(lines)
+                banner_txt = f"Filter: /{ctrl.filter_query}▌" if ctrl.filter_mode else ctrl.status_banner
+                if ctrl.level == 3 and ctrl.render_mode == "hd":
+                    if raster_bin is None:
+                        raster_bin = ensure_3d_raster_binary()
+                    if raster_bin is not None and hd_client is None:
+                        hd_client = Native3DRasterClient(raster_bin)
+                    hd_seq_res: tuple[str, dict[tuple[int, int, int, int], str]] | None = None
+                    if hd_client is not None and hd_client.available:
+                        ckey = (id(run), len(run.get("nodes") or {}), str(run.get("updated_at") or ""))
+                        if ckey != coords_cache_key or coords_cache_val is None:
+                            coords = compute_3d_tree_coords(run)
+                            ys = [c[1] for c in coords.values()]
+                            btgt = base_tree_target(coords)
+                            fy = (max(ys) + 1.25) if ys else 2.0
+                            coords_cache_key = ckey
+                            coords_cache_val = (coords, btgt, fy)
 
-                _write(f"\x1b[?2026h\x1b[H{frame_str}\x1b[?2026l")
-                dirty = False
+                        px_w, px_h = get_terminal_pixel_size(stdin_fd, cols=w, rows=h)
+                        if is_moving:
+                            px_w = max(640, int(px_w * 0.75))
+                            px_h = max(360, int(px_h * 0.75))
+                            hd_settle_pending = True
+                            hd_settle_deadline = now_t + 0.095
+                        target_proto = "osc1337" if gfx_proto == "osc1337" else "kitty"
+                        payload = build_3d_scene_payload(
+                            run,
+                            px_w=px_w,
+                            px_h=px_h,
+                            cols=w,
+                            rows=h,
+                            yaw=ctrl.cam.yaw,
+                            pitch=ctrl.cam.pitch,
+                            cam_dist=ctrl.cam.cam_dist,
+                            pan=ctrl.cam.pan_tuple,
+                            selected_id=ctrl.selected_id,
+                            hovered_id=ctrl.hovered_id,
+                            anim_phase=now_t - anim_start,
+                            show_pruned=ctrl.show_pruned,
+                            auto_orbit=ctrl.auto_orbit,
+                            filter_query=ctrl.filter_query,
+                            status_banner=banner_txt,
+                            show_inspector=ctrl.show_inspector,
+                            encode_protocol=target_proto,
+                            coords_cache=coords_cache_val,
+                        )
+                        hd_seq_res = hd_client.render_frame_encoded(payload)
+
+                    if hd_seq_res is not None:
+                        seq, hit_rects = hd_seq_res
+                        clear_prefix = "" if kgp_active else "\x1b[2J"
+                        kgp_active = True
+                        _write(f"\x1b[?2026h{clear_prefix}\x1b[H{seq}\x1b[?2026l")
+                        dirty = False
+                    else:
+                        ctrl.render_mode = "ansi"
+                        ctrl.status_banner = "HD renderer unavailable; using ANSI"
+                        banner_txt = ctrl.status_banner
+
+                if dirty:
+                    _clear_gfx_if_needed(clear_screen=True)
+                    if ctrl.level == 3:
+                        lines, tag_grid, hit_rects = render_3d_frame(
+                            run,
+                            width=w,
+                            height=h,
+                            yaw=ctrl.cam.yaw,
+                            pitch=ctrl.cam.pitch,
+                            cam_dist=ctrl.cam.cam_dist,
+                            pan=ctrl.cam.pan_tuple,
+                            selected_id=ctrl.selected_id,
+                            hovered_id=ctrl.hovered_id,
+                            anim_phase=now_t - anim_start,
+                            show_pruned=ctrl.show_pruned,
+                            auto_orbit=ctrl.auto_orbit,
+                            filter_query=ctrl.filter_query,
+                            status_banner=banner_txt,
+                            show_inspector=ctrl.show_inspector,
+                        )
+                        frame_str = format_ansi_frame(lines, tag_grid, color=True).replace("\n", "\r\n")
+                    else:
+                        lines, hit_rects = render_zoom_frame_lines(
+                            run,
+                            level=ctrl.level,
+                            width=w,
+                            height=h,
+                            selected_id=ctrl.selected_id,
+                            scroll_y=ctrl.scroll_y,
+                            show_pruned=ctrl.show_pruned,
+                            collapsed=ctrl.collapsed,
+                            filter_query=ctrl.filter_query,
+                            filter_mode=ctrl.filter_mode,
+                            status_banner=ctrl.status_banner,
+                        )
+                        frame_str = _render_2d_ansi(lines)
+
+                    _write(f"\x1b[?2026h\x1b[H{frame_str}\x1b[?2026l")
+                    dirty = False
 
             wait_s = 0.016 if (mmb_held or ctrl.drag_mode or cam_moving) else (0.035 if ctrl.level == 3 else 0.18)
             ready, _, _ = select.select([stdin_fd], [], [], wait_s)
@@ -1122,6 +1231,14 @@ def run_zoom_tui(
             chunk = os.read(stdin_fd, 4096)
             if not chunk:
                 continue
+            for _ in range(8):
+                r_more, _, _ = select.select([stdin_fd], [], [], 0.0)
+                if not r_more:
+                    break
+                more_chunk = os.read(stdin_fd, 4096)
+                if not more_chunk:
+                    break
+                chunk += more_chunk
             evs, buf = parse_input_events(buf + chunk)
             for ev in evs:
                 prev_hover = ctrl.hovered_id
@@ -1181,7 +1298,10 @@ def run_zoom_tui(
         return 0
     finally:
         _clear_active_3d_sentinel()
+        if hd_client is not None:
+            hd_client.close()
         try:
+            _clear_gfx_if_needed(clear_screen=False)
             _write("\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l")
         except Exception:
             pass

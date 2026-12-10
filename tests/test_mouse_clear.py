@@ -958,6 +958,7 @@ class SetupWeztermTests(unittest.TestCase):
 
             # Direct render_wezterm_block checks
             snippet = render_wezterm_block("cfg", "/opt/mog")
+            self.assertIn("cfg.enable_kitty_graphics = true", snippet)
             self.assertIn("cfg.mouse_bindings", snippet)
             self.assertIn('mods = "SUPER|SHIFT"', snippet)
             for key, action in (("K", "prune"), ("Y", "split"), ("W", "crown"), ("L", "pause"), ("V", "zoom-out")):

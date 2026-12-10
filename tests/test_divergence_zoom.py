@@ -262,6 +262,14 @@ class DivergenceZoomTests(unittest.TestCase):
             ctrl.cam.step(0.03)
         self.assertIsNone(ctrl.cam.fly_goal)
 
+        # Pressing v toggles render_mode between hd and ansi in Level 3
+        ctrl_v = ZoomController(initial_level=3, render_mode="hd")
+        self.assertEqual(ctrl_v.render_mode, "hd")
+        ctrl_v.handle_event({"type": "key", "key": "v"}, run, rects, ordered, 28, now=2.15)
+        self.assertEqual(ctrl_v.render_mode, "ansi")
+        ctrl_v.handle_event({"type": "key", "key": "V"}, run, rects, ordered, 28, now=2.18)
+        self.assertEqual(ctrl_v.render_mode, "hd")
+
         # Pressing i toggles the right-side Inspector card in Level 3
         self.assertTrue(ctrl.show_inspector)
         ctrl.handle_event({"type": "key", "key": "i"}, run, rects, ordered, 28, now=2.2)
