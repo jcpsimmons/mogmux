@@ -1609,7 +1609,6 @@ def run_pet_daemon(
                         eye_mode == "follow"
                         and front_rect is not None
                         and not payload.get("hide")
-                        and payload.get("mood") in ("idle", "working")
                     ):
                         wx, wy, ww, wh = (
                             float(front_rect[0]),
@@ -1623,8 +1622,8 @@ def run_pet_daemon(
                         if eye_follow_x is None or eye_follow_y is None:
                             eye_follow_x, eye_follow_y = float(payload["x"]), float(payload["y"])
                         prev_fx = eye_follow_x
-                        eye_follow_x = round(eye_follow_x + (target_fx - eye_follow_x) * 0.35, 1)
-                        eye_follow_y = round(eye_follow_y + (target_fy - eye_follow_y) * 0.35, 1)
+                        eye_follow_x = round(eye_follow_x + (target_fx - eye_follow_x) * 0.55, 1)
+                        eye_follow_y = round(eye_follow_y + (target_fy - eye_follow_y) * 0.55, 1)
                         payload["x"] = eye_follow_x
                         payload["y"] = eye_follow_y
                         payload["flip"] = bool(eye_follow_x < prev_fx)

@@ -382,11 +382,18 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         var pupilDX = 0.0
         var pupilDY = 0.0
         var pupilSamples = 0
+        var eyeYTotal = 0.0
+        var eyeYSamples = 0
+        var landmarkPitchDeg = 0.0
 
         if let lm = face.landmarks {
             if let le = lm.leftEye {
                 let pts = le.normalizedPoints
                 leftEar = computeEAR(points: pts)
+                if !pts.isEmpty {
+                    eyeYTotal += pts.reduce(0.0) { $0 + Double($1.y) } / Double(pts.count)
+                    eyeYSamples += 1
+                }
                 if let lp = lm.leftPupil, let off = pupilNormalizedOffset(eyePoints: pts, pupilPoints: lp.normalizedPoints) {
                     pupilDX += off.dx
                     pupilDY += off.dy
@@ -396,11 +403,21 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             if let re = lm.rightEye {
                 let pts = re.normalizedPoints
                 rightEar = computeEAR(points: pts)
+                if !pts.isEmpty {
+                    eyeYTotal += pts.reduce(0.0) { $0 + Double($1.y) } / Double(pts.count)
+                    eyeYSamples += 1
+                }
                 if let rp = lm.rightPupil, let off = pupilNormalizedOffset(eyePoints: pts, pupilPoints: rp.normalizedPoints) {
                     pupilDX += off.dx
                     pupilDY += off.dy
                     pupilSamples += 1
                 }
+            }
+            if eyeYSamples > 0, let nosePts = lm.nose?.normalizedPoints, !nosePts.isEmpty {
+                let eyeMidY = eyeYTotal / Double(eyeYSamples)
+                let noseMidY = nosePts.reduce(0.0) { $0 + Double($1.y) } / Double(nosePts.count)
+                let gap = eyeMidY - noseMidY
+                landmarkPitchDeg = clamp((0.16 - gap) * 140.0, min: -25.0, max: 25.0)
             }
         }
 
@@ -409,29 +426,30 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             pupilDY /= Double(pupilSamples)
         }
 
+        let effectivePitchDeg = abs(rawPitchDeg) > 0.5 ? rawPitchDeg : landmarkPitchDeg
         // Mirrored horizontal axis: camera image +x corresponds to screen-left, so negate image pupilDX.
         let mirroredPupilX = -pupilDX
-        let headX = clamp(rawYawDeg / 24.0, min: -1.0, max: 1.0)
+        let headX = clamp(rawYawDeg / 18.0, min: -1.0, max: 1.0)
         // Fallback face-center contribution helps stabilize even when subtle yaw isn't reported
         let faceCenterMirroredX = clamp(((1.0 - Double(face.boundingBox.midX)) - 0.5) * 2.4, min: -1.0, max: 1.0)
-        let headYFromPitch = clamp(rawPitchDeg / 18.0, min: -1.0, max: 1.0)
+        let headY = clamp(effectivePitchDeg / 14.0, min: -1.0, max: 1.0)
         let faceCenterY = clamp((Double(face.boundingBox.midY) - 0.5) * 2.4, min: -1.0, max: 1.0)
 
-        let rawGX = clamp(0.55 * mirroredPupilX + 0.30 * headX + 0.15 * faceCenterMirroredX, min: -1.0, max: 1.0)
-        let rawGY = clamp(0.50 * pupilDY + 0.25 * headYFromPitch + 0.25 * faceCenterY, min: -1.0, max: 1.0)
+        let rawGX = clamp(0.85 * mirroredPupilX + 0.80 * headX + 0.25 * faceCenterMirroredX, min: -1.0, max: 1.0)
+        let rawGY = clamp(1.15 * pupilDY + 0.70 * headY + 0.35 * faceCenterY, min: -1.0, max: 1.0)
 
         if !hasSmoothState {
             smoothGX = rawGX
             smoothGY = rawGY
             smoothYaw = rawYawDeg
-            smoothPitch = rawPitchDeg
+            smoothPitch = effectivePitchDeg
             hasSmoothState = true
         } else {
-            let alpha = 0.36
+            let alpha = 0.42
             smoothGX += (rawGX - smoothGX) * alpha
             smoothGY += (rawGY - smoothGY) * alpha
-            smoothYaw += (rawYawDeg - smoothYaw) * 0.30
-            smoothPitch += (rawPitchDeg - smoothPitch) * 0.30
+            smoothYaw += (rawYawDeg - smoothYaw) * 0.35
+            smoothPitch += (effectivePitchDeg - smoothPitch) * 0.35
         }
 
         let closedThresh = 0.165

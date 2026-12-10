@@ -430,7 +430,7 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                 ]
                 states_seq = [
                     [],  # idle -> follow steers toward gaze (nx=0.75, ny=0.25)
-                    [{"pane_id": "2", "status": "waiting"}],  # alert overrides follow
+                    [{"pane_id": "2", "status": "waiting"}],  # alert keeps badge while follow still steers
                     [],
                 ]
                 clock = [10.0]
@@ -461,8 +461,11 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                 sent = [json.loads(line) for line in fake_overlay.stdin.lines]
                 self.assertEqual(sent[0]["eye_mode"], "follow")
                 self.assertFalse(sent[0]["eye_rec"])
-                # Alert mood keeps pet on the alert pane instead of following gaze
+                self.assertLess(sent[0]["x"], 900.0)
+                self.assertLess(sent[0]["y"], 650.0)
+                # Alert mood keeps badge while follow still steers toward gaze (nx=0.75 -> 750)
                 self.assertEqual(sent[1]["mood"], "alert")
+                self.assertLess(sent[1]["x"], 850.0)
                 cal_cfg = load_pet_eye_config("demo")
                 self.assertAlmostEqual(cal_cfg["cal_x"], 0.5, places=3)
                 self.assertAlmostEqual(cal_cfg["cal_y"], 0.5, places=3)
