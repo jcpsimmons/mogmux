@@ -689,6 +689,41 @@ body.simple .sim[data-mode="story"] .zpane-body .detail { font-size: 0.875rem; }
 body.simple .sim[data-mode="story"] .zpane-age { display: none; }
 body.simple .story-text { font-size: 1.3125rem; }
 
+/* ---------- real capture hero ---------- */
+body.simple .wordmark { font-size: clamp(3.25rem, 9vw, 6.5rem); line-height: 0.9; margin: 0 0 1.25rem; display: inline-block; }
+.wordmark .stripe { display: flex; height: 0.09em; margin-top: 0.12em; }
+.wordmark .stripe i { flex: 1; }
+.wordmark .stripe i:nth-child(1) { background: var(--claude); }
+.wordmark .stripe i:nth-child(2) { background: var(--codex); }
+.wordmark .stripe i:nth-child(3) { background: var(--agy); }
+.shot { max-width: 92rem; margin: 3rem auto 0; padding: 0 var(--gutter); }
+.shot-frame { position: relative; border-radius: 12px; overflow: hidden; background: #1d1f21;
+  box-shadow: 0 0 0 1px #2c2c2c, 0 2.5rem 6rem -1.5rem rgba(255, 167, 0, 0.16), 0 1rem 3rem -1rem rgba(0, 255, 255, 0.10); }
+.shot-canvas { position: relative; }
+.swipe-hint { display: none; color: var(--dim); font-size: 0.875rem; margin: 0.6rem 0 0; }
+.shot-frame video { display: block; width: 100%; height: auto; }
+.pin { position: absolute; transform: translate(-50%, -50%); width: 2rem; height: 2rem; display: grid; place-items: center;
+  font-family: var(--mono); font-size: 1.1rem; background: #fff; color: #000; box-shadow: 0 0 0 3px #000, 0 0 0 5px #fff; }
+.pin-done { background: var(--done-bg); box-shadow: 0 0 0 3px #000, 0 0 0 5px var(--agy); }
+.pin-wait { background: var(--wait-bg); box-shadow: 0 0 0 3px #000, 0 0 0 5px var(--statement); }
+.legend { list-style: none; margin: 1.75rem 0 0; padding: 0; display: grid; gap: 1.25rem 2.5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.legend li { display: flex; gap: 0.85rem; align-items: flex-start; color: var(--dim); line-height: 1.55; }
+.legend li strong { color: var(--text); font-weight: 600; display: block; }
+.legend b { flex: none; width: 1.75rem; height: 1.75rem; display: grid; place-items: center; font-family: var(--mono); font-weight: 400; background: #fff; color: #000; margin-top: 0.15rem; }
+.legend b.k-done { background: var(--done-bg); outline: 2px solid var(--agy); outline-offset: 2px; }
+.legend b.k-wait { background: var(--wait-bg); outline: 2px solid var(--statement); outline-offset: 2px; }
+.legend code { font-family: var(--code); font-size: 0.875em; color: var(--text); background: #1a1a1a; padding: 0.05em 0.35em; }
+.shot-note { margin: 1.5rem 0 0; color: var(--dim); font-size: 0.9375rem; }
+@media (max-width: 52rem) {
+  .legend { grid-template-columns: 1fr; }
+  .shot { padding: 0; }
+  .shot-frame { border-radius: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+  .shot-canvas { width: 820px; }
+  .swipe-hint, .shot figcaption { padding: 0 var(--gutter); }
+  .swipe-hint { display: block; }
+  .pin { width: 1.5rem; height: 1.5rem; font-size: 0.85rem; }
+}
+
 /* ---------- pony splash (rendered by mogmux's bundled ponysay) ---------- */
 .zsplash .zpony {
   margin: 0; font-family: var(--code); white-space: pre; color: var(--type);

@@ -20,6 +20,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='3' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='12.5' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='22' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='3' y='18' width='7' height='10' fill='%23ffa700'/%3E%3Crect x='12.5' y='18' width='7' height='10' fill='%23ffff00'/%3E%3Crect x='22' y='18' width='7' height='10' fill='%23ffa700'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="site.css">
+<link rel="preload" as="image" href="/media/grid.webp">
 <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="atari-audio.js"></script>
@@ -37,75 +38,36 @@
 </header>
 <main id="main">
   <div class="hero">
-    <h1 class="wordmark">mogmux</h1>
-    <p class="pitch">Run several AI coding agents at once, in one terminal window, and see at a glance which one needs you.</p>
-    <p class="sub">Six terminal tabs all named "claude" is no way to live. mogmux puts Claude Code, Codex or agy in a grid. Each pane is titled with what its agent is doing, and lights up when the agent finishes or is waiting on you.</p>
+    <h1 class="wordmark">mogmux<span class="stripe" aria-hidden="true"><i></i><i></i><i></i></span></h1>
+    <p class="pitch">Run a pile of AI coding agents in one terminal and see at a glance which one needs you.</p>
+    <p class="sub">Six terminal tabs all named "claude" is no way to live. mogmux tiles Claude Code, Codex and agy into one grid. Each pane is titled with what its agent is doing, and lights up when the agent finishes or is waiting on you.</p>
     <div class="oneliner">
       <code id="oneliner-cmd">brew install jcpsimmons/tap/mogmux</code>
       <button type="button" class="copybtn" data-copy="oneliner-cmd">copy</button>
     </div>
   </div>
 
-  <section id="demo" aria-label="Interactive simulation of a mogmux grid" class="wide">
-    <div class="sim" data-mode="story">
-      <div class="story" aria-live="polite">
-        <p class="story-text" id="story-text">Six AI coding agents, one terminal window. Each pane is titled with what that agent is doing, written for you.</p>
-        <div class="story-nav">
-          <span class="story-step" id="story-step">1 of 5</span>
-          <button type="button" class="story-btn" id="story-prev" aria-label="Previous step">&lsaquo;</button>
-          <button type="button" class="story-btn" id="story-play" aria-pressed="true">pause</button>
-          <button type="button" class="story-btn" id="story-next" aria-label="Next step">&rsaquo;</button>
-          
-        </div>
-      </div>
-      <div class="sim-controls">
-        <div class="sim-group" role="group" aria-label="Grid preset">
-          <span class="sim-label">grid:</span>
-          <button type="button" class="sim-btn" data-sim-layout="3x2" aria-pressed="true">3x2</button>
-          <button type="button" class="sim-btn" data-sim-layout="5up" aria-pressed="false">5-up</button>
-          <button type="button" class="sim-btn" data-sim-layout="2x2" aria-pressed="false">2x2</button>
-          <button type="button" class="sim-btn" data-sim-layout="mix" aria-pressed="false">mix</button>
-        </div>
-        <div class="sim-group" role="group" aria-label="Badge style">
-          <span class="sim-label">badge:</span>
-          <button type="button" class="sim-btn" data-sim-badge="emoji" aria-pressed="true">emoji</button>
-          <button type="button" class="sim-btn" data-sim-badge="ascii" aria-pressed="false">ascii</button>
-          <button type="button" class="sim-btn" data-sim-badge="none" aria-pressed="false">none</button>
-        </div>
-        <button type="button" class="sim-btn" id="sim-tint-btn" aria-pressed="false">tint: off</button>
-        <button type="button" class="sim-btn" id="sim-hover-btn" aria-pressed="true">hover focus: on</button>
-        <button type="button" class="sim-btn" id="sim-sfx-btn" aria-pressed="true" title="Atari SF2 2600 Web Audio SFX">atari sfx: on</button>
-      </div>
-
-      <div class="sim-actions" role="toolbar" aria-label="Floating popups and grid actions">
-        <button type="button" class="sim-btn splash-btn" id="sim-splash-btn" title="Shortcut: s">&#9654; splash</button>
-        <button type="button" class="sim-btn" data-popup="top" title="Shortcut: t (Alt+Shift+t)">mog top</button>
-        <button type="button" class="sim-btn" data-popup="inbox" title="Shortcut: i (Alt+Shift+i)">mog inbox</button>
-        <button type="button" class="sim-btn" data-popup="focus" title="Shortcut: f (Alt+Shift+f)">mog focus</button>
-        <button type="button" class="sim-btn" id="sim-next-btn" title="Shortcut: n (Alt+Shift+n)">mog next</button>
-        <button type="button" class="sim-btn run" id="sim-wispr-btn">wispr dictate</button>
-        <button type="button" class="sim-btn" id="sim-add-btn" title="Spawn a Git worktree pane">+ wt</button>
-        <button type="button" class="sim-btn" id="sim-close-btn" title="Close fresh/idle pane">close</button>
-        <button type="button" class="sim-btn" id="sim-balance-btn">balance</button>
-      </div>
-
-      <div class="sim-cmd">
-        <span id="sim-cli-cmd">$ mog</span>
-        <span class="hint" id="sim-hint">click a pane to focus it, right-click to /clear</span>
-      </div>
-
-      <div class="zstage">
-        <div class="zgrid-frame cols-3" id="zgrid-frame" data-tint="off"></div>
-        <div class="zoverlay" id="zgrid-overlay" hidden aria-live="polite"></div>
-      </div>
-
-      <div class="zgrid-compact">
-        <span class="tabs" id="zgrid-tab-label">Zellij (mogmux) | Tab #1</span>
-        <span id="zgrid-compact-stats">2 working | 1 waiting | 1 done | 1 idle</span>
+  <figure class="shot" aria-labelledby="shot-cap">
+    <div class="shot-frame" tabindex="0" aria-label="Screenshot, scrolls sideways on small screens">
+      <div class="shot-canvas">
+      <video autoplay muted loop playsinline poster="/media/grid.webp" width="1720" height="736" aria-label="A mogmux grid of six agents. Two panes are lit: one finished, one waiting for approval.">
+        <source src="/media/grid.mp4" type="video/mp4">
+      </video>
+      <span class="pin" style="left:9%;top:6.4%">1</span>
+      <span class="pin pin-done" style="left:63.5%;top:44%">2</span>
+      <span class="pin pin-wait" style="left:63.5%;top:86%">3</span>
       </div>
     </div>
-  </section>
-  <p class="demo-caption">Want to click around? <a href="/play">Open the simulator</a>.</p>
+    <p class="swipe-hint">Swipe sideways to see the whole grid.</p>
+    <figcaption id="shot-cap">
+      <ol class="legend">
+        <li><b>1</b> <span><strong>Every pane says what it's on.</strong> mogmux writes the title from the agent's task, so you never squint at six tabs called "claude".</span></li>
+        <li><b class="k-done">2</b> <span><strong>Finished.</strong> The pane goes light and its title flashes <code>READY</code> until you look at it.</span></li>
+        <li><b class="k-wait">3</b> <span><strong>Waiting on you.</strong> This one wants permission to run a command. It flashes <code>WAIT</code> until you answer. Type <code>mog next</code> to jump straight there.</span></li>
+      </ol>
+      <p class="shot-note">A real capture of mogmux 0.5 in Zellij, with staged agent output. Want to poke at it? <a href="/play">Try the simulator</a>.</p>
+    </figcaption>
+  </figure>
 
   <section class="prose" id="install" aria-labelledby="start-h">
     <h2 id="start-h">Get started</h2>

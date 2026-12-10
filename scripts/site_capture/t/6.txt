@@ -1,0 +1,9 @@
+[2m~/code/api[0m
+[1m> write docs for the v2 endpoints[0m
+
+[36m*[0m Reading routes/v2/*.py (14 endpoints)
+[36m*[0m Writing docs/api/v2.md
+  [2mGET  /v2/orders[0m
+  [2mPOST /v2/orders[0m
+  [2mGET  /v2/orders/{id}/events[0m
+[36m*[0m Adding request and response examples...

@@ -1,0 +1,9 @@
+[2m~/code/web[0m
+[1m> rewrite the signup form error messages,
+  plain english, no codes[0m
+
+[36m•[0m Read SignupForm.tsx, errors.ts
+[36m•[0m 11 messages to rewrite
+  [2m"E_EMAIL_INVALID" -> "That email address[0m
+  [2mdoesn't look right. Check for typos."[0m
+[36m•[0m Updating snapshot tests...

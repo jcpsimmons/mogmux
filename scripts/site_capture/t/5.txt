@@ -1,0 +1,14 @@
+[2m~/code/payments[0m
+[1m> test_payments times out in CI, fix it[0m
+
+[36m●[0m Read .github/workflows/ci.yml
+[36m●[0m Read tests/test_payments.py
+[36m●[0m The test waits on a real network call with
+  no timeout. Patched it to use the mock client.
+
+[33mAllow this command?[0m
+  [1mpytest -q tests/test_payments.py[0m
+
+  [1m1. Yes[0m
+  2. Yes, and don't ask again
+  3. No, tell me what to do instead

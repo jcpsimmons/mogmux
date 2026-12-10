@@ -977,4 +977,10 @@
     window.addEventListener('resize', update);
     update();
   }
+
+  // Phone: start the sideways-scrolling capture centered on the lit panes.
+  var shotFrame = d.querySelector('.shot-frame');
+  if (shotFrame && shotFrame.scrollWidth > shotFrame.clientWidth) {
+    shotFrame.scrollLeft = (shotFrame.scrollWidth - shotFrame.clientWidth) / 2;
+  }
 })();

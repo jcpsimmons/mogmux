@@ -1,0 +1,9 @@
+[2m~/code/api[0m
+[1m> why is /orders slow? check the queries[0m
+
+[36m•[0m Ran EXPLAIN ANALYZE on the 5 slowest queries
+[36m•[0m orders_by_customer: Seq Scan on orders
+  [2mrows=2,481,113  time=842ms[0m
+[36m•[0m Missing index on orders(customer_id, created_at)
+[36m•[0m Writing migration 0042_orders_customer_idx.sql
+[36m•[0m Testing on a copy of prod data...
