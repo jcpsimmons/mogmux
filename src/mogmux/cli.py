@@ -951,6 +951,8 @@ def main(argv: list[str] | None = None) -> int:
         return _lazy("mogmux.onboard", "cmd_onboard")(args, mogmux_bin=_resolve_mogmux_bin())
     if cmd == "vibe":
         return _lazy("mogmux.vibe", "cmd_vibe")(args, mogmux_bin=_resolve_mogmux_bin())
+    if cmd == "diverge":
+        return _lazy("mogmux.divergence", "cmd_diverge")(args, mogmux_bin=_resolve_mogmux_bin())
     if cmd == "help":
         if getattr(args, "agent", False):
             return _lazy("mogmux.agent_context", "cmd_help_agent")(args)

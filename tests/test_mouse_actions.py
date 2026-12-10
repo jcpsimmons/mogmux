@@ -905,26 +905,35 @@ class WeztermMultiBindingLuaTests(unittest.TestCase):
                 f"""
 local spawned = {{}}
 local nops = 0
+local scrolled = 0
 local wezterm = {{
   config_builder = function() return {{}} end,
-  action = {{ Nop = "NOP" }},
+  action = {{ Nop = "NOP", ScrollByCurrentEventWheelDelta = "SCROLL" }},
   action_callback = function(fn) return fn end,
   background_child_process = function(cmd) table.insert(spawned, cmd) end,
 }}
 package.loaded["wezterm"] = wezterm
 
 local cfg = dofile({json.dumps(str(lua_path))})
-assert(#cfg.mouse_bindings == 6, "expected 6 mouse_bindings entries, got " .. tostring(#cfg.mouse_bindings))
+assert(#cfg.mouse_bindings == 7, "expected 7 mouse_bindings entries, got " .. tostring(#cfg.mouse_bindings))
 
 local fake_window = {{
   get_dimensions = function() return {{ pixel_width = 3200, pixel_height = 1800, dpi = 144 }} end,
   effective_config = function() return {{ enable_tab_bar = true, tab_bar_at_bottom = false }} end,
-  perform_action = function(_, act, _) if act == "NOP" then nops = nops + 1 end end,
+  perform_action = function(_, act, _)
+    if act == "NOP" then nops = nops + 1 end
+    if act == "SCROLL" then scrolled = scrolled + 1 end
+  end,
 }}
 local zellij_pane = {{
   get_foreground_process_name = function() return "/opt/homebrew/bin/zellij" end,
   get_dimensions = function() return {{ cols = 160, viewport_rows = 48, pixel_width = 3200, pixel_height = 1760 }} end,
   get_title = function() return "mogmux | Tab #1" end,
+}}
+local diverge_pane = {{
+  get_foreground_process_name = function() return "/opt/homebrew/bin/zellij" end,
+  get_dimensions = function() return {{ cols = 160, viewport_rows = 48, pixel_width = 3200, pixel_height = 1760 }} end,
+  get_title = function() return "diverge | Tab #1" end,
 }}
 local shell_pane = {{
   get_foreground_process_name = function() return "/bin/zsh" end,
@@ -934,7 +943,9 @@ local shell_pane = {{
 
 local function find_binding(kind, button, mods)
   for _, b in ipairs(cfg.mouse_bindings) do
-    if b.event[kind] and b.event[kind].button == button and b.mods == mods and b.mouse_reporting == true then
+    local b_btn = b.event[kind] and b.event[kind].button
+    local match_btn = (b_btn == button) or (type(b_btn) == "table" and b_btn.WheelDown ~= nil and button == "WheelDown")
+    if match_btn and b.mods == mods and b.mouse_reporting == true then
       return b
     end
   end
@@ -947,14 +958,19 @@ find_binding("Down", "Middle", "NONE").action(fake_window, zellij_pane)
 find_binding("Up", "Middle", "NONE").action(fake_window, zellij_pane)
 find_binding("Down", "Right", "SHIFT").action(fake_window, zellij_pane)
 find_binding("Up", "Right", "SHIFT").action(fake_window, zellij_pane)
+find_binding("Down", "WheelDown", "SUPER").action(fake_window, zellij_pane)
+find_binding("Down", "WheelDown", "SUPER").action(fake_window, diverge_pane)
 
 -- Non-zellij panes are ignored on both Down and Up
 find_binding("Down", "Middle", "NONE").action(fake_window, shell_pane)
 find_binding("Up", "Middle", "NONE").action(fake_window, shell_pane)
 
-assert(#spawned == 3, "expected 3 spawned commands, got " .. tostring(#spawned))
+assert(#spawned == 4, "expected 4 spawned commands, got " .. tostring(#spawned))
 assert(nops == 3, "expected 3 Nop actions, got " .. tostring(nops))
-for i, cmd in ipairs(spawned) do
+assert(scrolled == 1, "expected 1 fallback scroll action, got " .. tostring(scrolled))
+assert(spawned[4][2] == "diverge" and spawned[4][3] == "zoom-out" and spawned[4][5] == "diverge")
+for i = 1, 3 do
+  local cmd = spawned[i]
   assert(cmd[1] == "/opt/bin/mog")
   print(i .. ":" .. cmd[2] .. ":" .. cmd[3] .. ":" .. cmd[5])
 end

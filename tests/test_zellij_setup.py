@@ -342,6 +342,9 @@ class ZellijSetupCliTests(unittest.TestCase):
                 rc_partial = cmd_setup_zellij(partial, mogmux_bin="/usr/local/bin/mog")
             self.assertEqual(rc_partial, 0)
             self.assertIn(BLOCK_START, buf3.getvalue())
+            self.assertIn('bind "Alt Shift k"', buf3.getvalue())
+            self.assertIn('bind "Alt Shift v"', buf3.getvalue())
+            self.assertIn('"diverge" "crown"', buf3.getvalue())
 
 
 if __name__ == "__main__":

@@ -509,6 +509,12 @@ def handle_agy_hook(
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
             )
+        try:
+            from mogmux.divergence import maybe_notify_divergence_stop
+
+            maybe_notify_divergence_stop(session, pane_id, mogmux_cmd, payload)
+        except Exception:
+            pass
 
 
 def handle_claude_hook(
@@ -670,6 +676,25 @@ def handle_claude_hook(
         if spawn:
             _spawn_worker(mogmux_cmd, session, pane_id)
         _hook_play_working(session, cfg)
+        try:
+            from mogmux.divergence import get_claude_divergence_context
+
+            div_ctx = get_claude_divergence_context(session, pane_id)
+            if div_ctx:
+                sys.stdout.write(
+                    json.dumps(
+                        {
+                            "hookSpecificOutput": {
+                                "hookEventName": "UserPromptSubmit",
+                                "additionalContext": div_ctx,
+                            }
+                        }
+                    )
+                    + "\n"
+                )
+                sys.stdout.flush()
+        except Exception:
+            pass
         return
 
     if event in ("PreToolUse", "PostToolUse"):
@@ -815,6 +840,12 @@ def handle_claude_hook(
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
             )
+        try:
+            from mogmux.divergence import maybe_notify_divergence_stop
+
+            maybe_notify_divergence_stop(session, pane_id, mogmux_cmd, payload)
+        except Exception:
+            pass
 
 
 def handle_hook(agent: str, event_arg: str | None = None, config_override: str | None = None) -> int:

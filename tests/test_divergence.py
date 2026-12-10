@@ -1,0 +1,364 @@
+"""Tests for Mogmux Divergence engine: persistence, parsing, forking, splitting, pruning, crowning."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from mogmux.cli import main
+from mogmux.divergence import (
+    DEFAULT_MAX_BRANCHES,
+    active_node_count,
+    build_fork_command,
+    build_transcript_handoff_seed,
+    child_node_id,
+    crown_branch,
+    descendant_ids,
+    execute_split,
+    format_branch_pane_title,
+    generate_diverge_layout_kdl,
+    get_claude_divergence_context,
+    handle_divergence_stop,
+    has_active_divergence,
+    lineage_path,
+    load_run,
+    node_depth,
+    parse_divergence_block,
+    prune_branch,
+    save_run,
+    toggle_pause_branch,
+)
+
+
+def _sample_run(run_id: str = "run-test-1", *, auto_fork: bool = True, mode: str = "idea") -> dict:
+    return {
+        "run_id": run_id,
+        "session": "diverge",
+        "mode": mode,
+        "auto_fork": auto_fork,
+        "max_branches": DEFAULT_MAX_BRANCHES,
+        "max_depth": 7,
+        "panes_per_tab": 6,
+        "root_agent": "claude",
+        "root_cwd": "/tmp",
+        "created_at": 1000.0,
+        "ended_at": None,
+        "crowned_node_id": "",
+        "nodes": {
+            "root": {
+                "node_id": "root",
+                "parent_id": None,
+                "choice_slot": None,
+                "title": "Root exploration",
+                "question": "",
+                "prompt": "Explore caching options",
+                "snippet": "",
+                "pane_id": "terminal_1",
+                "tab_name": "live-1",
+                "tab_index": 1,
+                "agent": "claude",
+                "harness_session_id": "sid-root",
+                "cwd": "/tmp",
+                "worktree_path": "",
+                "worktree_branch": "",
+                "status": "active",
+                "created_at": 1000.0,
+                "ended_at": None,
+                "turn_count": 0,
+                "prune_reason": "",
+                "pending_split": None,
+                "split_fingerprints": [],
+            }
+        },
+    }
+
+
+class DivergenceCoreTests(unittest.TestCase):
+    def test_lineage_helpers(self) -> None:
+        self.assertEqual(child_node_id("root", "A"), "A")
+        self.assertEqual(child_node_id("AB", "B"), "ABB")
+        self.assertEqual(node_depth("root"), 0)
+        self.assertEqual(node_depth("A"), 1)
+        self.assertEqual(node_depth("ABB"), 3)
+        with self.assertRaises(ValueError):
+            child_node_id("root", "C")
+
+        nodes = {
+            "root": {"parent_id": None},
+            "A": {"parent_id": "root"},
+            "B": {"parent_id": "root"},
+            "AB": {"parent_id": "A"},
+        }
+        self.assertEqual(lineage_path(nodes, "AB"), ["root", "A", "AB"])
+        self.assertEqual(descendant_ids(nodes, "root"), ["A", "B", "AB"])
+
+    def test_format_branch_pane_title(self) -> None:
+        self.assertTrue(format_branch_pane_title("AB", "SQLite cache", "active").startswith("[AB] "))
+        self.assertTrue(format_branch_pane_title("AB", "SQLite cache", "crowned").startswith("[★AB] "))
+        self.assertTrue(format_branch_pane_title("AB", "SQLite cache", "paused").startswith("[AB⏸] "))
+        self.assertTrue(format_branch_pane_title("AB", "SQLite cache", "waiting_split").startswith("[AB⚡] "))
+
+    def test_parse_divergence_block_clean_wrapped_and_invalid(self) -> None:
+        clean = (
+            "Thinking through options...\n\n"
+            "```mog-diverge\n"
+            '{"question": "Pick storage layer?", "A": {"title": "SQLite WAL", "prompt": "Implement SQLite WAL"}, '
+            '"B": {"title": "Redis streams", "prompt": "Implement Redis streams"}}\n'
+            "```\n"
+        )
+        parsed = parse_divergence_block(clean)
+        self.assertIsNotNone(parsed)
+        assert parsed is not None
+        self.assertEqual(parsed["question"], "Pick storage layer?")
+        self.assertEqual(parsed["A"]["title"], "SQLite WAL")
+        self.assertEqual(parsed["B"]["title"], "Redis streams")
+        self.assertEqual(len(parsed["fingerprint"]), 12)
+
+        # Simulated soft-wrapped terminal dump-screen text with ANSI codes
+        wrapped = (
+            "\x1b[32m```mog-diverge\n"
+            '{"question": "Pick approach?", "A": {"title": "Option Alpha", "prompt": "Do\n'
+            '  alpha cleanly"}, "B": {"title": "Option Beta", "prompt": "Do\n'
+            '  beta cleanly"}}\n'
+            "```\x1b[0m\n"
+        )
+        parsed_w = parse_divergence_block(wrapped)
+        self.assertIsNotNone(parsed_w)
+        assert parsed_w is not None
+        self.assertEqual(parsed_w["A"]["title"], "Option Alpha")
+        self.assertIn("alpha cleanly", parsed_w["A"]["prompt"])
+
+        self.assertIsNone(parse_divergence_block("Just regular markdown\n```python\nx = 1\n```"))
+        self.assertIsNone(parse_divergence_block("```mog-diverge\n{not json\n```"))
+
+    def test_build_fork_command_all_harnesses(self) -> None:
+        seed = "HANDOFF"
+        d = "DIRECTIVE"
+        cmd_cc = build_fork_command("claude", parent_session_id="sid-1", b_prompt="Go B", directive=d, handoff_seed=seed)
+        self.assertIn("--resume", cmd_cc)
+        self.assertIn("sid-1", cmd_cc)
+        self.assertIn("--fork-session", cmd_cc)
+        self.assertIn("--append-system-prompt", cmd_cc)
+
+        cmd_cdx = build_fork_command("codex", parent_session_id="sid-2", b_prompt="Go B", directive=d, handoff_seed=seed)
+        self.assertEqual(cmd_cdx[:3], ["codex", "fork", "sid-2"])
+
+        cmd_oc = build_fork_command("opencode", parent_session_id="sid-3", b_prompt="Go B", directive=d, handoff_seed=seed)
+        self.assertEqual(cmd_oc[:4], ["opencode", "-s", "sid-3", "--fork"])
+
+        cmd_grk = build_fork_command("grok", parent_session_id="", b_prompt="Go B", directive=d, handoff_seed=seed)
+        self.assertIn("--fork-session", cmd_grk)
+
+        cmd_agy = build_fork_command("agy", parent_session_id="conv-1", b_prompt="Go B", directive=d, handoff_seed=seed)
+        self.assertEqual(cmd_agy, ["agy", "-i", seed])
+
+        cmd_cur = build_fork_command("cursor", parent_session_id="", b_prompt="Go B", directive=d, handoff_seed=seed)
+        self.assertEqual(cmd_cur[1], seed)
+
+    def test_build_transcript_handoff_seed_bounded(self) -> None:
+        run = _sample_run()
+        seed = build_transcript_handoff_seed(
+            "agy",
+            run,
+            run["nodes"]["root"],
+            {"title": "Redis cache", "prompt": "Try Redis", "question": "SQLite vs Redis?"},
+            parent_excerpt="x " * 2000,
+            max_chars=1200,
+        )
+        self.assertLessEqual(len(seed), 1200)
+        self.assertIn("Your Path B Assignment (Redis cache)", seed)
+
+    def test_split_overflow_prune_pause_and_crown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": tmp, "MOGMUX_NO_OPEN": "1"}):
+                run = _sample_run()
+                save_run(run)
+                self.assertTrue(has_active_divergence("diverge"))
+
+                spawned_tabs: list[str] = []
+                spawned_panes: list[str] = []
+                closed_panes: list[str] = []
+                next_id = [10]
+
+                def _fake_pane(sess, cmd, **kwargs):
+                    next_id[0] += 1
+                    pid = f"terminal_{next_id[0]}"
+                    spawned_panes.append(pid)
+                    return True, pid
+
+                def _fake_tab(sess, **kwargs):
+                    next_id[0] += 1
+                    pid = f"terminal_{next_id[0]}"
+                    spawned_tabs.append(kwargs.get("name", ""))
+                    return True, pid
+
+                with (
+                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
+                    mock.patch("mogmux.divergence.write_chars", return_value=True),
+                    mock.patch("mogmux.divergence.write_bytes", return_value=True),
+                    mock.patch("mogmux.divergence.go_to_tab_name", return_value=True),
+                    mock.patch("mogmux.divergence.focus_pane_id", return_value=True),
+                    mock.patch("mogmux.divergence.list_tabs", return_value=[]),
+                    mock.patch("mogmux.divergence.list_panes", return_value=[]),
+                    mock.patch("mogmux.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
+                ):
+                    proposal = parse_divergence_block(
+                        '```mog-diverge\n{"question":"Q?","A":{"title":"Alpha","prompt":"Do A"},"B":{"title":"Beta","prompt":"Do B"}}\n```'
+                    )
+                    res = execute_split(
+                        run["run_id"],
+                        "root",
+                        proposal=proposal,
+                        pane_spawner=_fake_pane,
+                        tab_spawner=_fake_tab,
+                        balancer=lambda *_: None,
+                    )
+                    self.assertTrue(res["split"])
+                    self.assertEqual(res["child_a"], "A")
+                    self.assertEqual(res["child_b"], "B")
+                    self.assertEqual(len(spawned_panes), 1)
+
+                    # Pause / unpause
+                    st1 = toggle_pause_branch(run["run_id"], "A")
+                    self.assertEqual(st1, "paused")
+                    st2 = toggle_pause_branch(run["run_id"], "A")
+                    self.assertEqual(st2, "active")
+
+                    # Simulate filling live-1 to 6 panes and verify overflow creates live-2
+                    def _fill_tab(r: dict) -> None:
+                        for i in range(4):
+                            nid = f"B{'A' * (i + 1)}"
+                            r["nodes"][nid] = {
+                                "node_id": nid,
+                                "parent_id": "B",
+                                "choice_slot": "A",
+                                "title": f"Extra {i}",
+                                "prompt": "p",
+                                "pane_id": f"terminal_{50 + i}",
+                                "tab_name": "live-1",
+                                "tab_index": 1,
+                                "agent": "claude",
+                                "status": "active",
+                            }
+
+                    from mogmux.divergence import update_run
+
+                    update_run(run["run_id"], _fill_tab)
+                    prop2 = parse_divergence_block(
+                        '```mog-diverge\n{"question":"Q2?","A":{"title":"A2","prompt":"Do A2"},"B":{"title":"B2","prompt":"Do B2"}}\n```'
+                    )
+                    res2 = execute_split(
+                        run["run_id"],
+                        "A",
+                        proposal=prop2,
+                        pane_spawner=_fake_pane,
+                        tab_spawner=_fake_tab,
+                        balancer=lambda *_: None,
+                    )
+                    self.assertEqual(res2["tab_name"], "live-2")
+                    self.assertEqual(spawned_tabs, ["live-2"])
+
+                    # Prune AA soft-preserves record in JSON
+                    pruned = prune_branch(
+                        run["run_id"],
+                        "AA",
+                        pane_closer=lambda s, p: closed_panes.append(p) or True,
+                    )
+                    self.assertEqual(pruned, ["AA"])
+                    after_prune = load_run(run["run_id"])
+                    self.assertIn("AA", after_prune["nodes"])
+                    self.assertEqual(after_prune["nodes"]["AA"]["status"], "pruned")
+
+                    # Crown AB closes losing live panes & emits SVG + PNG
+                    crown_res = crown_branch(
+                        run["run_id"],
+                        "AB",
+                        close_losers=True,
+                        open_graphic=False,
+                        pane_closer=lambda s, p: closed_panes.append(p) or True,
+                    )
+                    self.assertGreater(crown_res["closed_losers"], 0)
+                    self.assertTrue(Path(crown_res["rendered"]["svg_path"]).is_file())
+                    self.assertTrue(Path(crown_res["rendered"]["png_path"]).is_file())
+                    self.assertFalse(has_active_divergence("diverge"))
+
+    def test_code_mode_worktree_isolation_and_stop_hook(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+            (repo / "app.py").write_text("print('v1')\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+            # Dirty edit should propagate into Branch B worktree
+            (repo / "app.py").write_text("print('v2-dirty')\n", encoding="utf-8")
+
+            div_dir = Path(tmp) / "divdata"
+            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": str(div_dir)}):
+                run = _sample_run("run-code-1", auto_fork=True, mode="code")
+                run["root_cwd"] = str(repo)
+                run["nodes"]["root"]["cwd"] = str(repo)
+                save_run(run)
+
+                ctx = get_claude_divergence_context("diverge", "terminal_1")
+                self.assertIn("mog-diverge", ctx)
+
+                with (
+                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
+                    mock.patch("mogmux.divergence.write_chars", return_value=True),
+                    mock.patch("mogmux.divergence.write_bytes", return_value=True),
+                    mock.patch("mogmux.divergence.go_to_tab_name", return_value=True),
+                    mock.patch("mogmux.divergence.list_tabs", return_value=[]),
+                    mock.patch("mogmux.divergence.list_panes", return_value=[]),
+                    mock.patch("mogmux.divergence.new_pane", return_value=(True, "terminal_99")),
+                    mock.patch("mogmux.divergence._balance_tab"),
+                    mock.patch("mogmux.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
+                ):
+                    stop_res = handle_divergence_stop(
+                        "diverge",
+                        "terminal_1",
+                        assistant_text=(
+                            "Summary line.\n"
+                            "```mog-diverge\n"
+                            '{"question":"Refactor?","A":{"title":"Keep simple","prompt":"Do A"},"B":{"title":"Extract module","prompt":"Do B"}}\n'
+                            "```"
+                        ),
+                    )
+                    self.assertIsNotNone(stop_res)
+                    assert stop_res is not None
+                    self.assertEqual(stop_res["child_b"], "B")
+                    updated = load_run("run-code-1")
+                    wt_path = Path(updated["nodes"]["B"]["worktree_path"])
+                    self.assertTrue(wt_path.is_dir())
+                    self.assertIn("v2-dirty", (wt_path / "app.py").read_text(encoding="utf-8"))
+                    self.assertGreaterEqual(active_node_count(updated), 2)
+
+    def test_generate_layout_and_cli_dry_run(self) -> None:
+        kdl = generate_diverge_layout_kdl("diverge", "run-abc", "agy", "/tmp", "/usr/local/bin/mog")
+        self.assertIn('tab name="live-1" focus=true', kdl)
+        self.assertIn('tab name="tree"', kdl)
+        self.assertIn('"_root"', kdl)
+        self.assertIn('"zoom"', kdl)
+
+        buf = io.StringIO()
+        with mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog"), redirect_stdout(buf):
+            rc = main(["diverge", "start", "agy", "Design cache", "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertIn('tab name="live-1" focus=true', buf.getvalue())
+        self.assertIn('tab name="tree"', buf.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

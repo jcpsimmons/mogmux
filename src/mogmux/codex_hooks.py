@@ -521,3 +521,9 @@ def handle_codex_hook(
             _spawn_flasher(
                 mogmux_cmd, session, pane_id, flash_token, "done", config_override
             )
+        try:
+            from mogmux.divergence import maybe_notify_divergence_stop
+
+            maybe_notify_divergence_stop(session, pane_id, mogmux_cmd, payload)
+        except Exception:
+            pass

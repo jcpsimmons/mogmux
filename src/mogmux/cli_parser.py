@@ -22,6 +22,7 @@ FUN_COMMANDS: dict[str, str] = {
 def build_parser() -> argparse.ArgumentParser:
     """Build the full `mog` argument parser (imports per-command configure hooks lazily)."""
     from mogmux.cartridge import configure_cart_parser
+    from mogmux.divergence import configure_diverge_parser
     from mogmux.navigator import VALID_STATUSES
     from mogmux.onboard import configure_onboard_parser
     from mogmux.pet import configure_hidden_pet_parser, configure_pet_parser
@@ -1136,6 +1137,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Parallel multi-agent worktree race, judge benchmarks, and winner merge",
     )
     configure_race_parser(p_race)
+
+    p_diverge = sub.add_parser(
+        "diverge",
+        help="Experimental 128-branch A/B agent tree mode with semantic zoom & traversal graph",
+    )
+    configure_diverge_parser(p_diverge)
 
     p_setup_terminal = sub.add_parser(
         "setup-terminal",

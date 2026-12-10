@@ -744,6 +744,15 @@ _WEZTERM_MOUSE_BINDINGS: tuple[tuple[str, str, str], ...] = (
 )
 
 
+_WEZTERM_DIV_KEYS: tuple[tuple[str, str], ...] = (
+    ("K", "prune"),
+    ("Y", "split"),
+    ("W", "crown"),
+    ("L", "pause"),
+    ("V", "zoom-out"),
+)
+
+
 def render_wezterm_block(varname: str = "config", mog_bin: str | None = None) -> str:
     """Render the managed WezTerm Lua mouse-shortcuts block."""
     var = varname.strip() or "config"
@@ -755,6 +764,7 @@ def render_wezterm_block(varname: str = "config", mog_bin: str | None = None) ->
         "--   Middle-Click      -> mog zoom-at",
         "--   Shift+Right-Click -> mog clone-at",
         "--   Cmd+Shift+G       -> mog pet game toggle",
+        "--   Cmd+Shift+K/Y/W/L/V & Cmd+WheelDown -> mog diverge actions",
         f"{var}.mouse_bindings = {var}.mouse_bindings or {{}}",
         f"{var}.keys = {var}.keys or {{}}",
         f"table.insert({var}.keys, {{",
@@ -771,7 +781,43 @@ def render_wezterm_block(varname: str = "config", mog_bin: str | None = None) ->
         "    wezterm.background_child_process(cmd)",
         "  end),",
         "})",
-        "local function _mogmux_mouse_action(subcmd)",
+    ]
+    for div_key, div_action in _WEZTERM_DIV_KEYS:
+        lines.extend(
+            [
+                f"table.insert({var}.keys, {{",
+                f'  key = "{div_key}",',
+                '  mods = "SUPER|SHIFT",',
+                "  action = wezterm.action_callback(function(_window, pane)",
+                '    local title = pane:get_title() or ""',
+                '    local sess = title:match("^%s*([^%s|]+)%s+|")',
+                f'    local cmd = {{ "{resolved_bin}", "diverge", "{div_action}" }}',
+                '    if sess and sess ~= "" then',
+                '      table.insert(cmd, "-s")',
+                "      table.insert(cmd, sess)",
+                "    end",
+                "    wezterm.background_child_process(cmd)",
+                "  end),",
+                "})",
+            ]
+        )
+    lines.extend(
+        [
+            f"table.insert({var}.mouse_bindings, {{",
+            '  event = { Down = { streak = 1, button = { WheelDown = 1 } } },',
+            '  mods = "SUPER",',
+            "  mouse_reporting = true,",
+            "  action = wezterm.action_callback(function(window, pane)",
+            '    local title = pane:get_title() or ""',
+            '    local sess = title:match("^%s*([^%s|]+)%s+|")',
+            '    if sess and sess:match("^diverge") then',
+            f'      wezterm.background_child_process({{ "{resolved_bin}", "diverge", "zoom-out", "-s", sess }})',
+            "    else",
+            "      window:perform_action(wezterm.action.ScrollByCurrentEventWheelDelta, pane)",
+            "    end",
+            "  end),",
+            "})",
+            "local function _mogmux_mouse_action(subcmd)",
         "  return wezterm.action_callback(function(window, pane)",
         '    if not ((pane:get_foreground_process_name() or ""):match("zellij$")) then',
         "      return",
@@ -804,7 +850,8 @@ def render_wezterm_block(varname: str = "config", mog_bin: str | None = None) ->
         "    end",
         "  end)",
         "end",
-    ]
+        ]
+    )
     for button, mods, subcmd in _WEZTERM_MOUSE_BINDINGS:
         lines.extend(
             [

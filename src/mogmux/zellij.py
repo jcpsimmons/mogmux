@@ -222,6 +222,68 @@ def list_tabs(session: str | None) -> list[dict[str, Any]]:
         return []
 
 
+def new_tab(
+    session: str | None,
+    *,
+    name: str | None = None,
+    layout_string: str | None = None,
+    cwd: str | None = None,
+    no_focus: bool = False,
+    command: Sequence[str] | None = None,
+) -> tuple[bool, str]:
+    """Open a new Zellij tab via ``zellij action new-tab``."""
+    try:
+        cmd = _base_cmd(session)
+    except RuntimeError as exc:
+        return False, str(exc)
+    cmd.extend(["action", "new-tab"])
+    if name:
+        cmd.extend(["--name", str(name)])
+    if layout_string:
+        cmd.extend(["--layout-string", str(layout_string)])
+    if cwd:
+        cmd.extend(["--cwd", str(cwd)])
+    if no_focus:
+        cmd.append("--no-focus")
+    if command:
+        cmd.append("--")
+        cmd.extend(str(c) for c in command)
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        out = (res.stdout or "").strip()
+        err = (res.stderr or "").strip()
+        if res.returncode != 0:
+            msg = err or out or f"exit code {res.returncode}"
+            log(f"zellij new-tab failed rc={res.returncode}: {msg}")
+            return False, msg
+        return True, out
+    except Exception as exc:
+        log(f"zellij new-tab error: {exc!r}")
+        return False, str(exc)
+
+
+def go_to_tab_name(
+    session: str | None,
+    name: str,
+    *,
+    create: bool = False,
+) -> bool:
+    """Switch focus to the named Zellij tab."""
+    if not str(name or "").strip():
+        return False
+    cmd = _base_cmd(session) + ["action", "go-to-tab-name"]
+    if create:
+        cmd.append("--create")
+    cmd.append(str(name))
+    return _run_quiet(cmd)
+
+
 def focused_client_pane_id(session: str | None) -> str | None:
     """Return normalized pane ID focused by the primary client via `list-clients`."""
     try:

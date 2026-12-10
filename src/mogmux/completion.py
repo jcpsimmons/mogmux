@@ -69,6 +69,7 @@ _mog() {
     'restore:Rehydrate grid from a saved checkpoint snapshot'
     'harnesses:List supported AI coding harnesses and detection modes'
     'race:Parallel multi-agent worktree race, judge benchmarks, and winner merge'
+    'diverge:Experimental 128-branch A/B agent tree mode with semantic zoom'
     'setup-terminal:Configure WezTerm, Ghostty, Kitty, or iTerm2 for mogmux'
     'onboard:Interactive setup wizard and agent-assisted self-healing'
     'serve:Start localhost/Tailscale companion web cockpit'
@@ -1012,6 +1013,12 @@ _mog() {
           _arguments \
             '(-h --help)'{-h,--help}'[Show help]' \
             '1:shell:(zsh)'
+          ;;
+        diverge)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '1:action:(start 3d zoom zoom-out split prune crown pause graph status list clean)' \
+            '*::arg:_default'
           ;;
       esac
       ;;
