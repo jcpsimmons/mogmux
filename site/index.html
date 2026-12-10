@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>mogmux v0.4: 6-up Zellij grid &amp; floating mission control for AI coding agents</title>
-<meta name="description" content="Open-source CLI that launches multi-agent Zellij grids for agy, claude, and codex with 1-3 word live task titles, light-mode attention cues, floating mission control popups, right-click /clear, hover-to-focus, Wispr Flow auto-Enter, and Git worktrees.">
+<title>mogmux: run six coding agents in one terminal</title>
+<meta name="description" content="mogmux is an open-source CLI that runs Claude Code, Codex and agy side by side in a Zellij grid. Each pane names its own task and lights up when it needs you.">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
 <link rel="canonical" href="https://mogmux.pdl.wtf/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="mogmux">
-<meta property="og:title" content="mogmux v0.4: 6-up Zellij grid &amp; floating mission control for AI coding agents">
-<meta property="og:description" content="Interactive multi-agent Zellij workspace for agy, claude, and codex with light-mode attention cues, floating popups, Git worktree isolation, right-click /clear, and Wispr Flow dictation auto-Enter.">
+<meta property="og:title" content="mogmux: run six coding agents in one terminal">
+<meta property="og:description" content="Run Claude Code, Codex and agy side by side in one terminal. Each pane names its own task and lights up when it needs you.">
 <meta property="og:url" content="https://mogmux.pdl.wtf/">
 <meta property="og:image" content="https://mogmux.pdl.wtf/og.png">
 <meta property="og:image:width" content="1200">
@@ -26,37 +26,34 @@
 <script defer src="site.js"></script>
 </head>
 <body>
-<a class="skip" href="#buffer">Skip to content</a>
+<a class="skip" href="#main">Skip to content</a>
 
 <header class="tabline">
   <a class="brand" href="./" aria-current="page">mogmux</a>
-  <span class="here" aria-hidden="true">v0.4.0</span>
-  <nav aria-label="Sections">
-    <a href="#demo">demo</a>
+  <span class="ver">v0.5.0</span>
+  <nav class="sections" aria-label="Sections">
     <a href="#install">install</a>
-    <a href="#how-it-works">how-it-works</a>
+    <a href="#commands">commands</a>
     <a href="#config">config</a>
-    <a href="#cli">cli</a>
   </nav>
   <span class="fill"></span>
   <nav aria-label="Links">
-    <a href="https://pdl.wtf" rel="noopener">pdl.wtf</a>
     <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">github</a>
   </nav>
 </header>
 
-<main id="buffer">
-  <pre class="hero-art" aria-hidden="true"> _ __ ___   ___   __ _ <span class="accent">_ __ ___  _   ___  __</span>
-| '_ ` _ \ / _ \ / _` |<span class="accent"> '_ ` _ \| | | \ \/ /</span>
-| | | | | | (_) | (_| |<span class="accent"> | | | | | |_| |&gt;  &lt;</span>
-|_| |_| |_|\___/ \__, |<span class="accent">_| |_| |_|\__,_/_/\_\</span>  <span class="ver">v0.4</span>
-                 |___/</pre>
+<main id="main">
+  <div class="hero">
+    <h1 class="wordmark">mogmux<span class="cursor" aria-hidden="true"></span></h1>
+    <p class="pitch">Run six coding agents in one terminal and always know which one needs you.</p>
+    <p class="sub">Six terminal tabs all named "claude" is no way to live. mogmux opens a Zellij grid of <span class="agents"><b class="claude">claude</b>, <b class="codex">codex</b> and <b class="agy">agy</b></span> panes. Each pane names the task it's on in a few words. When an agent stops to ask you something, its pane turns white until you deal with it.</p>
+    <div class="oneliner">
+      <code id="oneliner-cmd">brew install jcpsimmons/tap/mogmux</code>
+      <button type="button" class="copybtn" data-copy="oneliner-cmd">copy</button>
+    </div>
+  </div>
 
-  <h1><b>mogmux</b>: 6-up Zellij grid &amp; floating mission control where agents title themselves, light up on attention, and obey your mouse.</h1>
-
-  <p class="lede">Six terminal tabs all named "claude" and "agy" is no way to live. <code>mogmux</code> launches a 3x2 Zellij workspace for <code>agy</code>, <code>claude</code>, and <code>codex</code>, keeps your dark terminal theme intact until an unfocused pane needs you (snapping warm white for <code>WAIT !</code> or cool white for <code>READY</code> until clicked), surfaces <code>Alt+Shift</code> floating popups right over active agents, and wires right-click <code>/clear</code> + hover-to-focus + Wispr Flow auto-Enter.</p>
-
-  <section id="demo" aria-label="Interactive v0.4 showcase">
+  <section id="demo" aria-label="Interactive simulation of a mogmux grid" class="wide">
     <div class="sim">
       <div class="sim-controls">
         <div class="sim-group" role="group" aria-label="Grid preset">
@@ -78,7 +75,7 @@
       </div>
 
       <div class="sim-actions" role="toolbar" aria-label="Floating popups and grid actions">
-        <button type="button" class="sim-btn splash-btn" id="sim-splash-btn" title="Shortcut: s">&#9654; gigachad splash</button>
+        <button type="button" class="sim-btn splash-btn" id="sim-splash-btn" title="Shortcut: s">&#9654; splash</button>
         <button type="button" class="sim-btn" data-popup="top" title="Shortcut: t (Alt+Shift+t)">mog top</button>
         <button type="button" class="sim-btn" data-popup="inbox" title="Shortcut: i (Alt+Shift+i)">mog inbox</button>
         <button type="button" class="sim-btn" data-popup="focus" title="Shortcut: f (Alt+Shift+f)">mog focus</button>
@@ -91,7 +88,7 @@
 
       <div class="sim-cmd">
         <span id="sim-cli-cmd">$ mog</span>
-        <span class="hint" id="sim-hint">left-click cycles (white clears only on click) &middot; right-click /clear &middot; [t]op [i]nbox [f]ocus [n]ext [s]plash</span>
+        <span class="hint" id="sim-hint">click a pane to focus it, right-click to /clear</span>
       </div>
 
       <div class="zstage">
@@ -106,53 +103,95 @@
     </div>
   </section>
 
-  <h2 id="install">Install</h2>
-  <p>Requires <a href="https://zellij.dev" rel="noopener">Zellij</a> (0.45+ for <code>mog balance</code>, <code>set-pane-color</code>, and <code>dump-screen</code>; core titles work on 0.40+), Python 3.11+, and at least one agent CLI (<code>agy</code>, <code>claude</code>, or <code>codex</code>). Zero third-party Python dependencies.</p>
+  <p class="demo-caption">This is a simulation running in your browser. Click a pane, right-click one to clear it, or try <kbd>t</kbd> top, <kbd>i</kbd> inbox, <kbd>f</kbd> focus, <kbd>n</kbd> next and <kbd>s</kbd> splash.</p>
 
-  <figure class="code">
-    <div class="code-bar"><span>homebrew (macOS / Linux)</span></div>
-    <pre tabindex="0"><code>brew install jcpsimmons/tap/mogmux
+  <section class="prose" aria-labelledby="loop-h">
+    <h2 id="loop-h">How a session goes</h2>
+    <ol class="loop">
+      <li><p>Type <code>mog</code>. You get a 3&times;2 grid of agents, or whatever layout you saved.</p></li>
+      <li><p>Give each one a job. Its pane title changes to a short label like <code>stripe webhook</code> or <code>auth refactor</code>, so you can read the grid at a glance.</p></li>
+      <li><p>When an agent needs a decision, its pane flashes <span class="state wait">WAIT !</span>. When one finishes, it shows <span class="state ready">READY</span>. Both stay lit until you click in.</p></li>
+      <li><p><code>mog next</code> jumps straight to whichever pane is waiting.</p></li>
+      <li><p>Open or close panes as you go. <code>mog balance</code> tidies the grid back into even rows without stopping anything.</p></li>
+    </ol>
+  </section>
+
+  <section class="prose" aria-labelledby="does-h">
+    <h2 id="does-h">What else it does</h2>
+    <dl class="features">
+      <div><dt>Popups over your agents</dt><dd><code>Alt+Shift</code> shortcuts open a dashboard, an inbox of waiting panes with quick yes/no replies, and a fuzzy pane switcher, all floating over the grid.</dd></div>
+      <div><dt>A worktree per pane</dt><dd><code>mog wt feat-auth</code> makes a Git worktree and starts an agent in it, so parallel agents never edit the same checkout. The branch shows in the pane title.</dd></div>
+      <div><dt>Mouse that does what you mean</dt><dd>Hover to focus a pane. Right-click sends <code>/clear</code>. If you dictate with Wispr Flow, mogmux presses Enter for you once the text lands.</dd></div>
+      <div><dt>Hand work between agents</dt><dd><code>mog relay 1 4 --diff</code> sends one pane's output and diff to another for review. <code>mog queue</code> lines up the next prompt for when a pane goes idle.</dd></div>
+      <div><dt>Hooks for every agent</dt><dd>Lifecycle hooks for Claude Code, Codex and agy, and a screen watcher for other CLIs. Outside Zellij they do nothing.</dd></div>
+      <div><dt>Light to run</dt><dd>Python 3.11 standard library only. Hooks finish in about 30&nbsp;ms, so you won't feel them on an agent's turn.</dd></div>
+    </dl>
+  </section>
+
+  <section class="prose" id="install" aria-labelledby="install-h">
+    <h2 id="install-h">Install</h2>
+    <p>You need <a href="https://zellij.dev" rel="noopener">Zellij</a> 0.45 or newer, Python 3.11+, and at least one agent CLI.</p>
+    <figure class="code">
+      <div class="code-bar"><span>Homebrew, macOS or Linux</span></div>
+      <pre tabindex="0"><code>brew install jcpsimmons/tap/mogmux
 mog init &amp;&amp; mog install
-mog setup-zellij &amp;&amp; mog setup-wezterm</code></pre>
-  </figure>
-
-  <figure class="code">
-    <div class="code-bar"><span>nix flake (instant run or profile install)</span></div>
-    <pre tabindex="0"><code><span class="k">nix</span> run github:jcpsimmons/mogmux
-<span class="c"># or install permanently:</span>
+mog setup-zellij</code></pre>
+    </figure>
+    <p><code>mog install</code> adds the hooks to Claude Code, Codex and agy without touching your other hooks. <code>mog setup-zellij</code> adds the <code>Alt+Shift</code> shortcuts. If something looks off later, run <code>mog doctor --fix</code>.</p>
+    <details class="more">
+      <summary>Other ways to install</summary>
+      <figure class="code">
+        <div class="code-bar"><span>Nix</span></div>
+        <pre tabindex="0"><code><span class="k">nix</span> run github:jcpsimmons/mogmux
 <span class="k">nix</span> profile install github:jcpsimmons/mogmux</code></pre>
-  </figure>
-
-  <figure class="code">
-    <div class="code-bar"><span>from git (updates on git pull)</span></div>
-    <pre tabindex="0"><code><span class="k">git</span> clone https://github.com/jcpsimmons/mogmux.git ~/github/mogmux
+      </figure>
+      <figure class="code">
+        <div class="code-bar"><span>From git, updates with git pull</span></div>
+        <pre tabindex="0"><code><span class="k">git</span> clone https://github.com/jcpsimmons/mogmux.git ~/github/mogmux
 <span class="k">cd</span> ~/github/mogmux &amp;&amp; ./install.sh</code></pre>
-  </figure>
-
-  <figure class="code">
-    <div class="code-bar"><span>uv / pipx</span></div>
-    <pre tabindex="0"><code><span class="k">uv</span> tool install git+https://github.com/jcpsimmons/mogmux.git
+      </figure>
+      <figure class="code">
+        <div class="code-bar"><span>uv or pipx</span></div>
+        <pre tabindex="0"><code><span class="k">uv</span> tool install git+https://github.com/jcpsimmons/mogmux.git
 mog init &amp;&amp; mog install</code></pre>
-  </figure>
+      </figure>
+    </details>
+  </section>
 
-  <h2 id="how-it-works">What's new in v0.4</h2>
-  <ul>
-    <li><strong>Paper light-mode attention cues (click-only clear).</strong> Native dark colors stay untouched during work. Unfocused <code>waiting</code> panes snap to warm paper light mode (<code>#F5F1E6</code>) and flash <code>WAIT !</code>; unfocused finished panes snap to cool white <code>READY</code> (<code>#EBF2F7</code>). Even with hover-focus enabled, hovering never clears a white pane — it stays lit until you actually click or send a prompt.</li>
-    <li><strong>Floating mission control over running agents.</strong> Press <code>Alt+Shift</code> in any Zellij pane (via <code>mog setup-zellij</code>) to pop open <code>mog top</code> (<code>t</code>), <code>mog inbox</code> (<code>i</code>, quick <code>[y]</code>/<code>[n]</code>/<code>[c]</code> replies), <code>mog focus</code> (<code>f</code>, fuzzy jump + fullscreen zoom), <code>mog next</code> (<code>n</code>), <code>mog add</code> (<code>a</code>), <code>mog close</code> (<code>x</code>), or <code>mog balance</code> (<code>b</code>).</li>
-    <li><strong>Right-click <code>/clear</code> + hover-to-focus + Wispr Flow auto-Enter.</strong> <code>mog setup-wezterm</code> binds right-clicking any agent pane directly to <code>/clear</code> + Enter (<code>Shift+Right</code> keeps normal click). The zero-permission CoreGraphics daemon (<code>mog mouse</code>) focuses panes on hover and watches Wispr Flow's local SQLite history to press Enter automatically once your dictation lands.</li>
-    <li><strong>Per-pane Git worktrees &amp; hot-swap.</strong> Spawning a worktree (<code>mog wt feat-auth agy</code> or <code>mog add -w feat-auth</code>) tags titles with <code>[feat-auth*]</code> and cleans idle worktrees via <code>mog wt clean</code>. <code>mog clone</code> and <code>mog swap</code> duplicate or replace an agent in place while keeping its directory.</li>
-    <li><strong>Multi-grid sessions &amp; Gigachad boot splash.</strong> Run <code>mog --new</code> (<code>-N</code>) alongside an active grid to launch <code>mogmux-2</code> cleanly without colliding, greeted by the fullscreen animated <code>MOGMUX</code> + Gigachad ANSI intro (<code>mog splash</code>, <code>--no-splash</code>).</li>
-    <li><strong>Sound/TTS alerts, scrollback digest &amp; sprint log.</strong> <code>mog peek</code> / <code>mog digest</code> inspect pane output without stealing focus; <code>[alerts]</code> triggers macOS sound/<code>say</code> alerts outside Focus/DND; <code>mog history --today</code> replays turns and task titles.</li>
-  </ul>
+  <section class="prose" id="commands" aria-labelledby="commands-h">
+    <h2 id="commands-h">Commands</h2>
+    <p>The ones you'll use every day. <code>mog help</code> lists the rest.</p>
+    <table class="cmds">
+      <caption>Grid</caption>
+      <tr><th scope="row"><code>mog</code></th><td>Start the grid or reattach to it. <code>--new</code> starts a second grid alongside.</td></tr>
+      <tr><th scope="row"><code>mog balance</code></th><td>Re-tile open panes into even rows.</td></tr>
+      <tr><th scope="row"><code>mog add</code>, <code>mog close</code></th><td>Open another agent pane, or close panes and re-tile.</td></tr>
+      <tr><th scope="row"><code>mog wt &lt;branch&gt;</code></th><td>Start an agent in its own Git worktree. <code>mog wt clean</code> removes idle ones.</td></tr>
+    </table>
+    <table class="cmds">
+      <caption>Getting around</caption>
+      <tr><th scope="row"><code>mog next</code></th><td>Jump to the next pane that's waiting or ready.</td></tr>
+      <tr><th scope="row"><code>mog top</code></th><td>Floating dashboard: zoom, peek, clear or close any pane.</td></tr>
+      <tr><th scope="row"><code>mog inbox</code></th><td>Floating list of panes that need you, with quick replies.</td></tr>
+      <tr><th scope="row"><code>mog focus</code></th><td>Fuzzy-search panes by title and jump there.</td></tr>
+      <tr><th scope="row"><code>mog peek 3</code></th><td>Read the end of pane 3's output without leaving yours.</td></tr>
+    </table>
+    <table class="cmds">
+      <caption>Working across agents</caption>
+      <tr><th scope="row"><code>mog send</code>, <code>mog blast</code></th><td>Send a prompt to one pane, or to every idle pane.</td></tr>
+      <tr><th scope="row"><code>mog relay</code></th><td>Pass one pane's output and diff to another.</td></tr>
+      <tr><th scope="row"><code>mog queue</code></th><td>Queue the next prompt for a pane that's still busy.</td></tr>
+      <tr><th scope="row"><code>mog race</code></th><td>Give several agents the same task in separate worktrees, test each, keep the winner.</td></tr>
+      <tr><th scope="row"><code>mog save</code>, <code>mog restore</code></th><td>Checkpoint the grid and bring it back after a crash, sessions included.</td></tr>
+    </table>
+  </section>
 
-  <div class="note">
-    <p>Note: all lifecycle hooks (<code>agy</code>, <code>claude</code>, <code>codex</code>) check <code>ZELLIJ_PANE_ID</code> first and no-op outside Zellij, leaving regular terminal tabs untouched.</p>
-  </div>
-
-  <h2 id="config">Configuration</h2>
-  <p>Run <code>mog init</code> to write <code>~/.config/mogmux/config.toml</code>:</p>
-
-  <figure class="code">
+  <section class="prose" id="config" aria-labelledby="config-h">
+    <h2 id="config-h">Configuration</h2>
+    <p><code>mog init</code> writes <code>~/.config/mogmux/config.toml</code>. The defaults work, so you only need it to change the layout, colors or alerts.</p>
+    <details class="more">
+      <summary>Show an example config</summary>
+      <figure class="code">
     <div class="code-bar"><span>~/.config/mogmux/config.toml</span></div>
     <pre tabindex="0"><code>[grid]
 session = <span class="s">"mogmux"</span>
@@ -188,93 +227,39 @@ respect_dnd = true
 providers = [<span class="s">"openrouter"</span>, <span class="s">"ai_gateway"</span>, <span class="s">"openai"</span>, <span class="s">"anthropic"</span>, <span class="s">"claude_cli"</span>, <span class="s">"heuristic"</span>]
 max_words = 3</code></pre>
   </figure>
+    </details>
+  </section>
 
-  <h2 id="cli">CLI commands</h2>
-  <div class="tablewrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Command</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><code>mog</code> / <code>mog --new</code></td>
-          <td>Launch or attach to the grid; pass <code>--new</code> (<code>-N</code>) for a separate parallel session (<code>mogmux-2</code>) or <code>--agents</code>/<code>--cols</code> to customize</td>
-        </tr>
-        <tr>
-          <td><code>mog top</code> / <code>mog inbox</code></td>
-          <td>Floating live Mission Control deck (<code>z</code> zoom, <code>p</code> peek, <code>c</code> clear, <code>x</code> close) and attention queue (<code>y</code>/<code>n</code>/<code>c</code>)</td>
-        </tr>
-        <tr>
-          <td><code>mog focus</code> / <code>zoom</code> / <code>next</code></td>
-          <td>Fuzzy-jump (and optional fullscreen toggle) across panes, or cycle straight to the next waiting/ready pane</td>
-        </tr>
-        <tr>
-          <td><code>mog peek</code> / <code>mog digest</code></td>
-          <td>Read trimmed ANSI-clean scrollback output from one pane or all waiting/idle panes without changing focus</td>
-        </tr>
-        <tr>
-          <td><code>mog wt &lt;branch&gt; [agent]</code></td>
-          <td>Create or reuse a Git worktree, spawn a labeled pane there, and remove clean idle worktrees via <code>mog wt clean</code></td>
-        </tr>
-        <tr>
-          <td><code>mog clone</code> / <code>mog swap</code></td>
-          <td>Clone a pane's directory into a new pane, or hot-swap its running agent CLI in place</td>
-        </tr>
-        <tr>
-          <td><code>mog close</code> / <code>mog balance</code></td>
-          <td>Safely close fresh or targeted panes (<code>--fresh</code>) and snap open tiled panes back into equal rows</td>
-        </tr>
-        <tr>
-          <td><code>mog rename</code> / <code>mog send</code></td>
-          <td>Lock a manual pane title (<code>pin</code>/<code>unpin</code>) or batch-send prompts/commands filtered by status or agent</td>
-        </tr>
-        <tr>
-          <td><code>mog history</code> / <code>mog alert</code></td>
-          <td>Replay timestamped daily turns/titles (<code>--today</code>) and inspect or test macOS Focus-aware sound/TTS alerts</td>
-        </tr>
-        <tr>
-          <td><code>mog setup-zellij</code> / <code>setup-wezterm</code></td>
-          <td>Install floating <code>Alt+Shift</code> Zellij keybinds and WezTerm right-click <code>/clear</code> into local config files</td>
-        </tr>
-        <tr>
-          <td><code>mog mouse [on|off|hover-off|wispr-off]</code></td>
-          <td>Control hover-to-focus and Wispr Flow auto-Enter background daemon</td>
-        </tr>
-        <tr>
-          <td><code>mog doctor --fix</code> / <code>splash</code></td>
-          <td>Check hooks/watcher/mouse daemon health, prune stale pane state, or replay the Gigachad intro splash</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+  <section class="prose" aria-labelledby="fun-h">
+    <h2 id="fun-h">mog fun</h2>
+    <p>Not useful. Included anyway.</p>
+    <ul class="toys">
+      <li><code>mog fun pet on</code>A pixel pet that runs to whichever pane needs you.</li>
+      <li><code>mog fun vibe on</code>An ambient synth loop that swells when four or more agents are busy.</li>
+      <li><code>mog fun scores</code>An arcade high-score table for your sessions.</li>
+      <li><code>mog fun cart</code>Your stats as a shareable Atari cartridge image.</li>
+      <li><code>mog fun konami</code>A neon wireframe tunnel. The Konami code in <code>mog top</code> also works.</li>
+    </ul>
+  </section>
 </main>
 
-<div class="eob" aria-hidden="true">
-  <span>~</span>
-  <span>~</span>
-  <span>~</span>
-</div>
+<div class="eob" aria-hidden="true"><span>~</span><span>~</span><span>~</span></div>
 
 <footer>
-  <p>Built by <a href="https://drjoshcsimmons.com" rel="noopener">Josh Simmons</a> under <a href="https://pdl.wtf" rel="noopener">Plausible Deniability Labs</a>. MIT License. Source on <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">GitHub</a>.</p>
-  <p>Font: BigBlueTerm437 (CC BY-SA 4.0). Murphy Terminal colorscheme. UI audio: Atari SF2 (2600 TIA/SF2 samples via Web Audio).</p>
+  <p>Made by <a href="https://drjoshcsimmons.com" rel="noopener">Josh Simmons</a> at <a href="https://pdl.wtf" rel="noopener">Plausible Deniability Labs</a>. MIT licensed, source on <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">GitHub</a>.</p>
+  <p>Splash ponies from ponysay (GPL-3.0). Font: BigBlueTerm437 (CC BY-SA 4.0). Sound: Atari 2600 samples via Web Audio.</p>
 </footer>
 
 <div class="statusline" role="contentinfo">
-  <span class="file">mogmux.pdl.wtf | v0.4.0 [live-sim]</span>
-  <span class="enc">utf-8 | unix</span>
+  <span class="file">mogmux.pdl.wtf [sim]</span>
+  <span class="enc">v0.5.0 | utf-8</span>
   <span class="ruler" id="ruler">Top</span>
   <details class="menu">
-    <summary>MENU</summary>
+    <summary>menu</summary>
     <div class="panel">
-      <a href="#demo">demo</a>
       <a href="#install">install</a>
-      <a href="#how-it-works">how-it-works</a>
+      <a href="#commands">commands</a>
       <a href="#config">config</a>
-      <a href="#cli">cli</a>
       <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">github</a>
     </div>
   </details>

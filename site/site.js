@@ -1,4 +1,4 @@
-/* mogmux v0.4 interactive showcase: grid simulator, floating popups, Gigachad splash & Atari SFX. */
+/* mogmux interactive showcase: grid simulator, floating popups, pony splash & Atari SFX. */
 (function () {
   'use strict';
   var d = document;
@@ -69,7 +69,7 @@
     bar.appendChild(btn);
   });
 
-  /* ---------- interactive v0.4 zellij grid simulator ---------- */
+  /* ---------- interactive zellij grid simulator ---------- */
   var gridEl = d.getElementById('zgrid-frame');
   var overlayEl = d.getElementById('zgrid-overlay');
   var cmdEl = d.getElementById('sim-cli-cmd');
@@ -83,15 +83,6 @@
       codex: { emoji: '\ud83d\udfe2', ascii: 'CDX' }
     };
     var STATUS_GLYPH = { working: '\u25cf', idle: '\u2713', done: '\u2713', waiting: '!', fresh: '\u25cb' };
-
-    var MOGMUX_LOGO = [
-      '\u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2588\u2588\u2557  \u2588\u2588\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2557   \u2588\u2588\u2588\u2557\u2588\u2588\u2557   \u2588\u2588\u2557\u2588\u2588\u2557  \u2588\u2588\u2557',
-      '\u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2554\u2550\u2550\u2550\u2588\u2588\u2557\u2588\u2588\u2554\u2550\u2550\u2550\u2550\u255d \u2588\u2588\u2588\u2588\u2557 \u2588\u2588\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u255a\u2588\u2588\u2557\u2588\u2588\u2554\u255d',
-      '\u2588\u2588\u2554\u2588\u2588\u2588\u2588\u2554\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551  \u2588\u2588\u2588\u2557\u2588\u2588\u2554\u2588\u2588\u2588\u2588\u2554\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551 \u255a\u2588\u2588\u2588\u2554\u255d ',
-      '\u2588\u2588\u2551\u255a\u2588\u2588\u2554\u255d\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551\u2588\u2588\u2551\u255a\u2588\u2588\u2554\u255d\u2588\u2588\u2551\u2588\u2588\u2551   \u2588\u2588\u2551 \u2588\u2588\u2554\u2588\u2588\u2557 ',
-      '\u2588\u2588\u2551 \u255a\u2550\u255d \u2588\u2588\u2551\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2551 \u255a\u2550\u255d \u2588\u2588\u2551\u255a\u2588\u2588\u2588\u2588\u2588\u2588\u2554\u255d\u2588\u2588\u2554\u255d \u2588\u2588\u2557',
-      '\u255a\u2550\u255d     \u255a\u2550\u255d \u255a\u2550\u2550\u2550\u2550\u2550\u255d  \u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d     \u255a\u2550\u255d \u255a\u2550\u2550\u2550\u2550\u2550\u255d \u255a\u2550\u255d  \u255a\u2550\u255d'
-    ];
 
     var PRESETS = {
       '3x2': {
@@ -567,68 +558,66 @@
       else if (kind === 'focus') { focusQuery = ''; setCmdText('mog focus  # fuzzy pane jump + zoom (Alt+Shift+f)'); renderFocusPopup(); }
     }
 
+    var poniesPromise = null;
+    function loadPonies() {
+      if (window.MOGMUX_PONIES) { return Promise.resolve(window.MOGMUX_PONIES); }
+      if (!poniesPromise) {
+        poniesPromise = new Promise(function (resolve, reject) {
+          var s = d.createElement('script');
+          s.src = '/ponies.js';
+          s.onload = function () { resolve(window.MOGMUX_PONIES); };
+          s.onerror = reject;
+          d.head.appendChild(s);
+        });
+      }
+      return poniesPromise;
+    }
+
     function playSplashIntro() {
       clearTimers(splashTimers);
       closePopup(true);
       activePopup = 'splash';
-      setCmdText('mog splash  # Retina Gigachad OSC 1337 boot + Atari 2600 fanfare');
+      setCmdText('mog splash  # welcome to mogmux. i love you.');
       SFX.splashIntro();
-
-      var logoRows = MOGMUX_LOGO.concat(['', '                6-UP AGENT GRID   //   v0.4', '               [click or Esc to enter grid]']);
-      var totalSteps = 16;
-      var dissolveChars = '\u2591\u2592\u2593\u2588';
 
       overlayEl.innerHTML =
         '<div class="zsplash" id="zsplash-box" title="Click or press Esc to skip">' +
-          '<div class="zsplash-inner">' +
-            '<div class="zsplash-portrait">' +
-              '<img src="/gigachad.png" alt="Gigachad" class="zsplash-img">' +
-              '<span class="zsplash-glint" aria-hidden="true">\u2726</span>' +
-            '</div>' +
-            '<pre id="zsplash-pre"></pre>' +
-          '</div>' +
+          '<pre class="zpony" id="zsplash-pre" aria-label="A pony says: welcome to mogmux. i love you."></pre>' +
+          '<div class="zpony-hint">click or press Esc to enter the grid</div>' +
         '</div>';
       overlayEl.hidden = false;
-      var preEl = d.getElementById('zsplash-pre');
       d.getElementById('zsplash-box').addEventListener('click', function () { closePopup(); renderGrid(); });
 
-      function renderLogoFrame(step) {
-        if (!preEl || activePopup !== 'splash') { return; }
-        var progress = step / totalSteps;
-        var revealFrac = progress < 0.45 ? Math.min(1.0, progress / 0.45) : 1.0;
-        var revealRows = revealFrac * logoRows.length;
-        var out = [];
-        for (var r = 0; r < logoRows.length; r++) {
-          var line = logoRows[r];
-          if (r > revealRows || ((r >= 6) && progress < 0.32)) {
-            out.push('');
-            continue;
-          }
-          var dissolving = revealFrac < 1.0 && (revealRows - r) < 1.2;
-          var cls = r === 7 ? 'glint' : (r === 8 ? 'hint' : 'word');
-          if (!dissolving) {
-            out.push('<span class="' + cls + '">' + escHtml(line) + '</span>');
-            continue;
-          }
-          var rowHtml = '';
-          for (var c = 0; c < line.length; c++) {
-            var ch = line[c];
-            if (ch === ' ') { rowHtml += ' '; continue; }
-            rowHtml += ((r + c + step) % 3 !== 0) ? dissolveChars[(c + step) % 4] : escHtml(ch);
-          }
-          out.push('<span class="' + cls + '">' + rowHtml + '</span>');
+      loadPonies().then(function (data) {
+        var preEl = d.getElementById('zsplash-pre');
+        if (!preEl || activePopup !== 'splash' || !data) { return; }
+        if (!d.getElementById('zpony-css')) {
+          var st = d.createElement('style');
+          st.id = 'zpony-css';
+          st.textContent = data.css;
+          d.head.appendChild(st);
         }
-        preEl.innerHTML = out.join('\n');
-      }
+        var pony = data.ponies[Math.floor(Math.random() * data.ponies.length)];
+        var rows = pony.rows;
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var steps = reduce ? 1 : 14;
+        for (var s = 1; s <= steps; s++) {
+          (function (step) {
+            splashTimers.push(setTimeout(function () {
+              if (activePopup !== 'splash') { return; }
+              var n = Math.max(1, Math.round(rows.length * step / steps));
+              preEl.innerHTML = rows.slice(0, n).join('\n');
+            }, step * 45));
+          })(s);
+        }
+      }).catch(function () {
+        var preEl = d.getElementById('zsplash-pre');
+        if (preEl) { preEl.textContent = 'welcome to mogmux. i love you.'; }
+      });
 
-      for (var s = 1; s <= totalSteps; s++) {
-        (function (step) {
-          splashTimers.push(setTimeout(function () { renderLogoFrame(step); }, step * 65));
-        })(s);
-      }
       splashTimers.push(setTimeout(function () {
         if (activePopup === 'splash') { closePopup(true); renderGrid(); setCmdText('mog  # grid ready'); }
-      }, 2600));
+      }, 3400));
     }
 
     function tickFlash() {
@@ -850,6 +839,19 @@
       if (menu.open && !menu.contains(e.target)) { menu.open = false; }
     });
   }
+
+  /* ---------- hero install copy ---------- */
+  Array.prototype.forEach.call(d.querySelectorAll('[data-copy]'), function (btn) {
+    btn.addEventListener('click', function () {
+      var src = d.getElementById(btn.getAttribute('data-copy'));
+      if (!src || !navigator.clipboard) { return; }
+      navigator.clipboard.writeText(src.textContent).then(function () {
+        btn.textContent = 'copied';
+        btn.classList.add('done');
+        setTimeout(function () { btn.textContent = 'copy'; btn.classList.remove('done'); }, 1400);
+      });
+    });
+  });
 
   /* ---------- statusline scroll ruler ---------- */
   var ruler = d.getElementById('ruler');
