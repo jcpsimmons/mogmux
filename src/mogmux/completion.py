@@ -980,7 +980,7 @@ _mog() {
                   _values 'chapter' observer tinkerer explorer groover cozy
                   ;;
                 eye)
-                  _values 'eye_action' status on eyes follow off toggle cameras tracks calibrate export
+                  _values 'eye_action' status on eyes follow focus reticle off toggle cameras tracks calibrate export
                   ;;
               esac
               ;;

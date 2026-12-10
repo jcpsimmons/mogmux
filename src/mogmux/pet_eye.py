@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
 from mogmux.state import _safe_segment, log, state_dir
 
 EYE_TRACKER_SOURCE_PATH = Path(__file__).resolve().parent / "assets" / "pet_eye_tracker.swift"
-EYE_MODES: tuple[str, ...] = ("off", "eyes", "follow")
+EYE_MODES: tuple[str, ...] = ("off", "eyes", "follow", "focus")
 EXPORT_FORMATS: tuple[str, ...] = ("json", "csv", "svg", "blender", "ae", "all")
 EYE_CALIBRATION_DISCLAIMER = (
     "FULLSCREEN MODE ONLY — Terminal must be fullscreen to calibrate"
@@ -40,7 +40,7 @@ DEFAULT_EYE_CONFIG: dict[str, Any] = {
     "mode": "off",
     "record": True,
     "camera": "",
-    "fps": 15.0,
+    "fps": 24.0,
     "flip_x": False,
     "flip_y": False,
     "cal_x": 0.0,
@@ -1838,3 +1838,144 @@ def run_eye_calibration_tui(
             out.flush()
         except Exception:
             pass
+
+
+def locate_gaze_pane(
+    gx_px: float,
+    gy_px: float,
+    panes: Sequence[dict[str, Any]],
+    win_rect: tuple[float, float, float, float] | None,
+    *,
+    tabs: Sequence[dict[str, Any]] | None = None,
+) -> tuple[str | None, tuple[float, float, float, float] | None]:
+    """Map global screen ``(gx_px, gy_px)`` onto the tiled pane rect in ``win_rect``."""
+    if win_rect is None or len(win_rect) != 4:
+        return (None, None)
+    wx, wy, ww, wh = (float(win_rect[0]), float(win_rect[1]), float(win_rect[2]), float(win_rect[3]))
+    if ww <= 0 or wh <= 0:
+        return (None, None)
+
+    from mogmux.mouse_daemon import _filter_active_tab_panes
+    from mogmux.state import normalize_pane_id
+
+    tab_panes, _ = _filter_active_tab_panes(list(panes), list(tabs or []))
+    visible = [
+        p
+        for p in (tab_panes or panes)
+        if isinstance(p, dict)
+        and not p.get("is_plugin")
+        and not p.get("is_suppressed")
+        and not p.get("is_floating")
+    ]
+    if not visible:
+        return (None, None)
+
+    max_col = 0
+    max_row = 0
+    for p in visible:
+        try:
+            px = int(p.get("pane_x") or 0)
+            py = int(p.get("pane_y") or 0)
+            pw = int(p.get("pane_columns") or 0)
+            ph = int(p.get("pane_rows") or 0)
+        except (TypeError, ValueError):
+            continue
+        max_col = max(max_col, px + max(0, pw))
+        max_row = max(max_row, py + max(0, ph))
+    if max_col <= 0 or max_row <= 0:
+        return (None, None)
+
+    rects: list[tuple[str, tuple[float, float, float, float]]] = []
+    for p in visible:
+        norm = normalize_pane_id(p.get("id"))
+        if not norm:
+            continue
+        try:
+            px = float(p.get("pane_x") or 0)
+            py = float(p.get("pane_y") or 0)
+            pw = float(p.get("pane_columns") or 0)
+            ph = float(p.get("pane_rows") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pw <= 0 or ph <= 0:
+            continue
+        left = wx + (px / max_col) * ww
+        top = wy + (py / max_row) * wh
+        width = (pw / max_col) * ww
+        height = (ph / max_row) * wh
+        rects.append((norm, (left, top, width, height)))
+
+    if not rects:
+        return (None, None)
+
+    for norm, rect in rects:
+        l, t, w, h = rect
+        if l <= gx_px <= l + w and t <= gy_px <= t + h:
+            return (norm, rect)
+
+    # Nearest fallback when gaze hits border or slightly outside
+    best_id, best_rect = min(
+        rects,
+        key=lambda item: math.hypot(
+            gx_px - max(item[1][0], min(gx_px, item[1][0] + item[1][2])),
+            gy_px - max(item[1][1], min(gy_px, item[1][1] + item[1][3])),
+        ),
+    )
+    return (best_id, best_rect)
+
+
+class GazePaneFocusTracker:
+    """Dwell-and-cooldown state machine for hands-free eye-gaze pane focusing."""
+
+    def __init__(
+        self,
+        dwell_seconds: float = 0.22,
+        cooldown_seconds: float = 0.15,
+    ) -> None:
+        self.dwell_seconds = max(0.0, float(dwell_seconds))
+        self.cooldown_seconds = max(0.0, float(cooldown_seconds))
+        self.candidate_id: str | None = None
+        self.candidate_since: float = 0.0
+        self.last_focused_id: str | None = None
+        self.last_switch_at: float = -10.0
+
+    def reset(self) -> None:
+        self.candidate_id = None
+        self.candidate_since = 0.0
+        self.last_focused_id = None
+        self.last_switch_at = -10.0
+
+    def step(
+        self,
+        now: float,
+        pane_id: str | None,
+        *,
+        current_focused_id: str | None = None,
+    ) -> tuple[str | None, float]:
+        """Advance dwell tracker and return ``(pane_id_to_focus_or_None, dwell_0_to_1)``."""
+        if not pane_id:
+            self.candidate_id = None
+            return (None, 0.0)
+
+        if pane_id == current_focused_id or pane_id == self.last_focused_id:
+            self.last_focused_id = pane_id
+            self.candidate_id = pane_id
+            return (None, 1.0)
+
+        if pane_id != self.candidate_id:
+            self.candidate_id = pane_id
+            self.candidate_since = now
+            if self.dwell_seconds <= 0.0 and (now - self.last_switch_at) >= self.cooldown_seconds:
+                self.last_focused_id = pane_id
+                self.last_switch_at = now
+                return (pane_id, 1.0)
+            return (None, 0.0)
+
+        elapsed = max(0.0, now - self.candidate_since)
+        if elapsed >= self.dwell_seconds and (now - self.last_switch_at) >= self.cooldown_seconds:
+            self.last_focused_id = pane_id
+            self.last_switch_at = now
+            return (pane_id, 1.0)
+
+        prog = _clamp(elapsed / max(1e-4, self.dwell_seconds), 0.0, 0.99) if self.dwell_seconds > 0 else 0.99
+        return (None, round(prog, 3))

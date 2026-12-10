@@ -493,11 +493,11 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             smoothPitch = contPitchDeg
             hasSmoothState = true
         } else {
-            let alpha = 0.48
+            let alpha = 0.68
             smoothGX += (rawGX - smoothGX) * alpha
             smoothGY += (rawGY - smoothGY) * alpha
-            smoothYaw += (contYawDeg - smoothYaw) * 0.45
-            smoothPitch += (contPitchDeg - smoothPitch) * 0.45
+            smoothYaw += (contYawDeg - smoothYaw) * 0.62
+            smoothPitch += (contPitchDeg - smoothPitch) * 0.62
         }
 
         let box = face.boundingBox
@@ -538,7 +538,7 @@ func parseArgs() -> (listCameras: Bool, selfTest: Bool, camera: String?, fps: Do
     var listCameras = false
     var selfTest = false
     var camera: String? = nil
-    var fps = 15.0
+    var fps = 24.0
 
     var i = 1
     while i < args.count {

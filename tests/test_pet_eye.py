@@ -28,6 +28,7 @@ from mogmux.pet import (
 from mogmux.pet_eye import (
     EYE_CALIBRATION_DISCLAIMER,
     EyeTrackRecorder,
+    GazePaneFocusTracker,
     OneEuroFilter,
     _poll_tui_key,
     apply_calibration,
@@ -41,6 +42,7 @@ from mogmux.pet_eye import (
     list_eye_tracks,
     load_eye_track,
     load_pet_eye_config,
+    locate_gaze_pane,
     render_calibration_frame,
     resample_eye_samples,
     resolve_eye_track_path,
@@ -544,6 +546,18 @@ class TestPetEyeCLI(unittest.TestCase):
 
                     out = io.StringIO()
                     with redirect_stdout(out):
+                        rc = cmd_pet(parser.parse_args(["eye", "focus", "-s", "demo", "--json"]))
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(json.loads(out.getvalue())["mode"], "focus")
+
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = cmd_pet(parser.parse_args(["eye", "reticle", "-s", "demo", "--json"]))
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(json.loads(out.getvalue())["mode"], "focus")
+
+                    out = io.StringIO()
+                    with redirect_stdout(out):
                         rc = cmd_pet(parser.parse_args(["eye", "toggle", "-s", "demo", "--json"]))
                     self.assertEqual(rc, 0)
                     self.assertEqual(json.loads(out.getvalue())["mode"], "off")
@@ -870,9 +884,92 @@ class TestPetEyeCLI(unittest.TestCase):
                 flt = OneEuroFilter(min_cutoff=0.9, beta=1.8)
                 v0 = flt.filter(0.5, 0.0)
                 v_jit = flt.filter(0.56, 0.06)
+                self.assertEqual(v0, 0.5)
                 self.assertLess(abs(v_jit - 0.5), 0.04)  # dampens small static jitter
                 v_step = flt.filter(0.95, 0.12)
                 self.assertGreater(v_step, v_jit + 0.1)  # tracks real saccade quickly
+
+    def test_focus_mode_reticle_pane_locator_and_dwell_focus(self) -> None:
+        panes = [
+            {"id": 1, "is_plugin": False, "is_floating": False, "is_focused": True, "pane_x": 0, "pane_y": 0, "pane_columns": 50, "pane_rows": 40},
+            {"id": 2, "is_plugin": False, "is_floating": False, "is_focused": False, "pane_x": 50, "pane_y": 0, "pane_columns": 50, "pane_rows": 40},
+        ]
+        win_rect = (0.0, 0.0, 1000.0, 800.0)
+
+        pid1, r1 = locate_gaze_pane(250.0, 400.0, panes, win_rect)
+        self.assertEqual(pid1, "1")
+        self.assertEqual(r1, (0.0, 0.0, 500.0, 800.0))
+
+        pid2, r2 = locate_gaze_pane(750.0, 400.0, panes, win_rect)
+        self.assertEqual(pid2, "2")
+        self.assertEqual(r2, (500.0, 0.0, 500.0, 800.0))
+
+        # Edge fallback clamps gracefully to nearest pane
+        pid_edge, _ = locate_gaze_pane(1020.0, 400.0, panes, win_rect)
+        self.assertEqual(pid_edge, "2")
+
+        # Dwell tracker skips already-focused pane, dwells, switches once, respects cooldown
+        tracker = GazePaneFocusTracker(dwell_seconds=0.22, cooldown_seconds=0.15)
+        self.assertEqual(tracker.step(1.0, "1", current_focused_id="1"), (None, 1.0))
+        res0, prog0 = tracker.step(1.1, "2", current_focused_id="1")
+        self.assertIsNone(res0)
+        self.assertEqual(prog0, 0.0)
+        res1, prog1 = tracker.step(1.25, "2", current_focused_id="1")
+        self.assertIsNone(res1)
+        self.assertGreater(prog1, 0.5)
+        res2, prog2 = tracker.step(1.35, "2", current_focused_id="1")
+        self.assertEqual(res2, "2")
+        self.assertEqual(prog2, 1.0)
+        # Cooldown prevents rapid bounce-back within 0.15s
+        self.assertEqual(tracker.step(1.40, "1", current_focused_id="2"), (None, 0.0))
+
+        # Daemon integration in focus mode
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pet_enabled("demo", True)
+                save_pet_eye_config(
+                    "demo",
+                    {"mode": "focus", "record": False, "cal_x": 0.0, "cal_y": 0.0, "gain_x": 1.0, "gain_y": 1.0},
+                )
+                fake_overlay = _FakeOverlayProc()
+                fake_eye = _FakeEyeProc(
+                    [
+                        {"ts": 10.0, "detected": True, "gaze_x": 0.5, "gaze_y": 0.0, "nx": 0.75, "ny": 0.5, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None},
+                    ]
+                )
+                clock = [10.0]
+
+                def _advance_sleep(_sec: float) -> None:
+                    clock[0] += 0.30
+
+                with (
+                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=win_rect),
+                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("mogmux.pet.list_panes", return_value=panes),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.pet.focus_pane_id", return_value=True) as mock_focus,
+                    mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True) as mock_ack,
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
+                    mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
+                ):
+                    rc = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=2,
+                        spawn_overlay_fn=lambda _p: fake_overlay,
+                        binary_path=Path("/fake/pet"),
+                        spawn_eye_fn=lambda _p, _cfg: fake_eye,
+                        eye_binary_path=Path("/fake/eye"),
+                    )
+
+                self.assertEqual(rc, 0)
+                sent = [json.loads(line) for line in fake_overlay.stdin.lines]
+                self.assertEqual(sent[0]["eye_mode"], "focus")
+                self.assertTrue(sent[0]["eye_reticle"])
+                self.assertEqual(sent[0]["eye_pane_rect"], [500.0, 0.0, 500.0, 800.0])
+                mock_focus.assert_called_once_with("demo", "terminal_2")
+                mock_ack.assert_called_once_with("demo", "2", DEFAULT_CONFIG)
 
     @unittest.skipUnless(sys.platform == "darwin" and bool(shutil.which("swiftc")), "macOS swiftc required")
     def test_native_swift_binary_self_test_and_cameras(self) -> None:

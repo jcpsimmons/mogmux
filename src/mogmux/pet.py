@@ -24,6 +24,7 @@ from typing import Any
 from mogmux.config import load_config
 from mogmux.mouse_clear import parse_session_from_title
 from mogmux.mouse_daemon import (
+    _acknowledge_pane_click,
     _build_state_map,
     _filter_active_tab_panes,
     get_frontmost_window_if_owner,
@@ -59,6 +60,7 @@ from mogmux.pet_eye import (
     EYE_MODES,
     EXPORT_FORMATS,
     EyeTrackRecorder,
+    GazePaneFocusTracker,
     OneEuroFilter,
     _atomic_write_text as _eye_atomic_write,
     apply_calibration,
@@ -69,6 +71,7 @@ from mogmux.pet_eye import (
     list_cameras,
     list_eye_tracks,
     load_pet_eye_config,
+    locate_gaze_pane,
     resolve_eye_track_path,
     run_eye_calibration_tui,
     save_pet_eye_config,
@@ -80,7 +83,7 @@ from mogmux.state import (
     normalize_pane_id,
     state_dir,
 )
-from mogmux.zellij import close_pane, list_panes, list_sessions, list_tabs, new_pane
+from mogmux.zellij import close_pane, focus_pane_id, list_panes, list_sessions, list_tabs, new_pane
 
 _PET_ACTIONS = (
     "status",
@@ -1187,8 +1190,10 @@ def run_pet_daemon(
     calibrating_samples: list[dict[str, Any]] = []
     cal_stream_path: Path | None = None
     cal_stream_until = -1.0
-    gaze_filter_x = OneEuroFilter(min_cutoff=0.9, beta=1.8)
-    gaze_filter_y = OneEuroFilter(min_cutoff=0.9, beta=1.8)
+    gaze_filter_x = OneEuroFilter(min_cutoff=1.2, beta=2.4)
+    gaze_filter_y = OneEuroFilter(min_cutoff=1.2, beta=2.4)
+    gaze_focus_tracker = GazePaneFocusTracker(dwell_seconds=0.22, cooldown_seconds=0.15)
+    eye_spawned_fps: float | None = None
     eye_error_whispered = False
     eye_follow_x: float | None = None
     eye_follow_y: float | None = None
@@ -1505,13 +1510,16 @@ def run_pet_daemon(
                         eye_follow_y = None
                         gaze_filter_x.reset()
                         gaze_filter_y.reset()
+                        gaze_focus_tracker.reset()
                         payload["whisper"] = "EYE CALIBRATED ★"
                         payload["whisper_ttl"] = 3.0
-                    elif sub in ("on", "eyes", "follow", "off"):
+                    elif sub in ("on", "eyes", "follow", "focus", "reticle", "off"):
                         label_map = {
                             "on": "EYE TRACK ON",
                             "eyes": "EYE TRACK ON",
                             "follow": "EYE FOLLOW ON",
+                            "focus": "EYE FOCUS ON",
+                            "reticle": "EYE FOCUS ON",
                             "off": "EYE TRACK OFF",
                         }
                         payload["whisper"] = label_map.get(sub, "EYE MODE")
@@ -1534,6 +1542,7 @@ def run_pet_daemon(
                 if eye_proc is not None:
                     _close_eye_tracker(eye_proc)
                     eye_proc = None
+                    eye_spawned_fps = None
                     eye_buf = [""]
                 if eye_mode == "off":
                     latest_eye = None
@@ -1541,10 +1550,16 @@ def run_pet_daemon(
                     eye_follow_y = None
                     gaze_filter_x.reset()
                     gaze_filter_y.reset()
+                    gaze_focus_tracker.reset()
             else:
-                if eye_proc is not None and getattr(eye_proc, "poll", lambda: None)() is not None:
+                target_fps = float(eye_cfg.get("fps") or 24.0)
+                if eye_proc is not None and (
+                    getattr(eye_proc, "poll", lambda: None)() is not None
+                    or (eye_spawned_fps is not None and abs(eye_spawned_fps - target_fps) > 0.1)
+                ):
                     _close_eye_tracker(eye_proc)
                     eye_proc = None
+                    eye_spawned_fps = None
                 if eye_proc is None and (now - last_eye_spawn_ts) >= 2.0:
                     last_eye_spawn_ts = now
                     if eye_bin_cache is None and spawn_eye_fn is None:
@@ -1552,6 +1567,7 @@ def run_pet_daemon(
                     if eye_bin_cache is not None or spawn_eye_fn is not None:
                         try:
                             eye_proc = eye_spawner(eye_bin_cache or Path("mogmux-eye-tracker"), eye_cfg)
+                            eye_spawned_fps = target_fps
                             eye_buf = [""]
                         except Exception as exc:
                             log(f"eye tracker spawn failed: {exc!r}")
@@ -1661,6 +1677,9 @@ def run_pet_daemon(
             if eye_mode != "off":
                 payload["eye_mode"] = eye_mode
                 payload["eye_rec"] = bool(eye_recorder is not None)
+                payload["eye_reticle"] = eye_mode == "focus"
+                if eye_mode != "focus":
+                    gaze_focus_tracker.reset()
                 if latest_eye is not None:
                     payload["eye_gaze_x"] = round(float(latest_eye.get("gaze_x", 0.0)), 4)
                     payload["eye_gaze_y"] = round(float(latest_eye.get("gaze_y", 0.0)), 4)
@@ -1668,6 +1687,46 @@ def run_pet_daemon(
                     if latest_eye.get("wink"):
                         payload["eye_wink"] = str(latest_eye["wink"])
                     if (
+                        eye_mode == "focus"
+                        and front_rect is not None
+                        and not payload.get("hide")
+                    ):
+                        wx, wy, ww, wh = (
+                            float(front_rect[0]),
+                            float(front_rect[1]),
+                            float(front_rect[2]),
+                            float(front_rect[3]),
+                        )
+                        raw_fx = wx + float(latest_eye.get("nx", 0.5)) * ww
+                        raw_fy = wy + float(latest_eye.get("ny", 0.5)) * wh
+                        target_fx, target_fy = _clamp_to_window(raw_fx, raw_fy, (wx, wy, ww, wh))
+                        payload["x"] = target_fx
+                        payload["y"] = target_fy
+                        hit_id, hit_rect = locate_gaze_pane(
+                            target_fx,
+                            target_fy,
+                            cached_panes,
+                            front_rect,
+                            tabs=cached_tabs,
+                        )
+                        cur_focused = None
+                        for p in cached_panes:
+                            if p.get("is_focused") and not p.get("is_plugin"):
+                                cur_focused = normalize_pane_id(p.get("id"))
+                                break
+                        focus_id, dwell = gaze_focus_tracker.step(
+                            now,
+                            hit_id,
+                            current_focused_id=cur_focused,
+                        )
+                        payload["eye_dwell"] = round(dwell, 3)
+                        if hit_rect is not None:
+                            payload["eye_pane_rect"] = [round(v, 1) for v in hit_rect]
+                        if focus_id:
+                            if focus_pane_id(session, f"terminal_{focus_id}"):
+                                _acknowledge_pane_click(session, focus_id, cfg)
+                                last_panes_ts = -1.0
+                    elif (
                         eye_mode == "follow"
                         and front_rect is not None
                         and not payload.get("hide")
@@ -1684,8 +1743,8 @@ def run_pet_daemon(
                         if eye_follow_x is None or eye_follow_y is None:
                             eye_follow_x, eye_follow_y = float(payload["x"]), float(payload["y"])
                         prev_fx = eye_follow_x
-                        eye_follow_x = round(eye_follow_x + (target_fx - eye_follow_x) * 0.55, 1)
-                        eye_follow_y = round(eye_follow_y + (target_fy - eye_follow_y) * 0.55, 1)
+                        eye_follow_x = round(eye_follow_x + (target_fx - eye_follow_x) * 0.65, 1)
+                        eye_follow_y = round(eye_follow_y + (target_fy - eye_follow_y) * 0.65, 1)
                         payload["x"] = eye_follow_x
                         payload["y"] = eye_follow_y
                         payload["flip"] = bool(eye_follow_x < prev_fx)
@@ -1693,6 +1752,8 @@ def run_pet_daemon(
             else:
                 payload["eye_mode"] = "off"
                 payload["eye_rec"] = False
+                payload["eye_reticle"] = False
+                gaze_focus_tracker.reset()
 
             if (cal_stream_path is not None and now <= cal_stream_until) or calibrating_until > now:
                 payload["hide"] = True
@@ -1731,6 +1792,8 @@ def run_pet_daemon(
 
             if cal_stream_path is not None or calibrating_until > now:
                 time.sleep(0.06)
+            elif eye_mode in ("follow", "focus") and front_rect is not None:
+                time.sleep(0.03)
             else:
                 time.sleep(0.1 if front_rect is not None else 0.3)
     finally:
@@ -2053,13 +2116,15 @@ def _handle_pet_eye(
                 print(f"  latest: {t0['name']} ({t0['duration']:.1f}s, {t0['sample_count']} samples)")
         return 0
 
-    if sub in ("on", "eyes", "start", "follow", "off", "stop", "toggle"):
+    if sub in ("on", "eyes", "start", "follow", "focus", "reticle", "off", "stop", "toggle"):
         if sub == "toggle":
             new_mode = "off" if eye_cfg.get("mode") != "off" else "eyes"
         elif sub in ("off", "stop"):
             new_mode = "off"
         elif sub == "follow":
             new_mode = "follow"
+        elif sub in ("focus", "reticle"):
+            new_mode = "focus"
         else:
             new_mode = "eyes"
 
@@ -2075,6 +2140,8 @@ def _handle_pet_eye(
             eye_cfg["camera"] = str(args.camera).strip()
         if getattr(args, "fps", None) is not None:
             eye_cfg["fps"] = max(2.0, min(60.0, float(args.fps)))
+        elif new_mode == "focus" and float(eye_cfg.get("fps") or 15.0) < 20.0:
+            eye_cfg["fps"] = 24.0
         if getattr(args, "flip_x", False):
             eye_cfg["flip_x"] = not bool(eye_cfg.get("flip_x", False))
         if getattr(args, "flip_y", False):
@@ -2096,7 +2163,7 @@ def _handle_pet_eye(
 
     msg = (
         f"Unknown eye subcommand {sub!r}. "
-        "Valid: status, on, eyes, follow, off, toggle, cameras, tracks, calibrate, export"
+        "Valid: status, on, eyes, follow, focus, reticle, off, toggle, cameras, tracks, calibrate, export"
     )
     if use_json:
         print(json.dumps({"ok": False, "error": msg}, indent=2))

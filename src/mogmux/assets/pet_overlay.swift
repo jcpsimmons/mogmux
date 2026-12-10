@@ -48,6 +48,9 @@ struct PetCommand: Decodable {
     let eyeWink: String?
     let eyeMode: String?
     let eyeRec: Bool?
+    let eyeReticle: Bool?
+    let eyePaneRect: [Double]?
+    let eyeDwell: Double?
 }
 
 struct TrailPoint {
@@ -3441,6 +3444,123 @@ final class MissileCanvasView: NSView {
     }
 }
 
+final class EyeReticleCanvasView: NSView {
+    var dwell: Double = 0.0
+    var phase: Double = 0.0
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+        let cx = bounds.midX
+        let cy = bounds.midY
+        let pulse = 0.78 + 0.22 * sin(phase * 8.0)
+        let locked = dwell >= 0.99
+
+        // Soft neon pink halo
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.66, alpha: CGFloat(locked ? 0.26 : 0.16 * pulse)))
+        ctx.fillEllipse(in: CGRect(x: cx - 15.0, y: cy - 15.0, width: 30.0, height: 30.0))
+
+        // Crisp outer reticle ring
+        let r: CGFloat = 11.5
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.30, blue: 0.72, alpha: CGFloat(locked ? 0.95 : 0.65)))
+        ctx.setLineWidth(locked ? 2.2 : 1.5)
+        ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2.0, height: r * 2.0))
+
+        // Dwell progress arc when focusing a new pane
+        if dwell > 0.02 && dwell < 0.99 {
+            let startAngle = -CGFloat.pi * 0.5
+            let endAngle = startAngle + CGFloat(dwell) * (2.0 * CGFloat.pi)
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.62, blue: 0.86, alpha: 0.95))
+            ctx.setLineWidth(2.6)
+            ctx.setLineCap(.round)
+            ctx.addArc(center: CGPoint(x: cx, y: cy), radius: r + 3.0, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+            ctx.strokePath()
+        }
+
+        // Crosshair ticks
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.42, blue: 0.78, alpha: 0.92))
+        ctx.setLineWidth(1.6)
+        ctx.setLineCap(.round)
+        let inner: CGFloat = 6.0
+        let outer: CGFloat = 16.5
+        ctx.move(to: CGPoint(x: cx - outer, y: cy))
+        ctx.addLine(to: CGPoint(x: cx - inner, y: cy))
+        ctx.move(to: CGPoint(x: cx + inner, y: cy))
+        ctx.addLine(to: CGPoint(x: cx + outer, y: cy))
+        ctx.move(to: CGPoint(x: cx, y: cy - outer))
+        ctx.addLine(to: CGPoint(x: cx, y: cy - inner))
+        ctx.move(to: CGPoint(x: cx, y: cy + inner))
+        ctx.addLine(to: CGPoint(x: cx, y: cy + outer))
+        ctx.strokePath()
+
+        // Bright pink center core + pinpoint
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.18, blue: 0.64, alpha: 0.98))
+        ctx.fillEllipse(in: CGRect(x: cx - 3.2, y: cy - 3.2, width: 6.4, height: 6.4))
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.92, blue: 0.98, alpha: 0.98))
+        ctx.fillEllipse(in: CGRect(x: cx - 1.2, y: cy - 1.2, width: 2.4, height: 2.4))
+    }
+}
+
+final class EyePaneHighlightView: NSView {
+    var dwell: Double = 0.0
+    var phase: Double = 0.0
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.clear(bounds)
+        guard bounds.width > 12.0, bounds.height > 12.0 else { return }
+
+        let locked = dwell >= 0.99
+        let pulse = 0.72 + 0.28 * sin(phase * 7.0)
+        let rect = bounds.insetBy(dx: 2.5, dy: 2.5)
+
+        // Subtle pink wash
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.66, alpha: CGFloat(locked ? 0.045 : 0.025)))
+        ctx.fill(rect)
+
+        // Neon pink border
+        let borderAlpha = locked ? 0.88 : (0.52 + 0.28 * pulse)
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.28, blue: 0.70, alpha: CGFloat(borderAlpha)))
+        ctx.setLineWidth(locked ? 2.6 : 1.8)
+        ctx.stroke(rect)
+
+        // Crisp bright corner brackets
+        let arm: CGFloat = min(16.0, min(rect.width, rect.height) * 0.22)
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.60, blue: 0.86, alpha: CGFloat(locked ? 0.98 : 0.80)))
+        ctx.setLineWidth(3.0)
+        ctx.setLineCap(.square)
+
+        let minX = rect.minX
+        let maxX = rect.maxX
+        let minY = rect.minY
+        let maxY = rect.maxY
+
+        // TL
+        ctx.move(to: CGPoint(x: minX, y: minY + arm))
+        ctx.addLine(to: CGPoint(x: minX, y: minY))
+        ctx.addLine(to: CGPoint(x: minX + arm, y: minY))
+        // TR
+        ctx.move(to: CGPoint(x: maxX - arm, y: minY))
+        ctx.addLine(to: CGPoint(x: maxX, y: minY))
+        ctx.addLine(to: CGPoint(x: maxX, y: minY + arm))
+        // BL
+        ctx.move(to: CGPoint(x: minX, y: maxY - arm))
+        ctx.addLine(to: CGPoint(x: minX, y: maxY))
+        ctx.addLine(to: CGPoint(x: minX + arm, y: maxY))
+        // BR
+        ctx.move(to: CGPoint(x: maxX - arm, y: maxY))
+        ctx.addLine(to: CGPoint(x: maxX, y: maxY))
+        ctx.addLine(to: CGPoint(x: maxX, y: maxY - arm))
+        ctx.strokePath()
+    }
+}
+
 final class PetOverlayController {
     private let spritePadX: Double = 96.0
     private let spritePadY: Double = 82.0
@@ -3459,6 +3579,10 @@ final class PetOverlayController {
     private let missileWindow: OverlayWindow
     private let missileCanvas: MissileCanvasView
     private let missile = MissileCommandEngine()
+    private let reticleWindow: OverlayWindow
+    private let reticleCanvas: EyeReticleCanvasView
+    private let paneHighlightWindow: OverlayWindow
+    private let paneHighlightCanvas: EyePaneHighlightView
     private var lastCities: [CityState] = []
 
     private var currentX: Double = 0.0
@@ -3530,6 +3654,16 @@ final class PetOverlayController {
     private var lastEyeWinkAt: Double = -10.0
     private var prevEyeWink: String? = nil
 
+    // Gaze reticle + pane highlight mode state
+    private var reticleMode: Bool = false
+    private var reticleX: Double = 0.0
+    private var reticleY: Double = 0.0
+    private var reticleTargetX: Double = 0.0
+    private var reticleTargetY: Double = 0.0
+    private var reticleHasPos: Bool = false
+    private var reticleDwell: Double = 0.0
+    private var reticlePaneRect: (Double, Double, Double, Double)? = nil
+
     private static func makeAuxWindow(size: Double) -> OverlayWindow {
         let win = OverlayWindow(
             contentRect: NSRect(x: 0, y: 0, width: size, height: size),
@@ -3595,6 +3729,14 @@ final class PetOverlayController {
         missileCanvas = MissileCanvasView(frame: NSRect(x: 0, y: 0, width: 320.0, height: 240.0))
         missileCanvas.engine = missile
         missileWindow.contentView = missileCanvas
+
+        paneHighlightWindow = PetOverlayController.makeAuxWindow(size: 200.0)
+        paneHighlightCanvas = EyePaneHighlightView(frame: NSRect(x: 0, y: 0, width: 200.0, height: 200.0))
+        paneHighlightWindow.contentView = paneHighlightCanvas
+
+        reticleWindow = PetOverlayController.makeAuxWindow(size: 52.0)
+        reticleCanvas = EyeReticleCanvasView(frame: NSRect(x: 0, y: 0, width: 52.0, height: 52.0))
+        reticleWindow.contentView = reticleCanvas
     }
 
     private func emitEvent(_ jsonLine: String) {
@@ -3620,11 +3762,29 @@ final class PetOverlayController {
             toyWindow.orderOut(nil)
             breakoutWindow.orderOut(nil)
             missileWindow.orderOut(nil)
+            reticleWindow.orderOut(nil)
+            paneHighlightWindow.orderOut(nil)
             if !isHidden {
                 isHidden = true
                 window.orderOut(nil)
             }
             return
+        }
+
+        if let er = cmd.eyeReticle {
+            reticleMode = er
+            if !er {
+                reticleHasPos = false
+                reticlePaneRect = nil
+                reticleWindow.orderOut(nil)
+                paneHighlightWindow.orderOut(nil)
+            }
+        }
+        if let ed = cmd.eyeDwell, ed.isFinite {
+            reticleDwell = max(0.0, min(1.0, ed))
+        }
+        if let pr = cmd.eyePaneRect, pr.count == 4, pr[2] > 10.0, pr[3] > 10.0 {
+            reticlePaneRect = (pr[0], pr[1], pr[2], pr[3])
         }
 
         if let wx = cmd.winX, let wy = cmd.winY, let ww = cmd.winW, let wh = cmd.winH,
@@ -3651,19 +3811,34 @@ final class PetOverlayController {
         }
 
         if let nx = cmd.x, let ny = cmd.y, nx.isFinite, ny.isFinite {
-            let prevTX = targetX
-            let prevTY = targetY
-            targetX = nx
-            targetY = ny
-            if !hasPosition || isHidden || hypot(targetX - currentX, targetY - currentY) > 2200.0 {
+            if reticleMode {
+                reticleTargetX = nx
+                reticleTargetY = ny
+                targetX = nx
+                targetY = ny
                 currentX = nx
                 currentY = ny
                 hasPosition = true
-                trail.removeAll(keepingCapacity: true)
-                travelStyle = nil
-            } else if activeToy == nil && travelStyle == nil && hypot(nx - prevTX, ny - prevTY) >= 90.0 {
-                startTravel(toX: nx, toY: ny, hint: pendingTravelHint)
-                pendingTravelHint = nil
+                if !reticleHasPos || isHidden || hypot(reticleTargetX - reticleX, reticleTargetY - reticleY) > 600.0 {
+                    reticleX = nx
+                    reticleY = ny
+                    reticleHasPos = true
+                }
+            } else {
+                let prevTX = targetX
+                let prevTY = targetY
+                targetX = nx
+                targetY = ny
+                if !hasPosition || isHidden || hypot(targetX - currentX, targetY - currentY) > 2200.0 {
+                    currentX = nx
+                    currentY = ny
+                    hasPosition = true
+                    trail.removeAll(keepingCapacity: true)
+                    travelStyle = nil
+                } else if activeToy == nil && travelStyle == nil && hypot(nx - prevTX, ny - prevTY) >= 90.0 {
+                    startTravel(toX: nx, toY: ny, hint: pendingTravelHint)
+                    pendingTravelHint = nil
+                }
             }
         }
 
@@ -3842,7 +4017,14 @@ final class PetOverlayController {
             pickNextAnimation(for: canvas.mood)
         }
 
-        if isHidden && hasPosition {
+        if reticleMode {
+            isHidden = false
+            window.orderOut(nil)
+            scoutWindow.orderOut(nil)
+            toyWindow.orderOut(nil)
+            breakoutWindow.orderOut(nil)
+            missileWindow.orderOut(nil)
+        } else if (isHidden || !window.isVisible) && hasPosition {
             isHidden = false
             if !hasDaemonAnim && canvas.phase >= forcedTrickUntil {
                 pickNextAnimation(for: canvas.mood)
@@ -4222,6 +4404,37 @@ final class PetOverlayController {
         canvas.phase += 1.0 / 45.0
         let nowPhase = canvas.phase
         let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1080.0)
+
+        if reticleMode {
+            if let rect = reticlePaneRect {
+                let nsY = primaryHeight - (rect.1 + rect.3)
+                paneHighlightWindow.setFrame(NSRect(x: rect.0, y: nsY, width: rect.2, height: rect.3), display: false)
+                paneHighlightCanvas.frame = NSRect(x: 0.0, y: 0.0, width: rect.2, height: rect.3)
+                paneHighlightCanvas.dwell = reticleDwell
+                paneHighlightCanvas.phase = nowPhase
+                if !paneHighlightWindow.isVisible {
+                    paneHighlightWindow.orderFrontRegardless()
+                }
+                paneHighlightCanvas.needsDisplay = true
+            } else if paneHighlightWindow.isVisible {
+                paneHighlightWindow.orderOut(nil)
+            }
+
+            if reticleHasPos {
+                reticleX += (reticleTargetX - reticleX) * 0.60
+                reticleY += (reticleTargetY - reticleY) * 0.60
+                let rs = 52.0
+                reticleWindow.setFrame(
+                    NSRect(x: reticleX - rs * 0.5, y: primaryHeight - (reticleY + rs * 0.5), width: rs, height: rs),
+                    display: false
+                )
+                reticleCanvas.dwell = reticleDwell
+                reticleCanvas.phase = nowPhase
+                reticleWindow.orderFrontRegardless()
+                reticleCanvas.needsDisplay = true
+            }
+            return
+        }
         canvas.animElapsed = max(0.0, nowPhase - animStartedAt)
         trail.removeAll { (nowPhase - $0.bornAt) >= trailTTL }
 
