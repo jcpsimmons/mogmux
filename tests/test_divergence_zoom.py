@@ -2,17 +2,27 @@
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from mogmux.divergence import child_node_id
+from mogmux.divergence_3d import make_demo_run, render_3d_frame
 from mogmux.divergence_zoom import (
+    MacOSMiddleButtonTracker,
+    ZoomController,
+    _clear_active_3d_sentinel,
+    _write_active_3d_sentinel,
     build_card_grid_layout,
     build_tree_rows,
     hit_test,
+    is_diverge_3d_active,
+    parse_input_events,
     render_zoom_frame_lines,
 )
 
@@ -107,6 +117,172 @@ class DivergenceZoomTests(unittest.TestCase):
 
         layout = build_card_grid_layout(list(run["nodes"].values())[:10], 150, 36)
         self.assertEqual(layout["cols"], 4)
+
+    def test_parse_input_events_sgr_mouse_and_split_escape_chunks(self) -> None:
+        raw = b"\x1b[<64;12;6M\x1b[<65;12;6M\x1b[<0;15;8M\x1b[<32;20;9M\x1b[<0;20;9m\x1b[<33;18;7M\x1b[ARq"
+        evs, rem = parse_input_events(raw)
+        self.assertEqual(rem, b"")
+        self.assertEqual(len(evs), 9)
+        self.assertEqual(evs[0], {"type": "mouse", "cb": 64, "col": 11, "row": 5, "release": False})
+        self.assertEqual(evs[1]["cb"], 65)
+        self.assertEqual(evs[4], {"type": "mouse", "cb": 0, "col": 19, "row": 8, "release": True})
+        self.assertEqual(evs[5]["cb"], 33)
+        self.assertEqual(evs[6], {"type": "key", "key": "UP"})
+        self.assertEqual(evs[7], {"type": "key", "key": "R"})
+        self.assertEqual(evs[8], {"type": "key", "key": "q"})
+
+        # Partial escape buffered across chunks reconstructs cleanly
+        evs1, rem1 = parse_input_events(b"\x1b[<65;10")
+        self.assertEqual(evs1, [])
+        self.assertEqual(rem1, b"\x1b[<65;10")
+        evs2, rem2 = parse_input_events(rem1 + b";4M")
+        self.assertEqual(rem2, b"")
+        self.assertEqual(evs2, [{"type": "mouse", "cb": 65, "col": 9, "row": 3, "release": False}])
+
+    def test_zoom_controller_wheel_drag_click_pan_and_reset(self) -> None:
+        run = make_demo_run(24)
+        _, _, rects = render_3d_frame(run, width=100, height=28)
+        target_rect, target_nid = next(iter(rects.items()))
+        tx, ty = target_rect[0], target_rect[1]
+
+        ctrl = ZoomController(initial_level=3)
+        ordered = ctrl.ordered_ids(run)
+        ctrl.ensure_selected(ordered)
+
+        # Continuous Wheel Up (64) and Wheel Down (65) always zoom in/out cleanly
+        d0 = ctrl.cam.cam_dist
+        for _ in range(5):
+            ctrl.handle_event({"type": "mouse", "cb": 64, "col": 20, "row": 10, "release": False}, run, rects, ordered, 28)
+        self.assertLess(ctrl.cam.cam_dist, d0)
+        for _ in range(10):
+            ctrl.handle_event({"type": "mouse", "cb": 65, "col": 20, "row": 10, "release": False}, run, rects, ordered, 28)
+        self.assertGreater(ctrl.cam.cam_dist, d0)
+
+        # Drag starting on a node rotates camera instead of opening the node
+        yaw0 = ctrl.cam.yaw
+        self.assertEqual(
+            ctrl.handle_event({"type": "mouse", "cb": 0, "col": tx, "row": ty, "release": False}, run, rects, ordered, 28, now=1.0),
+            "",
+        )
+        ctrl.handle_event({"type": "mouse", "cb": 32, "col": tx + 8, "row": ty + 2, "release": False}, run, rects, ordered, 28, now=1.1)
+        act_after_drag = ctrl.handle_event({"type": "mouse", "cb": 0, "col": tx + 8, "row": ty + 2, "release": True}, run, rects, ordered, 28, now=1.2)
+        self.assertEqual(act_after_drag, "")
+        self.assertNotAlmostEqual(ctrl.cam.yaw, yaw0, places=3)
+
+        # Clean left click on a node clicks into ("dive") that exact node
+        self.assertEqual(
+            ctrl.handle_event({"type": "mouse", "cb": 0, "col": tx, "row": ty, "release": False}, run, rects, ordered, 28, now=2.0),
+            "",
+        )
+        act_click = ctrl.handle_event({"type": "mouse", "cb": 0, "col": tx, "row": ty, "release": True}, run, rects, ordered, 28, now=2.05)
+        self.assertEqual(act_click, "dive")
+        self.assertEqual(ctrl.selected_id, target_nid)
+
+        # Middle mouse drag (Button 3, Cb=33) pans smoothly even if Down event was omitted
+        ctrl.handle_event({"type": "mouse", "cb": 33, "col": 30, "row": 12, "release": False}, run, rects, ordered, 28, now=3.0)
+        ctrl.handle_event({"type": "mouse", "cb": 33, "col": 38, "row": 15, "release": False}, run, rects, ordered, 28, now=3.05)
+        ctrl.handle_event({"type": "mouse", "cb": 1, "col": 38, "row": 15, "release": True}, run, rects, ordered, 28, now=3.1)
+        self.assertNotEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
+
+        # Option/Alt+Left drag (Cb=40) and Right-drag (Cb=34) also pan cleanly
+        ctrl.handle_event({"type": "key", "key": "R"}, run, rects, ordered, 28, now=3.5)
+        ctrl.handle_event({"type": "mouse", "cb": 40, "col": 10, "row": 10, "release": False}, run, rects, ordered, 28, now=3.6)
+        ctrl.handle_event({"type": "mouse", "cb": 40, "col": 16, "row": 13, "release": False}, run, rects, ordered, 28, now=3.65)
+        self.assertNotEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
+
+        ctrl.handle_event({"type": "key", "key": "R"}, run, rects, ordered, 28, now=3.7)
+        ctrl.handle_event({"type": "mouse", "cb": 34, "col": 20, "row": 10, "release": False}, run, rects, ordered, 28, now=3.8)
+        ctrl.handle_event({"type": "mouse", "cb": 34, "col": 28, "row": 14, "release": False}, run, rects, ordered, 28, now=3.85)
+        self.assertNotEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
+
+        # R resets full 3D camera (yaw, pitch, cam_dist, and pan)
+        ctrl.handle_event({"type": "key", "key": "R"}, run, rects, ordered, 28, now=4.0)
+        self.assertEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
+        self.assertEqual((ctrl.cam.yaw, ctrl.cam.pitch, ctrl.cam.cam_dist), (0.55, 0.32, 13.8))
+
+    def test_macos_middle_button_tracker_and_sentinel(self) -> None:
+        samples = iter([
+            (False, 0.0, 0.0),
+            (True, 100.0, 200.0),   # Press anchors at (100, 200) -> zero delta
+            (True, 118.0, 236.0),   # +18px X / 9 = +2.0 cols, +36px Y / 18 = +2.0 rows
+            (False, 0.0, 0.0),      # Release clears anchor
+            (True, 300.0, 400.0),   # Second press re-anchors -> zero delta
+        ])
+        tracker = MacOSMiddleButtonTracker(reader=lambda: next(samples))
+        self.assertEqual(tracker.poll(), (False, 0.0, 0.0))
+        self.assertEqual(tracker.poll(), (True, 0.0, 0.0))
+        held, dx, dy = tracker.poll()
+        self.assertTrue(held)
+        self.assertAlmostEqual(dx, 2.0, places=5)
+        self.assertAlmostEqual(dy, 2.0, places=5)
+        self.assertEqual(tracker.poll(), (False, 0.0, 0.0))
+        self.assertEqual(tracker.poll(), (True, 0.0, 0.0))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+                self.assertFalse(is_diverge_3d_active())
+                _write_active_3d_sentinel()
+                self.assertTrue(is_diverge_3d_active())
+                _clear_active_3d_sentinel()
+                self.assertFalse(is_diverge_3d_active())
+                # Dead PID returns False
+                from mogmux.divergence_zoom import active_3d_sentinel_path
+                active_3d_sentinel_path().write_text("99999999\n", encoding="utf-8")
+                self.assertFalse(is_diverge_3d_active())
+
+    def test_hover_motion_f_frame_and_orbit_inertia(self) -> None:
+        run = make_demo_run(24)
+        _, _, rects = render_3d_frame(run, width=100, height=28, selected_id="A")
+        body_rect, target_nid = next((r, nid) for r, nid in rects.items() if r[1] >= 2)
+        cx, cy = body_rect[0], body_rect[1]
+
+        ctrl = ZoomController(initial_level=3)
+        ordered = ctrl.ordered_ids(run)
+        ctrl.ensure_selected(ordered)
+        yaw0 = ctrl.cam.yaw
+
+        # Hover motion (SGR 1003h Cb=35) updates hovered_id without orbiting camera
+        act_hov = ctrl.handle_event(
+            {"type": "mouse", "cb": 35, "col": cx, "row": cy, "release": False},
+            run,
+            rects,
+            ordered,
+            28,
+            now=1.0,
+        )
+        self.assertEqual(act_hov, "")
+        self.assertEqual(ctrl.hovered_id, target_nid)
+        self.assertEqual(ctrl.cam.yaw, yaw0)
+
+        # Pressing F triggers fly-to onto hovered/selected node
+        ctrl.handle_event({"type": "key", "key": "f"}, run, rects, ordered, 28, now=1.2)
+        self.assertIsNotNone(ctrl.cam.fly_goal)
+        self.assertEqual(ctrl.selected_id, target_nid)
+        for _ in range(50):
+            ctrl.cam.step(0.03)
+        self.assertIsNone(ctrl.cam.fly_goal)
+
+        # Default renderer is ASCII/ANSI; pressing v toggles render_mode between ansi and hd
+        self.assertEqual(ZoomController(initial_level=3).render_mode, "ansi")
+        ctrl_v = ZoomController(initial_level=3, render_mode="hd")
+        self.assertEqual(ctrl_v.render_mode, "hd")
+        ctrl_v.handle_event({"type": "key", "key": "v"}, run, rects, ordered, 28, now=2.15)
+        self.assertEqual(ctrl_v.render_mode, "ansi")
+        ctrl_v.handle_event({"type": "key", "key": "V"}, run, rects, ordered, 28, now=2.18)
+        self.assertEqual(ctrl_v.render_mode, "hd")
+
+        # Pressing i toggles the right-side Inspector card in Level 3
+        self.assertTrue(ctrl.show_inspector)
+        ctrl.handle_event({"type": "key", "key": "i"}, run, rects, ordered, 28, now=2.2)
+        self.assertFalse(ctrl.show_inspector)
+        ctrl.handle_event({"type": "key", "key": "I"}, run, rects, ordered, 28, now=2.3)
+        self.assertTrue(ctrl.show_inspector)
+
+        # Releasing an orbit drag seeds smooth inertia
+        ctrl.handle_event({"type": "mouse", "cb": 0, "col": 10, "row": 10, "release": False}, run, rects, ordered, 28, now=2.0)
+        ctrl.handle_event({"type": "mouse", "cb": 32, "col": 18, "row": 12, "release": False}, run, rects, ordered, 28, now=2.05)
+        ctrl.handle_event({"type": "mouse", "cb": 0, "col": 18, "row": 12, "release": True}, run, rects, ordered, 28, now=2.1)
+        self.assertNotEqual(ctrl.cam.vel_yaw, 0.0)
 
 
 if __name__ == "__main__":

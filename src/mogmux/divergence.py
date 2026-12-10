@@ -1674,13 +1674,16 @@ def configure_diverge_parser(parser: argparse.ArgumentParser) -> None:
     p_zoom.add_argument("-s", "--session")
     p_zoom.add_argument("--level", type=int, choices=[1, 2, 3], default=3)
     p_zoom.add_argument("--persistent", action="store_true")
+    p_zoom.add_argument("--renderer", choices=["ansi", "hd", "auto"], default="ansi", help="3D view renderer backend (default: ansi)")
     p_zoom.add_argument("--config", default=argparse.SUPPRESS)
 
-    p_3d = sub.add_parser("3d", help="Launch 3D Braille Holographic Decision Tree view (try --demo!)")
+    p_3d = sub.add_parser("3d", help="Launch 3D ASCII/Braille Decision Tree view (try --demo!)")
     p_3d.add_argument("-s", "--session")
     p_3d.add_argument("--demo", action="store_true", help="Preview a rich 31-node demo decision tree")
     p_3d.add_argument("--nodes", type=int, default=31, help="Number of demo nodes (with --demo, up to 128)")
     p_3d.add_argument("--static", action="store_true", help="Print a single 3D ANSI frame and exit")
+    p_3d.add_argument("--renderer", choices=["ansi", "hd", "auto"], default="ansi", help="3D view renderer backend (default: ansi)")
+    p_3d.add_argument("--png", default="", help="Render an HD 3D PNG frame to PATH and exit")
     p_3d.add_argument("--width", type=int, default=100)
     p_3d.add_argument("--height", type=int, default=26)
     p_3d.add_argument("--no-color", action="store_true")
@@ -1781,15 +1784,43 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
             initial_level=int(getattr(args, "level", 3) or 3),
             persistent=bool(getattr(args, "persistent", False)),
             mogmux_bin=mogmux_bin,
+            render_mode=str(getattr(args, "renderer", "ansi") or "ansi"),
         )
 
     if action == "3d":
         from mogmux.divergence_3d import make_demo_run, render_3d_ansi
+        from mogmux.divergence_3d_gfx import render_3d_png
         from mogmux.divergence_zoom import run_zoom_tui
 
         use_demo = bool(getattr(args, "demo", False))
         session = (getattr(args, "session", None) or "").strip() or os.environ.get("ZELLIJ_SESSION_NAME", "").strip()
         demo = make_demo_run(int(getattr(args, "nodes", 31) or 31)) if use_demo else None
+        png_out = str(getattr(args, "png", "") or "").strip()
+        if png_out:
+            run_data = demo if demo is not None else load_session_run(session)
+            if not run_data:
+                print("Error: No active Divergence run found (try `mog diverge 3d --demo --png <path>`).", file=sys.stderr)
+                return 1
+            cols_req = int(getattr(args, "width", 100) or 100)
+            rows_req = int(getattr(args, "height", 26) or 26)
+            if cols_req == 100 and rows_req == 26:
+                px_w, px_h, eff_cols, eff_rows = 1280, 720, 120, 34
+            else:
+                eff_cols, eff_rows = max(48, cols_req), max(14, rows_req)
+                px_w, px_h = max(640, eff_cols * 11), max(360, eff_rows * 22)
+            res = render_3d_png(
+                run_data,
+                px_w=px_w,
+                px_h=px_h,
+                cols=eff_cols,
+                rows=eff_rows,
+                out_path=png_out,
+            )
+            if res is None:
+                print("Error: HD native rasterizer failed or unavailable on this platform.", file=sys.stderr)
+                return 1
+            print(str(Path(png_out).expanduser()))
+            return 0
         if getattr(args, "static", False):
             run_data = demo if demo is not None else load_session_run(session)
             if not run_data:
@@ -1813,6 +1844,7 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
             persistent=False,
             mogmux_bin=mogmux_bin,
             demo_run=demo,
+            render_mode=str(getattr(args, "renderer", "ansi") or "ansi"),
         )
 
     if action == "zoom-out":

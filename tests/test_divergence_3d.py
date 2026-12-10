@@ -13,6 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mogmux.cli import main
 from mogmux.divergence_3d import (
     BrailleCanvas,
+    Camera3D,
+    _wrap_card_lines,
+    base_tree_target,
     compute_3d_tree_coords,
     make_demo_run,
     project_3d_point,
@@ -100,6 +103,139 @@ class Divergence3DTests(unittest.TestCase):
         out = buf.getvalue()
         self.assertIn("L3: 3D HOLOGRAM", out)
         self.assertGreater(len(out.splitlines()), 18)
+
+    def test_camera_3d_orbit_zoom_pan_and_reset(self) -> None:
+        cam = Camera3D()
+        d0 = cam.cam_dist
+        cam.zoom_in(3)
+        self.assertLess(cam.cam_dist, d0)
+        cam.zoom_out(3)
+        self.assertAlmostEqual(cam.cam_dist, d0, places=5)
+        for _ in range(40):
+            cam.zoom_in(1)
+        for _ in range(40):
+            cam.zoom_out(1)
+        self.assertGreater(cam.cam_dist, d0)
+
+        # Pan at yaw=0 shifts along X and Y; pan at yaw=pi/2 shifts along Z and Y.
+        cam.reset()
+        cam.yaw = 0.0
+        cam.pitch = 0.0
+        cam.pan(10.0, 5.0)
+        self.assertLess(cam.pan_x, 0.0)
+        self.assertLess(cam.pan_y, 0.0)
+        self.assertAlmostEqual(cam.pan_z, 0.0, places=6)
+
+        cam.reset()
+        cam.yaw = 1.57079632679
+        cam.pitch = 0.0
+        cam.pan(10.0, 0.0)
+        self.assertGreater(cam.pan_z, 0.0)
+        self.assertAlmostEqual(cam.pan_x, 0.0, places=5)
+
+        cam.orbit(4.0, -2.0)
+        cam.reset()
+        self.assertEqual((cam.yaw, cam.pitch, cam.cam_dist, cam.pan_x, cam.pan_y, cam.pan_z), (0.55, 0.32, 13.8, 0.0, 0.0, 0.0))
+
+        # Blender F fly-to converges smoothly onto target & clears fly_goal
+        run = make_demo_run(12)
+        coords = compute_3d_tree_coords(run)
+        base = base_tree_target(coords)
+        cam.frame_world_point(coords["AB"], base, dist=5.5)
+        self.assertIsNotNone(cam.fly_goal)
+        for _ in range(80):
+            cam.step(0.03)
+        self.assertIsNone(cam.fly_goal)
+        self.assertAlmostEqual(cam.cam_dist, 5.5, places=2)
+        self.assertAlmostEqual(cam.pan_x, coords["AB"][0] - base[0], places=2)
+
+        # Release orbit inertia glides smoothly and decays to zero
+        cam.add_orbit_inertia(6.0, -4.0)
+        yaw_before = cam.yaw
+        self.assertTrue(cam.step(0.03))
+        self.assertNotEqual(cam.yaw, yaw_before)
+        for _ in range(80):
+            cam.step(0.03)
+        self.assertEqual((cam.vel_yaw, cam.vel_pitch), (0.0, 0.0))
+
+    def test_wrap_card_lines_word_boundaries(self) -> None:
+        self.assertEqual(
+            _wrap_card_lines("SQLite Local Cache", 16, max_lines=2),
+            ["SQLite Local", "Cache"],
+        )
+        self.assertEqual(
+            _wrap_card_lines("WAL Mode + FTS5", 16, max_lines=2),
+            ["WAL Mode + FTS5"],
+        )
+        wrapped_ellipsis = _wrap_card_lines(
+            "Evaluate storage and replication topology safely",
+            18,
+            max_lines=2,
+        )
+        self.assertEqual(len(wrapped_ellipsis), 2)
+        self.assertTrue(all(len(line) <= 18 for line in wrapped_ellipsis))
+        self.assertTrue(wrapped_ellipsis[-1].endswith("…"))
+        self.assertEqual(
+            _wrap_card_lines("superlongidentifierword", 10, max_lines=1),
+            ["superlong…"],
+        )
+
+    def test_polish_declutter_breadcrumbs_gizmo_fog_and_pulses(self) -> None:
+        run = make_demo_run(31)
+        lines, tags, hit_rects = render_3d_frame(
+            run,
+            width=100,
+            height=28,
+            selected_id="AB",
+            hovered_id="A",
+            anim_phase=0.35,
+        )
+        # Row 1 carries clickable lineage breadcrumb bar
+        self.assertIn("PATH:", lines[1])
+        self.assertIn("root", lines[1])
+        crumb_hits = {nid: rect for rect, nid in hit_rects.items() if rect[1] == 1}
+        self.assertIn("root", crumb_hits)
+        self.assertIn("A", crumb_hits)
+
+        # Hover-expanded opaque wrapped card preserves full words without overlapping any sibling box
+        body_text = "\n".join(lines[2:-2])
+        self.assertIn("╔═", body_text)
+        self.assertIn("[A]", body_text)
+        self.assertIn("SQLite Local", body_text)
+        self.assertIn("Cache", body_text)
+        self.assertIn("░", body_text)
+        self.assertNotIn("SQLite Loc╗", body_text)
+
+        body_rects = [(rect, nid) for rect, nid in hit_rects.items() if 2 <= rect[1] <= 25]
+        hovered_rect = next(rect for rect, nid in body_rects if nid == "A")
+        self.assertGreaterEqual(hovered_rect[3], 3)
+
+        for i in range(len(body_rects)):
+            x0, y0, w0, h0 = body_rects[i][0]
+            for j in range(i + 1, len(body_rects)):
+                x1, y1, w1, h1 = body_rects[j][0]
+                horiz_sep = (x0 + w0 <= x1) or (x1 + w1 <= x0)
+                vert_sep = (y0 + h0 <= y1) or (y1 + h1 <= y0)
+                self.assertTrue(
+                    horiz_sep or vert_sep,
+                    f"Overlapping 2D card boxes {body_rects[i]} and {body_rects[j]}",
+                )
+
+        # Opaque background ANSI escapes emitted alongside foreground colors
+        ansi = render_3d_ansi(run, width=108, height=28, selected_id="AB", hovered_id="A", color=True)
+        self.assertIn("38;2;", ansi)
+        self.assertIn("48;2;", ansi)
+
+        # Wide view renders docked Inspector card unless disabled
+        wide_lines, _, _ = render_3d_frame(run, width=120, height=32, selected_id="AB", hovered_id="A", show_inspector=True)
+        self.assertIn("INSPECTOR", "\n".join(wide_lines))
+        wide_no_insp, _, _ = render_3d_frame(run, width=120, height=32, selected_id="AB", hovered_id="A", show_inspector=False)
+        self.assertNotIn("INSPECTOR", "\n".join(wide_no_insp))
+
+        flat_tags = {t for row in tags for t in row if t}
+        self.assertTrue({"axis_x", "axis_y", "axis_z"} <= flat_tags)
+        self.assertTrue("drop" in flat_tags or "drop_hi" in flat_tags)
+        self.assertTrue("pulse" in flat_tags or "gold" in flat_tags)
 
 
 if __name__ == "__main__":

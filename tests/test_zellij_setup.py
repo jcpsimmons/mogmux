@@ -66,6 +66,7 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
         self.assertTrue(full.startswith(BLOCK_START + "\n"))
         self.assertTrue(full.endswith(BLOCK_END + "\n"))
         self.assertIn("mouse_hover_effects false", full)
+        self.assertIn("support_kitty_graphics_protocol true", full)
         self.assertIn('shared_except "locked" {', full)
         for key, subcmd in (
             ("Alt Shift n", "next"),
@@ -85,6 +86,7 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
 
         no_keys = render_zellij_block("/usr/local/bin/mog", disable_hover=True, keys=False)
         self.assertIn("mouse_hover_effects false", no_keys)
+        self.assertIn("support_kitty_graphics_protocol true", no_keys)
         self.assertNotIn("keybinds", no_keys)
 
         keep_hover = render_zellij_block("/usr/local/bin/mog", disable_hover=False, keys=True)
@@ -176,6 +178,15 @@ class ZellijSetupInstallUninstallTests(unittest.TestCase):
             content_no_keys = cfg.read_text(encoding="utf-8")
             self.assertNotIn(BLOCK_START, content_no_keys)
             self.assertEqual(content_no_keys, user_kdl)
+
+    def test_avoids_duplicate_kitty_graphics_setting(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.kdl"
+            cfg.write_text("support_kitty_graphics_protocol true\n", encoding="utf-8")
+            _, block = install_zellij_config("/usr/local/bin/mog", config_file=cfg)
+            content = cfg.read_text(encoding="utf-8")
+            self.assertNotIn("support_kitty_graphics_protocol", block)
+            self.assertEqual(content.count("support_kitty_graphics_protocol"), 1)
 
     def test_commented_or_string_mouse_hover_does_not_suppress_setting(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

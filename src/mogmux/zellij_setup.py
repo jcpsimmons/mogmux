@@ -59,14 +59,18 @@ def render_zellij_block(
     *,
     disable_hover: bool = True,
     keys: bool = True,
+    enable_kitty_graphics: bool | None = None,
 ) -> str:
     """Render the delimited mogmux KDL configuration block."""
-    if not disable_hover and not keys:
+    eff_kitty = (disable_hover or keys) if enable_kitty_graphics is None else enable_kitty_graphics
+    if not disable_hover and not keys and not eff_kitty:
         return ""
 
     lines: list[str] = [BLOCK_START]
     if disable_hover:
         lines.append("mouse_hover_effects false")
+    if eff_kitty:
+        lines.append("support_kitty_graphics_protocol true")
     if keys:
         escaped_bin = kdl_escape(mogmux_bin or "mog")
         lines.append("keybinds {")
@@ -182,6 +186,15 @@ def _strip_kdl_comments_and_strings(text: str) -> str:
 
 def _has_uncommented_mouse_hover_false(text: str) -> bool:
     """Return True if KDL ``text`` already sets ``mouse_hover_effects false``."""
+    return _has_kdl_statement(text, r"^mouse_hover_effects\s+false(?:\s|$)")
+
+
+def _has_kitty_graphics_setting(text: str) -> bool:
+    """Return True if KDL ``text`` already sets ``support_kitty_graphics_protocol``."""
+    return _has_kdl_statement(text, r"^support_kitty_graphics_protocol\s+(?:true|false)(?:\s|$)")
+
+
+def _has_kdl_statement(text: str, pattern: str) -> bool:
     cleaned = _strip_kdl_comments_and_strings(text)
     skip_next = False
     for raw_line in cleaned.splitlines():
@@ -198,7 +211,7 @@ def _has_uncommented_mouse_hover_false(text: str) -> bool:
             if skip_next:
                 skip_next = False
                 continue
-            if re.match(r"^mouse_hover_effects\s+false(?:\s|$)", stmt):
+            if re.match(pattern, stmt):
                 return True
     return False
 
@@ -239,10 +252,12 @@ def install_zellij_config(
 
     base_text, _ = _strip_managed_block(existing)
     emit_hover = disable_hover and not _has_uncommented_mouse_hover_false(base_text)
+    emit_kitty = (emit_hover or keys) and not _has_kitty_graphics_setting(base_text)
     rendered_block = render_zellij_block(
         mogmux_bin,
         disable_hover=emit_hover,
         keys=keys,
+        enable_kitty_graphics=emit_kitty,
     )
 
     if rendered_block:
