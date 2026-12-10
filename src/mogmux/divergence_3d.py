@@ -52,87 +52,110 @@ _COLOR_PRIORITY: dict[str, int] = {
     "hud": 29,
 }
 
-# Dimmed wireframe + muted depth tiers so opaque cards & focal spines dominate figure-ground
+# High-contrast Retro ANSI BBS / European Teletext EGA palette
 _ANSI_RGB: dict[str, tuple[int, int, int]] = {
-    "pulse": (220, 255, 250),
-    "gold": (245, 197, 66),
-    "gold_mid": (136, 106, 36),
-    "gold_far": (82, 62, 22),
-    "cyan": (0, 255, 245),
-    "cyan_mid": (12, 128, 134),
-    "cyan_far": (14, 76, 86),
-    "green": (58, 224, 172),
-    "green_mid": (28, 118, 90),
-    "green_far": (16, 68, 52),
-    "split": (56, 134, 104),
-    "split_mid": (32, 84, 64),
-    "split_far": (18, 48, 38),
-    "amber": (245, 182, 72),
-    "amber_hi": (255, 232, 140),
-    "amber_far": (94, 66, 26),
-    "magenta": (176, 134, 240),
-    "magenta_far": (70, 52, 102),
-    "red": (196, 68, 82),
-    "red_mid": (112, 40, 48),
-    "red_far": (64, 24, 30),
-    "drop": (18, 56, 44),
-    "drop_hi": (52, 172, 152),
-    "grid": (15, 39, 28),
-    "axis_x": (255, 94, 108),
-    "axis_y": (56, 242, 184),
-    "axis_z": (72, 206, 255),
-    "hud": (160, 224, 196),
-    "crumb": (148, 212, 186),
+    "pulse": (255, 255, 255),
+    "gold": (255, 228, 48),
+    "gold_mid": (204, 146, 16),
+    "gold_far": (118, 82, 10),
+    "cyan": (0, 236, 255),
+    "cyan_mid": (0, 164, 196),
+    "cyan_far": (0, 92, 118),
+    "green": (36, 236, 68),
+    "green_mid": (20, 164, 44),
+    "green_far": (12, 92, 26),
+    "split": (0, 196, 218),
+    "split_mid": (0, 132, 156),
+    "split_far": (0, 74, 92),
+    "amber": (255, 176, 16),
+    "amber_hi": (255, 240, 88),
+    "amber_far": (136, 86, 8),
+    "magenta": (244, 68, 220),
+    "magenta_far": (128, 32, 118),
+    "red": (255, 48, 64),
+    "red_mid": (176, 24, 38),
+    "red_far": (104, 14, 24),
+    "drop": (20, 116, 68),
+    "drop_hi": (0, 236, 255),
+    "grid": (18, 138, 46),
+    "axis_x": (255, 58, 72),
+    "axis_y": (42, 236, 76),
+    "axis_z": (0, 232, 255),
+    "hud": (255, 255, 255),
+    "crumb": (255, 228, 48),
 }
 
-# Composite (fg_rgb, bg_rgb, bold) styles for true 24-bit opaque surfaces + wireframe
+# Composite (fg_rgb, bg_rgb, bold) styles for true 24-bit opaque Teletext surfaces + wireframe
 _ANSI_STYLES: dict[str, tuple[tuple[int, int, int] | None, tuple[int, int, int] | None, bool]] = {
     tag: (rgb, None, tag in ("pulse", "gold", "cyan", "axis_x", "axis_y", "axis_z"))
     for tag, rgb in _ANSI_RGB.items()
 }
 
+# Theme tuple: (border_fg, hdr_fg, hdr_bg, body_fg, meta_fg, meta_bg, shadow_fg)
 _CARD_THEME_SPECS: dict[
     str,
     tuple[
-        tuple[int, int, int],  # border
-        tuple[int, int, int],  # header
-        tuple[int, int, int],  # body
-        tuple[int, int, int],  # meta
-        tuple[int, int, int],  # bg
+        tuple[int, int, int],  # border_fg
+        tuple[int, int, int],  # hdr_fg
+        tuple[int, int, int],  # hdr_bg
+        tuple[int, int, int],  # body_fg
+        tuple[int, int, int],  # meta_fg
+        tuple[int, int, int],  # meta_bg
+        tuple[int, int, int],  # shadow_fg
     ],
 ] = {
-    "sel": ((0, 245, 240), (118, 255, 250), (232, 252, 250), (118, 204, 210), (10, 30, 36)),
-    "gold": ((245, 197, 66), (255, 226, 126), (252, 244, 216), (214, 174, 82), (30, 23, 8)),
-    "green": ((56, 224, 170), (108, 255, 206), (224, 248, 238), (112, 186, 158), (11, 24, 20)),
-    "amber": ((248, 184, 72), (255, 220, 124), (250, 240, 216), (205, 162, 86), (30, 22, 10)),
-    "magenta": ((186, 138, 252), (220, 188, 255), (238, 228, 252), (162, 132, 204), (22, 15, 34)),
-    "split": ((64, 152, 118), (116, 212, 172), (206, 232, 220), (104, 156, 134), (12, 22, 19)),
-    "red": ((208, 72, 86), (245, 122, 136), (226, 184, 190), (166, 94, 102), (28, 12, 16)),
+    "crowned": ((255, 236, 72), (0, 0, 0), (255, 236, 72), (255, 255, 255), (255, 255, 255), (224, 32, 184), (144, 24, 120)),
+    "gold": ((218, 154, 12), (255, 255, 255), (196, 136, 8), (255, 255, 255), (0, 0, 0), (255, 224, 48), (128, 88, 10)),
+    "sel": ((0, 236, 255), (0, 0, 0), (0, 224, 248), (255, 255, 255), (0, 0, 0), (0, 224, 248), (0, 124, 148)),
+    "green": ((32, 224, 64), (255, 255, 255), (18, 176, 44), (255, 255, 255), (0, 0, 0), (36, 224, 68), (18, 118, 36)),
+    "split": ((0, 204, 232), (255, 255, 255), (0, 158, 192), (255, 255, 255), (0, 0, 0), (0, 204, 232), (0, 112, 138)),
+    "amber": ((255, 176, 16), (0, 0, 0), (236, 148, 8), (255, 255, 255), (255, 244, 96), (208, 36, 28), (142, 86, 8)),
+    "magenta": ((236, 68, 224), (255, 255, 255), (192, 24, 178), (255, 255, 255), (255, 255, 255), (192, 24, 178), (120, 20, 112)),
+    "red": ((232, 40, 54), (255, 255, 255), (194, 18, 30), (255, 255, 255), (255, 255, 255), (194, 18, 30), (126, 18, 26)),
 }
 
-for _theme_name, (_bd, _hd, _by, _mt, _bg) in _CARD_THEME_SPECS.items():
-    _ANSI_STYLES[f"card_border_{_theme_name}"] = (_bd, _bg, _theme_name in ("sel", "gold"))
-    _ANSI_STYLES[f"card_hdr_{_theme_name}"] = (_hd, _bg, True)
-    _ANSI_STYLES[f"card_body_{_theme_name}"] = (_by, _bg, False)
-    _ANSI_STYLES[f"card_meta_{_theme_name}"] = (_mt, _bg, False)
+_CARD_INNER_BG: tuple[int, int, int] = (0, 0, 0)
+_SHADOW_BG: tuple[int, int, int] = (0, 0, 0)
+
+for _theme_name, (_bd, _hf, _hb, _by, _mf, _mb, _sh) in _CARD_THEME_SPECS.items():
+    _ANSI_STYLES[f"card_border_{_theme_name}"] = (_bd, _CARD_INNER_BG, True)
+    _ANSI_STYLES[f"card_hdr_{_theme_name}"] = (_hf, _hb, True)
+    _ANSI_STYLES[f"card_body_{_theme_name}"] = (_by, _CARD_INNER_BG, True)
+    _ANSI_STYLES[f"card_meta_{_theme_name}"] = (_mf, _mb, True)
+    _ANSI_STYLES[f"card_shadow_{_theme_name}"] = (_sh, _SHADOW_BG, False)
     _ANSI_RGB[f"card_border_{_theme_name}"] = _bd
-    _ANSI_RGB[f"card_hdr_{_theme_name}"] = _hd
+    _ANSI_RGB[f"card_hdr_{_theme_name}"] = _hf
     _ANSI_RGB[f"card_body_{_theme_name}"] = _by
-    _ANSI_RGB[f"card_meta_{_theme_name}"] = _mt
+    _ANSI_RGB[f"card_meta_{_theme_name}"] = _mf
+    _ANSI_RGB[f"card_shadow_{_theme_name}"] = _sh
 
 _CHROME_STYLES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], bool]] = {
-    "card_shadow": ((24, 68, 52), (4, 9, 8), False),
-    "hud_bar": ((168, 238, 216), (8, 22, 20), True),
-    "hud_dim": ((110, 176, 156), (8, 22, 20), False),
-    "crumb_bar": ((138, 204, 180), (10, 18, 16), False),
-    "crumb_hi": ((0, 255, 245), (12, 32, 36), True),
-    "crumb_gold": ((245, 197, 66), (30, 23, 8), True),
-    "footer_bar": ((142, 208, 188), (8, 18, 16), False),
-    "footer_key": ((0, 255, 245), (14, 34, 34), True),
-    "insp_border": ((64, 216, 192), (10, 20, 18), True),
-    "insp_title": ((234, 252, 246), (10, 20, 18), True),
-    "insp_body": ((206, 232, 222), (10, 20, 18), False),
-    "insp_dim": ((118, 174, 154), (10, 20, 18), False),
+    "card_shadow": ((0, 124, 148), _SHADOW_BG, False),
+    "hud_bar": ((255, 255, 255), (0, 0, 0), True),
+    "hud_title": ((0, 236, 255), (0, 0, 0), True),
+    "hud_dim": ((255, 255, 255), (0, 24, 184), True),
+    "crumb_bar": ((255, 255, 255), (0, 24, 184), True),
+    "crumb_hi": ((0, 0, 0), (0, 232, 255), True),
+    "crumb_gold": ((0, 0, 0), (255, 224, 48), True),
+    "status_gold": ((255, 255, 255), (186, 122, 0), True),
+    "status_sel": ((0, 0, 0), (0, 224, 248), True),
+    "footer_bar": ((255, 255, 255), (0, 24, 184), True),
+    "footer_key": ((0, 0, 0), (0, 232, 255), True),
+    "fkey_0": ((0, 0, 0), (0, 232, 255), True),
+    "fkey_1": ((0, 0, 0), (255, 232, 56), True),
+    "fkey_2": ((0, 0, 0), (52, 236, 80), True),
+    "fkey_3": ((255, 255, 255), (224, 36, 184), True),
+    "mos_0": ((0, 232, 255), (224, 36, 184), False),
+    "mos_1": ((255, 232, 56), (0, 24, 184), False),
+    "mos_2": ((255, 255, 255), (0, 158, 192), False),
+    "mos_3": ((52, 236, 80), (192, 24, 178), False),
+    "mos_4": ((255, 56, 68), (255, 232, 56), False),
+    "mos_5": ((0, 24, 184), (255, 255, 255), False),
+    "insp_hdr": ((255, 255, 255), (0, 158, 196), True),
+    "insp_border": ((0, 204, 236), _CARD_INNER_BG, True),
+    "insp_title": ((255, 255, 255), _CARD_INNER_BG, True),
+    "insp_body": ((236, 246, 255), _CARD_INNER_BG, False),
+    "insp_dim": ((156, 228, 248), _CARD_INNER_BG, False),
 }
 
 for _ctag, _cval in _CHROME_STYLES.items():
@@ -596,7 +619,9 @@ def _wrap_card_lines(text: str, max_width: int, max_lines: int = 2) -> list[str]
     return lines[:max_lines]
 
 
-def _theme_for_base_tag(base_tag: str) -> str:
+def _theme_for_base_tag(base_tag: str, *, is_crowned: bool = False) -> str:
+    if is_crowned:
+        return "crowned"
     if base_tag == "gold":
         return "gold"
     if base_tag == "cyan":
@@ -624,7 +649,7 @@ def _build_node_card(
     is_selected: bool,
     is_crowned: bool,
 ) -> tuple[list[str], list[list[str]]]:
-    """Build opaque bordered/wrapped card characters and per-cell style tags."""
+    """Build Teletext / ANSI BBS double-bordered block cards with solid EGA header stripes."""
     raw_title = " ".join(str(node.get("title") or nid).split()) or nid
     st = str(node.get("status") or "active")
     b_tag = f"card_border_{theme}"
@@ -637,22 +662,22 @@ def _build_node_card(
         return [pill], [[h_tag] * len(pill)]
 
     if tier == 1:
-        hdr = f"{glyph}[{nid}]"
+        hdr = f"{glyph} [{nid}]"
         body = _wrap_card_lines(raw_title, 13, max_lines=1)[0]
-        bw = max(14, min(18, max(len(hdr) + 4, len(body) + 4)))
+        bw = max(14, min(18, max(len(hdr) + 6, len(body) + 4)))
         cw = bw - 4
         body = _wrap_card_lines(raw_title, cw, max_lines=1)[0].ljust(cw)
-        pad_top = max(0, bw - 3 - len(hdr))
-        top = f"╭─{hdr}{'─' * pad_top}╮"
-        top_tags = [b_tag, b_tag] + [h_tag] * len(hdr) + [b_tag] * (pad_top + 1)
-        mid = f"│ {body} │"
+        pad_top = max(0, bw - 5 - len(hdr))
+        top = f"╔═ {hdr} {'═' * pad_top}╗"[:bw]
+        top_tags = [h_tag] * len(top)
+        mid = f"║ {body} ║"
         mid_tags = [b_tag, b_tag] + [t_tag] * cw + [b_tag, b_tag]
-        bot = f"╰{'─' * (bw - 2)}╯"
+        bot = f"╚{'═' * (bw - 2)}╝"
         bot_tags = [b_tag] * bw
         return [top, mid, bot], [top_tags, mid_tags, bot_tags]
 
-    # Tier 0: Full opaque word-wrapped 3D card
-    tl, tr, bl, br, hz, vt = ("╔", "╗", "╚", "╝", "═", "║") if is_focal else ("╭", "╮", "╰", "╯", "─", "│")
+    # Tier 0: Full Teletext EGA block header + black interior + double border
+    tl, tr, bl, br, hz, vt = ("╔", "╗", "╚", "╝", "═", "║")
     agent = str(node.get("agent") or "").strip()[:6]
     hdr_txt = f"{glyph} [{nid}] · {agent}" if (is_focal and agent and len(nid) <= 4) else f"{glyph} [{nid}]"
     bot_txt = ""
@@ -679,11 +704,11 @@ def _build_node_card(
     wrapped = _wrap_card_lines(raw_title, cw, max_lines=2) or [nid[:cw]]
 
     top_fill = max(0, bw - 5 - len(hdr_txt))
-    top_str = f"{tl}{hz} {hdr_txt} {hz * top_fill}{tr}"
-    top_tags = [b_tag, b_tag, h_tag] + [h_tag] * len(hdr_txt) + [h_tag] + [b_tag] * (top_fill + 1)
+    top_str = f"{tl}{hz} {hdr_txt} {hz * top_fill}{tr}"[:bw]
+    top_tags = [h_tag] * len(top_str)
 
-    rows_str = [top_str[:bw]]
-    rows_tags = [top_tags[:bw]]
+    rows_str = [top_str]
+    rows_tags = [top_tags]
 
     for line in wrapped:
         padded = line.ljust(cw)[:cw]
@@ -828,19 +853,17 @@ def _build_inspector_spec(
     hdr = f"INSPECTOR · [{focus_id}]"
     hdr = _clamp_words(hdr, insp_w - 5)
     top_fill = max(0, insp_w - 5 - len(hdr))
-    rows_str = [f"╭─ {hdr} {'─' * top_fill}╮"[:insp_w]]
-    rows_tags: list[list[str]] = [
-        (["insp_border", "insp_border", "insp_title"] + ["insp_title"] * len(hdr) + ["insp_border"] * (top_fill + 2))[:insp_w]
-    ]
+    rows_str = [f"╔═ {hdr} {'═' * top_fill}╗"[:insp_w]]
+    rows_tags: list[list[str]] = [["insp_hdr"] * insp_w]
     for text, tag in body:
         if text == "─" * cw:
-            rows_str.append(f"├─{text}─┤")
+            rows_str.append(f"╠{'═' * (insp_w - 2)}╣")
             rows_tags.append(["insp_border"] * insp_w)
         else:
             padded = text.ljust(cw)[:cw]
-            rows_str.append(f"│ {padded} │")
+            rows_str.append(f"║ {padded} ║")
             rows_tags.append(["insp_border", "insp_border"] + [tag] * cw + ["insp_border", "insp_border"])
-    rows_str.append(f"╰{'─' * (insp_w - 2)}╯")
+    rows_str.append(f"╚{'═' * (insp_w - 2)}╝")
     rows_tags.append(["insp_border"] * insp_w)
     return (x0, y0, insp_w, len(rows_str), rows_str, rows_tags)
 
@@ -857,6 +880,7 @@ def _blit_shadow_and_box(
     min_row: int,
     max_row: int,
     shadow: bool = True,
+    shadow_tag: str = "card_shadow",
 ) -> None:
     bh = len(rows_str)
     bw = len(rows_str[0]) if rows_str else 0
@@ -866,12 +890,12 @@ def _blit_shadow_and_box(
             for ry in range(y + 1, min(max_row + 1, y + bh + 1)):
                 if ry >= min_row:
                     char_grid[ry][sx_right] = "░"
-                    tag_grid[ry][sx_right] = "card_shadow"
+                    tag_grid[ry][sx_right] = shadow_tag
         sy_bot = y + bh
         if min_row <= sy_bot <= max_row:
             for rx in range(max(0, x + 1), min(width, x + bw + 1)):
                 char_grid[sy_bot][rx] = "░"
-                tag_grid[sy_bot][rx] = "card_shadow"
+                tag_grid[sy_bot][rx] = shadow_tag
 
     for dy, (rstr, rtags) in enumerate(zip(rows_str, rows_tags)):
         ry = y + dy
@@ -1083,7 +1107,7 @@ def render_3d_frame(
     if w >= 64 and h >= 18:
         occupied_boxes.append((max(0, w - 16), max(2, h - 10), 16, 8))
 
-    placed_cards: list[tuple[str, int, int, list[str], list[list[str]], float, int, int, str]] = []
+    placed_cards: list[tuple[str, int, int, list[str], list[list[str]], float, int, int, str, str]] = []
     pulse_tick = int(anim_phase * 4.0) % 2
     near_thresh = max(14.0, cam_dist * 1.08)
     mid_thresh = max(18.5, cam_dist * 1.45)
@@ -1111,7 +1135,7 @@ def render_3d_frame(
         elif st == "paused":
             base_tag = "magenta"
         elif st == "active":
-            base_tag = "green"
+            base_tag = "green" if (sum(ord(ch) for ch in nid) % 2 == 0) else "split"
         else:
             base_tag = "split"
 
@@ -1120,7 +1144,7 @@ def render_3d_frame(
         is_crowned = bool(st == "crowned" or (crowned_id and nid == crowned_id))
         is_focal = is_hovered or is_selected or is_crowned
         is_vip = nid in priority_front
-        theme = _theme_for_base_tag(base_tag)
+        theme = _theme_for_base_tag(base_tag, is_crowned=is_crowned)
 
         if is_vip or nid in selected_spine or z_cam <= near_thresh:
             tiers: tuple[int, ...] = (0, 1, 2)
@@ -1163,11 +1187,11 @@ def render_3d_frame(
 
         if chosen is not None:
             sx, sy, rows_str, rows_tags = chosen
-            placed_cards.append((nid, sx, sy, rows_str, rows_tags, z_cam, col_i, row_i, base_tag))
+            placed_cards.append((nid, sx, sy, rows_str, rows_tags, z_cam, col_i, row_i, base_tag, f"card_shadow_{theme}"))
 
-    # Draw cards back-to-front (painter's order) with opaque shadows occluding Braille edges
+    # Draw cards back-to-front (painter's order) with color-matched ░ shadows occluding Braille edges
     placed_cards.sort(key=lambda c: (2 if c[0] == hovered_id else (1 if c[0] == selected_id else 0), -c[5]))
-    for nid, sx, sy, rows_str, rows_tags, _zc, col_i, row_i, base_tag in placed_cards:
+    for nid, sx, sy, rows_str, rows_tags, _zc, col_i, row_i, base_tag, sh_tag in placed_cards:
         bh = len(rows_str)
         bw = len(rows_str[0]) if rows_str else 0
         # Mark exact projected wireframe anchor when box was nudged away
@@ -1189,6 +1213,7 @@ def render_3d_frame(
             min_row=2,
             max_row=h - 3,
             shadow=True,
+            shadow_tag=sh_tag,
         )
         hit_rects[(sx, sy, bw, bh)] = nid
 
@@ -1206,6 +1231,7 @@ def render_3d_frame(
             min_row=2,
             max_row=h - 3,
             shadow=True,
+            shadow_tag="card_shadow_split",
         )
 
     # Rotating 3D corner XYZ orientation gizmo
@@ -1219,21 +1245,55 @@ def render_3d_frame(
         height=h,
     )
 
-    # Row 0: Opaque Top HUD
+    # Row 0: Teletext Mosaic Top HUD Bar
     live_cnt = len(live_pane_nodes(run))
     orbit_flag = " AUTO-ORBIT" if auto_orbit else ""
-    hud = (
-        f" MOGMUX // DIVERGENCE [L3: 3D HOLOGRAM]{orbit_flag}  "
-        f"yaw={math.degrees(yaw) % 360:03.0f}° pitch={math.degrees(pitch):+02.0f}° zoom={cam_dist:4.1f}  "
-        f"live={live_cnt} total={len(nodes)}/{run.get('max_branches', 128)}"
+    hud_core = f" MOGMUX // DIVERGENCE [L3: 3D HOLOGRAM]{orbit_flag} "
+    hud_telem = (
+        f" yaw={math.degrees(yaw) % 360:03.0f}° pitch={math.degrees(pitch):+02.0f}° zoom={cam_dist:4.1f} "
+        f"live={live_cnt} total={len(nodes)}/{run.get('max_branches', 128)} "
     )
     if filter_query.strip():
-        hud += f" /{filter_query.strip()}/"
-    for x, ch in enumerate(hud[:w].ljust(w)):
-        char_grid[0][x] = ch
+        hud_telem = f" /{filter_query.strip()}/" + hud_telem
+
+    mos_chars = ("▀", "▄", "█", "▀", "▄", "▀")
+    for x in range(w):
+        char_grid[0][x] = " "
         tag_grid[0][x] = "hud_bar"
 
-    # Row 1: Opaque Clickable Lineage Breadcrumb Bar
+    if len(hud_core) + len(hud_telem) + 14 <= w:
+        left_mos = 6
+        gap_mos = max(2, min(8, (w - left_mos - len(hud_core) - len(hud_telem)) // 2))
+        pos = 0
+        for _ in range(left_mos):
+            char_grid[0][pos] = mos_chars[pos % len(mos_chars)]
+            tag_grid[0][pos] = f"mos_{pos % 6}"
+            pos += 1
+        for i, ch in enumerate(hud_core):
+            if pos < w:
+                char_grid[0][pos] = ch
+                tag_grid[0][pos] = "hud_title" if (9 < i < len(hud_core) - 1) else "hud_bar"
+                pos += 1
+        for _ in range(gap_mos):
+            if pos < w:
+                char_grid[0][pos] = mos_chars[pos % len(mos_chars)]
+                tag_grid[0][pos] = f"mos_{pos % 6}"
+                pos += 1
+        for ch in hud_telem:
+            if pos < w:
+                char_grid[0][pos] = ch
+                tag_grid[0][pos] = "hud_bar"
+                pos += 1
+        while pos < w:
+            char_grid[0][pos] = mos_chars[pos % len(mos_chars)]
+            tag_grid[0][pos] = f"mos_{pos % 6}"
+            pos += 1
+    else:
+        for x, ch in enumerate((hud_core + hud_telem)[:w].ljust(w)):
+            char_grid[0][x] = ch
+            tag_grid[0][x] = "hud_bar"
+
+    # Row 1: Teletext Cobalt Blue Clickable Breadcrumb Bar + Mosaic Gap
     crumb_chain = lineage_path(nodes, focus_id) if focus_id and focus_id in nodes else (["root"] if "root" in nodes else [])
     for x in range(w):
         char_grid[1][x] = " "
@@ -1256,7 +1316,7 @@ def render_3d_frame(
         cnode = nodes.get(cid) or {}
         c_title = " ".join(str(cnode.get("title") or cid).split())[:14]
         seg = f"★{cid}" if cid == crowned_id else (f"{cid}:{c_title}" if idx == len(crumb_chain) - 1 and c_title else cid)
-        if cx_pos + len(seg) >= w - 26:
+        if cx_pos + len(seg) >= w - 28:
             break
         seg_start = cx_pos
         seg_tag = "crumb_gold" if cid in winning_spine else ("crumb_hi" if cid == focus_id else "crumb_bar")
@@ -1265,9 +1325,14 @@ def render_3d_frame(
             tag_grid[1][cx_pos] = seg_tag
             cx_pos += 1
         hit_rects[(seg_start, 1, len(seg), 1)] = cid
+
     right_hint = "[F] Frame  [i] Info  [R] Reset"
     if cx_pos + len(right_hint) + 2 < w:
         rx0 = w - len(right_hint) - 1
+        if rx0 - cx_pos >= 6:
+            for mx in range(cx_pos + 1, rx0 - 1):
+                char_grid[1][mx] = mos_chars[mx % len(mos_chars)]
+                tag_grid[1][mx] = f"mos_{mx % 6}"
         for i, ch in enumerate(right_hint):
             char_grid[1][rx0 + i] = ch
             tag_grid[1][rx0 + i] = "hud_dim"
@@ -1275,17 +1340,17 @@ def render_3d_frame(
     sel_node = nodes.get(focus_id) if focus_id in nodes else None
     if status_banner.strip():
         info = f" {status_banner.strip()}"
-        info_tag = "crumb_hi"
+        info_tag = "status_sel"
     elif sel_node:
         role = "HOVERED" if (hovered_id and focus_id == hovered_id) else "SELECTED"
         snip = " ".join(str(sel_node.get("snippet") or sel_node.get("prompt") or "").split())
         info = f" {role} [{focus_id}] ({sel_node.get('status', 'active')}): {sel_node.get('title', '')}"
         if snip:
             info += f" — {snip}"
-        info_tag = "crumb_gold" if sel_node.get("status") == "crowned" else ("crumb_hi" if role == "HOVERED" else "crumb_bar")
+        info_tag = "status_sel" if role == "HOVERED" else "status_gold"
     else:
         info = " Drag to orbit · MMB/Shift+Drag to pan · Wheel to zoom · Hover/Click card to open"
-        info_tag = "crumb_bar"
+        info_tag = "status_gold"
     for x, ch in enumerate(info[:w].ljust(w)):
         char_grid[h - 2][x] = ch
         tag_grid[h - 2][x] = info_tag
@@ -1295,16 +1360,18 @@ def render_3d_frame(
         "[o] Auto  [1/2/3] View  [q] Quit"
     )
     in_key = False
+    key_idx = 0
     for x, ch in enumerate(footer[:w].ljust(w)):
         char_grid[h - 1][x] = ch
         if ch == "[":
             in_key = True
-            tag_grid[h - 1][x] = "footer_key"
+            tag_grid[h - 1][x] = f"fkey_{key_idx % 4}"
         elif ch == "]":
-            tag_grid[h - 1][x] = "footer_key"
+            tag_grid[h - 1][x] = f"fkey_{key_idx % 4}"
             in_key = False
+            key_idx += 1
         else:
-            tag_grid[h - 1][x] = "footer_key" if in_key else "footer_bar"
+            tag_grid[h - 1][x] = f"fkey_{key_idx % 4}" if in_key else "footer_bar"
 
     return ["".join(r) for r in char_grid], tag_grid, hit_rects
 
