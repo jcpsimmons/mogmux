@@ -470,16 +470,26 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
         var lmYaw = fallbackYawDeg / 45.0
         var lmPitch = fallbackPitchDeg / 45.0
+        var invIodDelta = 0.0
         if let lc = leftEyeCenter, let rc = rightEyeCenter, let nm = noseMid {
             let eyeMidX = (lc.x + rc.x) * 0.5
             let eyeMidY = (lc.y + rc.y) * 0.5
             let iod = max(hypot(rc.x - lc.x, rc.y - lc.y), 1e-4)
             lmYaw = clamp(-((nm.x - eyeMidX) / iod), min: -1.5, max: 1.5)
             lmPitch = clamp(0.38 - ((eyeMidY - nm.y) / iod), min: -1.5, max: 1.5)
+            let iodImg = hypot(
+                (rc.x - lc.x) * Double(face.boundingBox.width),
+                (rc.y - lc.y) * Double(face.boundingBox.height)
+            )
+            invIodDelta = clamp((0.08 / max(iodImg, 0.015)) - 1.0, min: -0.75, max: 1.5)
+        } else {
+            let approxIod = Double(face.boundingBox.width) * 0.35
+            invIodDelta = clamp((0.08 / max(approxIod, 0.015)) - 1.0, min: -0.75, max: 1.5)
         }
 
         let faceCenterMirroredX = clamp(((1.0 - Double(face.boundingBox.midX)) - 0.5) * 2.4, min: -1.0, max: 1.0)
         let faceCenterY = clamp((Double(face.boundingBox.midY) - 0.5) * 2.4, min: -1.0, max: 1.0)
+        let rollRad = clamp(rawRollDeg * (.pi / 180.0), min: -0.75, max: 0.75)
         let contYawDeg = lmYaw * 45.0
         let contPitchDeg = lmPitch * 45.0
 
@@ -508,6 +518,8 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             (lmPitch * 100000).rounded() / 100000,
             (faceCenterMirroredX * 100000).rounded() / 100000,
             (faceCenterY * 100000).rounded() / 100000,
+            (invIodDelta * 100000).rounded() / 100000,
+            (rollRad * 100000).rounded() / 100000,
         ]
         let sample = EyeSample(
             ts: ts,

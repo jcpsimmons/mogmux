@@ -28,6 +28,8 @@ from mogmux.mouse_daemon import (
     _build_state_map,
     _filter_active_tab_panes,
     get_frontmost_window_if_owner,
+    get_left_click_count,
+    get_mouse_location,
     query_wezterm_active_pane,
 )
 from mogmux.pet_brain import (
@@ -61,7 +63,8 @@ from mogmux.pet_eye import (
     EXPORT_FORMATS,
     EyeTrackRecorder,
     GazePaneFocusTracker,
-    OneEuroFilter,
+    GazeStabilizer,
+    OnlineClickCalibrator,
     _atomic_write_text as _eye_atomic_write,
     apply_calibration,
     build_layout_calibration_targets,
@@ -1190,8 +1193,13 @@ def run_pet_daemon(
     calibrating_samples: list[dict[str, Any]] = []
     cal_stream_path: Path | None = None
     cal_stream_until = -1.0
-    gaze_filter_x = OneEuroFilter(min_cutoff=1.2, beta=2.4)
-    gaze_filter_y = OneEuroFilter(min_cutoff=1.2, beta=2.4)
+    gaze_stabilizer = GazeStabilizer(deadband_radius=0.036, ivt_vel_thresh=0.48)
+    click_calibrator = OnlineClickCalibrator()
+    click_calibrator.seed_anchors(eye_cfg.get("cal_anchors"))
+    latest_raw_features: list[float] | None = None
+    latest_raw_features_at = -10.0
+    latest_raw_blink = False
+    last_click_count: int | None = None
     gaze_focus_tracker = GazePaneFocusTracker(dwell_seconds=0.22, cooldown_seconds=0.15)
     styled_focus_pane: str | None = None
     eye_spawned_fps: float | None = None
@@ -1517,13 +1525,17 @@ def run_pet_daemon(
                         cal_stream_path = None
                         cal_stream_until = -1.0
                         eye_cfg = load_pet_eye_config(session)
+                        click_calibrator.seed_anchors(eye_cfg.get("cal_anchors"))
                         eye_follow_x = None
                         eye_follow_y = None
-                        gaze_filter_x.reset()
-                        gaze_filter_y.reset()
+                        gaze_stabilizer.reset()
                         gaze_focus_tracker.reset()
                         payload["whisper"] = "EYE CALIBRATED ★"
                         payload["whisper_ttl"] = 3.0
+                    elif sub == "reload":
+                        click_calibrator.seed_anchors(eye_cfg.get("cal_anchors"))
+                        gaze_stabilizer.reset()
+                        gaze_focus_tracker.reset()
                     elif sub in ("on", "eyes", "follow", "focus", "reticle", "off"):
                         label_map = {
                             "on": "EYE TRACK ON",
@@ -1557,10 +1569,11 @@ def run_pet_daemon(
                     eye_buf = [""]
                 if eye_mode == "off":
                     latest_eye = None
+                    latest_raw_features = None
+                    last_click_count = None
                     eye_follow_x = None
                     eye_follow_y = None
-                    gaze_filter_x.reset()
-                    gaze_filter_y.reset()
+                    gaze_stabilizer.reset()
                     gaze_focus_tracker.reset()
                     _set_focus_border(None)
             else:
@@ -1651,9 +1664,12 @@ def run_pet_daemon(
                         features=sample.get("features") if isinstance(sample.get("features"), (list, tuple)) else None,
                     )
                     if sample.get("detected"):
+                        if isinstance(sample.get("features"), (list, tuple)) and len(sample["features"]) >= 6:
+                            latest_raw_features = [float(v) for v in sample["features"]]
+                            latest_raw_features_at = now
+                            latest_raw_blink = bool(sample.get("blink", False))
                         sample_t = float(sample.get("ts") or time.time())
-                        nx = max(0.0, min(1.0, gaze_filter_x.filter(nx, sample_t)))
-                        ny = max(0.0, min(1.0, gaze_filter_y.filter(ny, sample_t)))
+                        nx, ny = gaze_stabilizer.step(nx, ny, sample_t)
                         gx = max(-1.0, min(1.0, nx * 2.0 - 1.0))
                         gy = max(-1.0, min(1.0, 1.0 - ny * 2.0))
                     calibrated = dict(sample)
@@ -1666,6 +1682,51 @@ def run_pet_daemon(
                     if eye_recorder is not None and eye_mode != "off":
                         eye_recorder.record(calibrated)
 
+            # Implicit click self-calibration while looking at the active WezTerm grid
+            if (
+                eye_mode != "off"
+                and front_rect is not None
+                and not payload.get("hide")
+                and cal_stream_path is None
+                and calibrating_until <= now
+            ):
+                cur_clicks = get_left_click_count()
+                if cur_clicks is not None:
+                    if (
+                        last_click_count is not None
+                        and cur_clicks != last_click_count
+                        and latest_raw_features is not None
+                        and not latest_raw_blink
+                        and (now - latest_raw_features_at) <= 0.25
+                    ):
+                        mpos = get_mouse_location()
+                        if mpos is not None:
+                            wx_c, wy_c, ww_c, wh_c = (
+                                float(front_rect[0]),
+                                float(front_rect[1]),
+                                float(front_rect[2]),
+                                float(front_rect[3]),
+                            )
+                            if (
+                                ww_c > 10.0
+                                and wh_c > 10.0
+                                and wx_c <= mpos[0] <= wx_c + ww_c
+                                and wy_c <= mpos[1] <= wy_c + wh_c
+                            ):
+                                click_nx = (mpos[0] - wx_c) / ww_c
+                                click_ny = (mpos[1] - wy_c) / wh_c
+                                new_model = click_calibrator.record_click(
+                                    latest_raw_features,
+                                    click_nx,
+                                    click_ny,
+                                    flip_x=bool(eye_cfg.get("flip_x")),
+                                    flip_y=bool(eye_cfg.get("flip_y")),
+                                )
+                                if new_model is not None:
+                                    eye_cfg["cal_model"] = new_model
+                                    save_pet_eye_config(session, eye_cfg)
+                    last_click_count = cur_clicks
+
             if calibrating_until > 0 and now >= calibrating_until:
                 cal_source = calibrating_samples or [s for s in recent_raw_eye if s.get("detected")]
                 cal_x, cal_y = compute_calibration_offset(
@@ -1677,9 +1738,10 @@ def run_pet_daemon(
                 eye_cfg["cal_y"] = cal_y
                 eye_cfg["cal_affine"] = None
                 eye_cfg["cal_model"] = None
+                eye_cfg["cal_anchors"] = []
                 save_pet_eye_config(session, eye_cfg)
-                gaze_filter_x.reset()
-                gaze_filter_y.reset()
+                click_calibrator.seed_anchors([])
+                gaze_stabilizer.reset()
                 payload["whisper"] = "EYE CALIBRATED ★"
                 payload["whisper_ttl"] = 3.0
                 calibrating_started_at = -1.0
@@ -1713,9 +1775,7 @@ def run_pet_daemon(
                         raw_fx = wx + float(latest_eye.get("nx", 0.5)) * ww
                         raw_fy = wy + float(latest_eye.get("ny", 0.5)) * wh
                         target_fx, target_fy = _clamp_to_window(raw_fx, raw_fy, (wx, wy, ww, wh))
-                        payload["x"] = target_fx
-                        payload["y"] = target_fy
-                        hit_id, _ = locate_gaze_pane(
+                        hit_id, hit_rect = locate_gaze_pane(
                             target_fx,
                             target_fy,
                             cached_panes,
@@ -1732,6 +1792,14 @@ def run_pet_daemon(
                             hit_id,
                             current_focused_id=cur_focused,
                         )
+                        if hit_rect is not None:
+                            pcx = hit_rect[0] + hit_rect[2] * 0.5
+                            pcy = hit_rect[1] + hit_rect[3] * 0.5
+                            snap_w = 0.65 if dwell >= 0.99 else 0.40
+                            target_fx = round(target_fx + (pcx - target_fx) * snap_w, 1)
+                            target_fy = round(target_fy + (pcy - target_fy) * snap_w, 1)
+                        payload["x"] = target_fx
+                        payload["y"] = target_fy
                         payload["eye_dwell"] = round(dwell, 3)
                         if focus_id:
                             if focus_pane_id(session, f"terminal_{focus_id}"):
@@ -1881,7 +1949,7 @@ def _emit_pet_status(
     eye = payload.get("eye")
     if isinstance(eye, dict):
         rec_flag = "rec" if eye.get("record", True) else "no-rec"
-        print(f"  eye: mode={eye.get('mode', 'off')} ({rec_flag}, fps={eye.get('fps', 15.0)})")
+        print(f"  eye: [experimental] mode={eye.get('mode', 'off')} ({rec_flag}, fps={eye.get('fps', 24.0)})")
     if not payload.get("platform_supported"):
         print("  note: overlay requires macOS")
 
@@ -1983,6 +2051,7 @@ def _handle_pet_eye(
             eye_cfg["cal_y"] = 0.0
             eye_cfg["cal_affine"] = None
             eye_cfg["cal_model"] = None
+            eye_cfg["cal_anchors"] = []
             save_pet_eye_config(session, eye_cfg)
             queue_pet_action(session, {"action": "eye", "sub": "reload"})
             msg = f"Reset eye calibration for {session!r}"
@@ -2123,7 +2192,7 @@ def _handle_pet_eye(
             print(json.dumps(payload, indent=2))
         else:
             print(
-                f"Eye tracking ({session}): mode={eye_cfg['mode']} "
+                f"Eye tracking [experimental] ({session}): mode={eye_cfg['mode']} "
                 f"record={eye_cfg['record']} fps={eye_cfg['fps']} "
                 f"camera={eye_cfg['camera'] or 'auto'}"
             )
@@ -2677,8 +2746,8 @@ def configure_pet_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         default=argparse.SUPPRESS,
         help="Path to config.toml",
     )
-    parser.add_argument("--camera", default=None, help="Camera name or ID for mog pet eye")
-    parser.add_argument("--fps", type=float, default=None, help="FPS for mog pet eye capture/export")
+    parser.add_argument("--camera", default=None, help="[experimental] Camera name or ID for mog pet eye")
+    parser.add_argument("--fps", type=float, default=None, help="[experimental] FPS for mog pet eye capture/export")
     parser.add_argument(
         "--format",
         "--fmt",

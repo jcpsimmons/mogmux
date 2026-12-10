@@ -29,12 +29,15 @@ from mogmux.pet_eye import (
     EYE_CALIBRATION_DISCLAIMER,
     EyeTrackRecorder,
     GazePaneFocusTracker,
+    GazeStabilizer,
     OneEuroFilter,
+    OnlineClickCalibrator,
     _poll_tui_key,
     apply_calibration,
     build_layout_calibration_targets,
     compute_calibration_offset,
     ensure_eye_tracker_binary,
+    expand_eye_features,
     export_eye_track,
     fit_affine_calibration,
     fit_feature_calibration,
@@ -951,6 +954,7 @@ class TestPetEyeCLI(unittest.TestCase):
                     mock.patch("mogmux.pet.focus_pane_id", return_value=True) as mock_focus,
                     mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True) as mock_ack,
                     mock.patch("mogmux.pet.set_pane_border_style", return_value=True) as mock_border,
+                    mock.patch("mogmux.pet.get_left_click_count", return_value=1),
                     mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
                     mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
                 ):
@@ -980,6 +984,139 @@ class TestPetEyeCLI(unittest.TestCase):
                         mock.call("demo", "terminal_2", "single"),
                     ],
                 )
+
+    def test_experimental_robotics_stabilizer_z_depth_and_click_calibration(self) -> None:
+        # 1. Feature expansion: 8-D -> 10-D with Z-depth interactions & 6-D compat
+        raw6 = [0.2, -0.1, 0.3, 0.15, 0.05, -0.05]
+        self.assertEqual(len(expand_eye_features(raw6)), 6)
+        raw8 = [0.2, -0.1, 0.3, 0.15, 0.05, -0.05, 0.4, 0.1]
+        exp10 = expand_eye_features(raw8, flip_x=False, flip_y=False)
+        self.assertEqual(len(exp10), 10)
+        self.assertAlmostEqual(exp10[8], 0.3 * 0.4, places=6)   # yaw * inv_iod
+        self.assertAlmostEqual(exp10[9], 0.15 * 0.4, places=6)  # pitch * inv_iod
+        exp10_flip = expand_eye_features(raw8, flip_x=True, flip_y=True)
+        self.assertAlmostEqual(exp10_flip[0], -0.2, places=6)
+        self.assertAlmostEqual(exp10_flip[1], 0.1, places=6)
+        self.assertAlmostEqual(exp10_flip[7], -0.1, places=6)
+
+        # 2. 10-D Z-depth weighted ridge regression recovers lean-invariant gaze
+        synthetic_raw8 = [
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [-0.4, 0.2, -0.3, 0.2, -0.2, 0.1, -0.3, 0.05],
+            [0.4, 0.2, 0.3, 0.2, 0.2, 0.1, -0.3, -0.05],
+            [-0.4, -0.2, -0.3, -0.2, -0.2, -0.1, 0.5, 0.05],
+            [0.4, -0.2, 0.3, -0.2, 0.2, -0.1, 0.5, -0.05],
+            [0.2, 0.3, 0.2, 0.3, 0.1, 0.15, 0.25, 0.02],
+            [-0.2, -0.3, -0.2, -0.3, -0.1, -0.15, -0.25, -0.02],
+            [0.3, 0.0, 0.25, 0.0, 0.1, 0.0, 0.4, 0.0],
+            [-0.3, 0.0, -0.25, 0.0, -0.1, 0.0, -0.4, 0.0],
+            [0.0, 0.3, 0.0, 0.25, 0.0, 0.1, 0.4, 0.0],
+            [0.0, -0.3, 0.0, -0.25, 0.0, -0.1, -0.4, 0.0],
+        ]
+        pairs_10 = []
+        weights_10 = []
+        for idx, rf in enumerate(synthetic_raw8):
+            e = expand_eye_features(rf)
+            tnx = 0.5 + 0.35 * e[0] + 0.45 * e[2] + 0.15 * e[6] + 0.30 * e[8]
+            tny = 0.5 - 0.30 * e[1] - 0.40 * e[3] - 0.10 * e[6] + 0.25 * e[9]
+            pairs_10.append((e, tnx, tny))
+            weights_10.append(3.0 if idx < 7 else 1.0)
+        model10, err10 = fit_feature_calibration(pairs_10, ridge=1e-4, weights=weights_10)
+        self.assertEqual(len(model10["wx"]), 11)
+        self.assertLess(err10, 1e-2)
+        _, _, pnx, pny = apply_calibration(0.0, 0.0, {"cal_model": model10}, features=synthetic_raw8[3])
+        self.assertAlmostEqual(pnx, pairs_10[3][1], places=2)
+        self.assertAlmostEqual(pny, pairs_10[3][2], places=2)
+
+        # 3. GazeStabilizer locks dead-still inside deadband & tracks saccades quickly
+        stab = GazeStabilizer(deadband_radius=0.04, ivt_vel_thresh=0.50)
+        x0, y0 = stab.step(0.50, 0.50, 1.00)
+        self.assertEqual((x0, y0), (0.50, 0.50))
+        x1, y1 = stab.step(0.512, 0.492, 1.05)  # speed ~0.29 < 0.50, shift < 0.04 -> locked!
+        self.assertEqual((x1, y1), (x0, y0))
+        x2, y2 = stab.step(0.85, 0.50, 1.10)  # speed 6.76 >= 0.50 -> saccade snap!
+        self.assertGreater(x2, 0.65)
+
+        # 4. OnlineClickCalibrator preserves explicit anchors and incorporates clicks
+        cal = OnlineClickCalibrator(max_clicks=12, anchor_weight=3.0, click_weight=1.0)
+        cal.seed_anchors(
+            [
+                {"features": synthetic_raw8[0], "nx": pairs_10[0][1], "ny": pairs_10[0][2]},
+                {"features": synthetic_raw8[1], "nx": pairs_10[1][1], "ny": pairs_10[1][2]},
+                {"features": synthetic_raw8[2], "nx": pairs_10[2][1], "ny": pairs_10[2][2]},
+            ]
+        )
+        updated_model = cal.record_click(synthetic_raw8[4], pairs_10[4][1], pairs_10[4][2])
+        self.assertIsNotNone(updated_model)
+        assert updated_model is not None
+        self.assertEqual(len(updated_model["wx"]), 11)
+
+        # 5. Daemon focus mode snaps reticle toward pane centroid and learns from clicks
+        panes = [
+            {"id": 1, "is_plugin": False, "is_floating": False, "is_focused": True, "pane_x": 0, "pane_y": 0, "pane_columns": 50, "pane_rows": 40},
+            {"id": 2, "is_plugin": False, "is_floating": False, "is_focused": False, "pane_x": 50, "pane_y": 0, "pane_columns": 50, "pane_rows": 40},
+        ]
+        win_rect = (0.0, 0.0, 1000.0, 800.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pet_enabled("demo", True)
+                save_pet_eye_config(
+                    "demo",
+                    {
+                        "mode": "focus",
+                        "record": False,
+                        "cal_anchors": [
+                            {"features": synthetic_raw8[0], "nx": 0.5, "ny": 0.5},
+                            {"features": synthetic_raw8[1], "nx": 0.2, "ny": 0.2},
+                            {"features": synthetic_raw8[2], "nx": 0.8, "ny": 0.2},
+                        ],
+                    },
+                )
+                fake_overlay = _FakeOverlayProc()
+                # Gaze lands at (0.60, 0.20) = (600, 160) inside pane 2 whose center is (750, 400)
+                fake_eye = _FakeEyeProc(
+                    [
+                        {"ts": 10.0, "detected": True, "gaze_x": 0.2, "gaze_y": 0.6, "nx": 0.60, "ny": 0.20, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None, "features": synthetic_raw8[7]},
+                    ]
+                )
+                clicks = iter([5, 6, 6])
+                c_clock = [10.0]
+
+                def _step_sleep(_sec: float) -> None:
+                    c_clock[0] += 0.15
+
+                with (
+                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=win_rect),
+                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("mogmux.pet.list_panes", return_value=panes),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.pet.focus_pane_id", return_value=True),
+                    mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True),
+                    mock.patch("mogmux.pet.set_pane_border_style", return_value=True),
+                    mock.patch("mogmux.pet.get_left_click_count", side_effect=lambda: next(clicks, 6)),
+                    mock.patch("mogmux.pet.get_mouse_location", return_value=(750.0, 400.0)),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: c_clock[0]),
+                    mock.patch("mogmux.pet.time.sleep", side_effect=_step_sleep),
+                ):
+                    rc = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=2,
+                        spawn_overlay_fn=lambda _p: fake_overlay,
+                        binary_path=Path("/fake/pet"),
+                        spawn_eye_fn=lambda _p, _cfg: fake_eye,
+                        eye_binary_path=Path("/fake/eye"),
+                    )
+                self.assertEqual(rc, 0)
+                sent = [json.loads(line) for line in fake_overlay.stdin.lines]
+                # Pane-centroid snap pulls (600, 160) 40% toward (750, 400) -> (660, 256)
+                self.assertGreater(sent[0]["x"], 600.0)
+                self.assertGreater(sent[0]["y"], 160.0)
+                # Click on iter 1 fitted and persisted a 10-D cal_model
+                persisted = load_pet_eye_config("demo")
+                self.assertIsNotNone(persisted["cal_model"])
+                self.assertEqual(len(persisted["cal_model"]["wx"]), 11)
 
     @unittest.skipUnless(sys.platform == "darwin" and bool(shutil.which("swiftc")), "macOS swiftc required")
     def test_native_swift_binary_self_test_and_cameras(self) -> None:

@@ -49,6 +49,7 @@ DEFAULT_EYE_CONFIG: dict[str, Any] = {
     "gain_y": 1.25,
     "cal_affine": None,
     "cal_model": None,
+    "cal_anchors": [],
     "updated_at": 0.0,
 }
 
@@ -238,8 +239,8 @@ def load_pet_eye_config(session: str, base_dir: Path | str | None = None) -> dic
         isinstance(raw_model, dict)
         and isinstance(raw_model.get("wx"), (list, tuple))
         and isinstance(raw_model.get("wy"), (list, tuple))
-        and len(raw_model["wx"]) == 7
-        and len(raw_model["wy"]) == 7
+        and len(raw_model["wx"]) >= 7
+        and len(raw_model["wx"]) == len(raw_model["wy"])
     ):
         try:
             wx = [float(v) for v in raw_model["wx"]]
@@ -252,6 +253,25 @@ def load_pet_eye_config(session: str, base_dir: Path | str | None = None) -> dic
             cfg["cal_model"] = None
     else:
         cfg["cal_model"] = None
+
+    raw_anchors = cfg.get("cal_anchors")
+    clean_anchors: list[dict[str, Any]] = []
+    if isinstance(raw_anchors, list):
+        for item in raw_anchors:
+            if not isinstance(item, dict):
+                continue
+            rf = item.get("features")
+            if not isinstance(rf, (list, tuple)) or len(rf) < 6:
+                continue
+            try:
+                feats = [float(v) for v in rf]
+                tnx = _clamp(float(item.get("nx", 0.5)), 0.0, 1.0)
+                tny = _clamp(float(item.get("ny", 0.5)), 0.0, 1.0)
+                if all(math.isfinite(v) for v in feats):
+                    clean_anchors.append({"features": feats, "nx": tnx, "ny": tny})
+            except (TypeError, ValueError):
+                continue
+    cfg["cal_anchors"] = clean_anchors
     return cfg
 
 
@@ -322,20 +342,176 @@ class OneEuroFilter:
         return x_hat
 
 
+class KalmanFilter2D:
+    """2-D damped constant-velocity Kalman filter with adaptive saccade snap."""
+
+    def __init__(
+        self,
+        process_noise: float = 0.45,
+        meas_noise: float = 0.012,
+        saccade_jump: float = 0.14,
+    ) -> None:
+        self.process_noise = max(1e-4, float(process_noise))
+        self.meas_noise = max(1e-5, float(meas_noise))
+        self.saccade_jump = max(0.01, float(saccade_jump))
+        self._t_prev: float | None = None
+        # Per-axis state: [pos, vel] and 2x2 covariance
+        self._x: list[float] | None = None
+        self._px: list[list[float]] = [[1.0, 0.0], [0.0, 1.0]]
+        self._y: list[float] | None = None
+        self._py: list[list[float]] = [[1.0, 0.0], [0.0, 1.0]]
+
+    def reset(self) -> None:
+        self._t_prev = None
+        self._x = None
+        self._y = None
+        self._px = [[1.0, 0.0], [0.0, 1.0]]
+        self._py = [[1.0, 0.0], [0.0, 1.0]]
+
+    def _step_axis(
+        self,
+        state: list[float],
+        cov: list[list[float]],
+        z: float,
+        dt: float,
+        r_eff: float,
+    ) -> float:
+        damp = 0.85
+        pos = state[0] + dt * state[1]
+        vel = state[1] * damp
+
+        # Predicted covariance F P F^T + Q
+        p00 = cov[0][0] + dt * (cov[1][0] + cov[0][1] + dt * cov[1][1])
+        p01 = damp * (cov[0][1] + dt * cov[1][1])
+        p10 = damp * (cov[1][0] + dt * cov[1][1])
+        p11 = damp * damp * cov[1][1]
+
+        q_pos = self.process_noise * (dt ** 3) * 0.25
+        q_cross = self.process_noise * (dt ** 2) * 0.5
+        q_vel = self.process_noise * dt
+        p00 += q_pos
+        p01 += q_cross
+        p10 += q_cross
+        p11 += q_vel
+
+        s = max(1e-9, p00 + r_eff)
+        k0 = p00 / s
+        k1 = p10 / s
+        innov = z - pos
+        state[0] = pos + k0 * innov
+        state[1] = vel + k1 * innov
+
+        cov[0][0] = (1.0 - k0) * p00
+        cov[0][1] = (1.0 - k0) * p01
+        cov[1][0] = p10 - k1 * p00
+        cov[1][1] = p11 - k1 * p01
+        return state[0]
+
+    def filter(self, zx: float, zy: float, t: float | None = None) -> tuple[float, float]:
+        now = float(t if t is not None else time.monotonic())
+        mx = float(zx)
+        my = float(zy)
+        if self._x is None or self._y is None or self._t_prev is None:
+            self._x = [mx, 0.0]
+            self._y = [my, 0.0]
+            self._px = [[0.01, 0.0], [0.0, 0.1]]
+            self._py = [[0.01, 0.0], [0.0, 0.1]]
+            self._t_prev = now
+            return (mx, my)
+
+        dt = max(1e-3, min(0.5, now - self._t_prev))
+        self._t_prev = now
+        jump = math.hypot(mx - self._x[0], my - self._y[0])
+        r_eff = self.meas_noise * (0.08 if jump >= self.saccade_jump else 1.0)
+        fx = self._step_axis(self._x, self._px, mx, dt, r_eff)
+        fy = self._step_axis(self._y, self._py, my, dt, r_eff)
+        return (fx, fy)
+
+
+class GazeStabilizer:
+    """Kalman + I-VT velocity check + spatial deadband gaze stabilizer."""
+
+    def __init__(
+        self,
+        deadband_radius: float = 0.036,
+        ivt_vel_thresh: float = 0.48,
+        process_noise: float = 0.45,
+        meas_noise: float = 0.012,
+        saccade_jump: float = 0.14,
+    ) -> None:
+        self.deadband_radius = max(0.0, float(deadband_radius))
+        self.ivt_vel_thresh = max(0.01, float(ivt_vel_thresh))
+        self.kalman = KalmanFilter2D(
+            process_noise=process_noise,
+            meas_noise=meas_noise,
+            saccade_jump=saccade_jump,
+        )
+        self._anchor: tuple[float, float] | None = None
+        self._prev_raw: tuple[float, float] | None = None
+        self._prev_t: float | None = None
+
+    def reset(self) -> None:
+        self.kalman.reset()
+        self._anchor = None
+        self._prev_raw = None
+        self._prev_t = None
+
+    def step(self, raw_nx: float, raw_ny: float, t: float | None = None) -> tuple[float, float]:
+        now = float(t if t is not None else time.monotonic())
+        rx = _clamp(float(raw_nx), 0.0, 1.0)
+        ry = _clamp(float(raw_ny), 0.0, 1.0)
+        kx, ky = self.kalman.filter(rx, ry, now)
+        kx = _clamp(kx, 0.0, 1.0)
+        ky = _clamp(ky, 0.0, 1.0)
+
+        speed = 0.0
+        if self._prev_raw is not None and self._prev_t is not None:
+            dt = max(1e-3, now - self._prev_t)
+            speed = math.hypot(rx - self._prev_raw[0], ry - self._prev_raw[1]) / dt
+        self._prev_raw = (rx, ry)
+        self._prev_t = now
+
+        if (
+            self._anchor is None
+            or speed >= self.ivt_vel_thresh
+            or math.hypot(kx - self._anchor[0], ky - self._anchor[1]) > self.deadband_radius
+        ):
+            self._anchor = (kx, ky)
+
+        return self._anchor
+
+
 def _apply_feature_flips(
     features: Sequence[float],
     flip_x: bool,
     flip_y: bool,
 ) -> list[float]:
-    f = [float(v) for v in features[:6]]
+    n = 8 if len(features) >= 8 else 6
+    f = [float(v) for v in features[:n]]
     if flip_x:
         f[0] = -f[0]
         f[2] = -f[2]
         f[4] = -f[4]
+        if n >= 8:
+            f[7] = -f[7]
     if flip_y:
         f[1] = -f[1]
         f[3] = -f[3]
         f[5] = -f[5]
+    return f
+
+
+def expand_eye_features(
+    features: Sequence[float],
+    *,
+    flip_x: bool = False,
+    flip_y: bool = False,
+) -> list[float]:
+    """Flip raw features and append Z-depth parallax interactions ``[yaw*z, pitch*z]`` for 8-D input."""
+    f = _apply_feature_flips(features, flip_x, flip_y)
+    if len(f) >= 8:
+        f.append(f[2] * f[6])
+        f.append(f[3] * f[6])
     return f
 
 
@@ -346,7 +522,7 @@ def apply_calibration(
     *,
     features: Sequence[float] | None = None,
 ) -> tuple[float, float, float, float]:
-    """Apply flip and 6-D ridge model, 2-D affine, or single-point calibration."""
+    """Apply flip and 6-D/10-D ridge model, 2-D affine, or single-point calibration."""
     flip_x = bool(cfg.get("flip_x"))
     flip_y = bool(cfg.get("flip_y"))
     model = cfg.get("cal_model")
@@ -356,17 +532,21 @@ def apply_calibration(
         and isinstance(model, dict)
         and isinstance(model.get("wx"), (list, tuple))
         and isinstance(model.get("wy"), (list, tuple))
-        and len(model["wx"]) == 7
-        and len(model["wy"]) == 7
+        and len(model["wx"]) >= 7
+        and len(model["wx"]) == len(model["wy"])
     ):
-        fv = _apply_feature_flips(features, flip_x, flip_y)
-        wx = [float(v) for v in model["wx"]]
-        wy = [float(v) for v in model["wy"]]
-        nx = _clamp(wx[0] + sum(wx[j + 1] * fv[j] for j in range(6)), 0.0, 1.0)
-        ny = _clamp(wy[0] + sum(wy[j + 1] * fv[j] for j in range(6)), 0.0, 1.0)
-        gx = _clamp(nx * 2.0 - 1.0, -1.0, 1.0)
-        gy = _clamp(1.0 - ny * 2.0, -1.0, 1.0)
-        return gx, gy, nx, ny
+        fv = expand_eye_features(features, flip_x=flip_x, flip_y=flip_y)
+        need_d = len(model["wx"]) - 1
+        if len(fv) < need_d and len(fv) >= 6:
+            need_d = 6
+        if len(fv) >= need_d:
+            wx = [float(v) for v in model["wx"]]
+            wy = [float(v) for v in model["wy"]]
+            nx = _clamp(wx[0] + sum(wx[j + 1] * fv[j] for j in range(need_d)), 0.0, 1.0)
+            ny = _clamp(wy[0] + sum(wy[j + 1] * fv[j] for j in range(need_d)), 0.0, 1.0)
+            gx = _clamp(nx * 2.0 - 1.0, -1.0, 1.0)
+            gy = _clamp(1.0 - ny * 2.0, -1.0, 1.0)
+            return gx, gy, nx, ny
 
     rx = -float(raw_gaze_x) if flip_x else float(raw_gaze_x)
     ry = -float(raw_gaze_y) if flip_y else float(raw_gaze_y)
@@ -421,33 +601,44 @@ def fit_feature_calibration(
     pairs: Sequence[tuple[Sequence[float], float, float]],
     *,
     ridge: float = 0.25,
+    weights: Sequence[float] | None = None,
 ) -> tuple[dict[str, list[float]], float]:
-    """Fit standardized 6-D ridge regression ``features -> (nx, ny)``."""
+    """Fit standardized weighted N-D ridge regression ``features -> (nx, ny)``."""
     if not pairs:
-        return ({"wx": [0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "wy": [0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}, 0.0)
+        return ({"wx": [0.5] + [0.0] * 6, "wy": [0.5] + [0.0] * 6}, 0.0)
 
-    d = 6
+    d = min(len(p[0]) for p in pairs)
+    if d < 1:
+        return ({"wx": [0.5], "wy": [0.5]}, 0.0)
+
+    sample_w = (
+        [max(1e-3, float(weights[i])) for i in range(len(pairs))]
+        if weights is not None and len(weights) == len(pairs)
+        else [1.0] * len(pairs)
+    )
+    w_sum = max(1e-6, sum(sample_w))
+
     means = [0.0] * d
     stds = [1.0] * d
-    n = len(pairs)
     for j in range(d):
-        vals = [float(p[0][j]) for p in pairs]
-        m = sum(vals) / n
+        m = sum(sample_w[idx] * float(pairs[idx][0][j]) for idx in range(len(pairs))) / w_sum
         means[j] = m
-        var = sum((v - m) ** 2 for v in vals) / max(1, n)
+        var = sum(sample_w[idx] * ((float(pairs[idx][0][j]) - m) ** 2) for idx in range(len(pairs))) / w_sum
         stds[j] = max(0.02, math.sqrt(var))
 
     dim = d + 1
     ztz = [[0.0] * dim for _ in range(dim)]
     ztx = [0.0] * dim
     zty = [0.0] * dim
-    for feats, tnx, tny in pairs:
+    for idx, (feats, tnx, tny) in enumerate(pairs):
+        wi = sample_w[idx]
         z = [1.0] + [(float(feats[j]) - means[j]) / stds[j] for j in range(d)]
         for i in range(dim):
+            zi_w = wi * z[i]
             for k in range(dim):
-                ztz[i][k] += z[i] * z[k]
-            ztx[i] += z[i] * float(tnx)
-            zty[i] += z[i] * float(tny)
+                ztz[i][k] += zi_w * z[k]
+            ztx[i] += zi_w * float(tnx)
+            zty[i] += zi_w * float(tny)
 
     r_val = max(1e-4, float(ridge))
     for i in range(1, dim):
@@ -457,20 +648,85 @@ def fit_feature_calibration(
     uy = _solve_linear_nxn(ztz, zty)
 
     def _unstd(u: list[float]) -> list[float]:
-        weights = [u[j + 1] / stds[j] for j in range(d)]
-        bias = u[0] - sum(weights[j] * means[j] for j in range(d))
-        return [round(bias, 6)] + [round(_clamp(w, -8.0, 8.0), 6) for w in weights]
+        coef = [u[j + 1] / stds[j] for j in range(d)]
+        bias = u[0] - sum(coef[j] * means[j] for j in range(d))
+        return [round(bias, 6)] + [round(_clamp(c, -8.0, 8.0), 6) for c in coef]
 
     wx = _unstd(ux)
     wy = _unstd(uy)
 
     total_err = 0.0
-    for feats, tnx, tny in pairs:
+    for idx, (feats, tnx, tny) in enumerate(pairs):
         px = _clamp(wx[0] + sum(wx[j + 1] * float(feats[j]) for j in range(d)), 0.0, 1.0)
         py = _clamp(wy[0] + sum(wy[j + 1] * float(feats[j]) for j in range(d)), 0.0, 1.0)
-        total_err += math.hypot(px - float(tnx), py - float(tny))
-    mean_err = round(total_err / n, 5)
+        total_err += sample_w[idx] * math.hypot(px - float(tnx), py - float(tny))
+    mean_err = round(total_err / w_sum, 5)
     return ({"wx": wx, "wy": wy}, mean_err)
+
+
+class OnlineClickCalibrator:
+    """Implicit click self-calibration (WebGazer style) preserving explicit anchors."""
+
+    def __init__(
+        self,
+        max_clicks: int = 24,
+        anchor_weight: float = 3.0,
+        click_weight: float = 1.0,
+    ) -> None:
+        self.max_clicks = max(4, int(max_clicks))
+        self.anchor_weight = max(0.5, float(anchor_weight))
+        self.click_weight = max(0.1, float(click_weight))
+        self.anchors: list[tuple[list[float], float, float]] = []
+        self.clicks: list[tuple[list[float], float, float]] = []
+
+    def seed_anchors(
+        self,
+        anchors: Sequence[dict[str, Any]] | None,
+        *,
+        clear_clicks: bool = True,
+    ) -> None:
+        parsed: list[tuple[list[float], float, float]] = []
+        for item in anchors or ():
+            if not isinstance(item, dict):
+                continue
+            rf = item.get("features")
+            if isinstance(rf, (list, tuple)) and len(rf) >= 6:
+                parsed.append(([float(v) for v in rf], float(item.get("nx", 0.5)), float(item.get("ny", 0.5))))
+        self.anchors = parsed
+        if clear_clicks:
+            self.clicks.clear()
+
+    def record_click(
+        self,
+        raw_features: Sequence[float],
+        click_nx: float,
+        click_ny: float,
+        *,
+        flip_x: bool = False,
+        flip_y: bool = False,
+    ) -> dict[str, list[float]] | None:
+        if len(raw_features) < 6:
+            return None
+        if not (0.03 <= click_nx <= 0.97 and 0.03 <= click_ny <= 0.97):
+            return None
+        self.clicks.append(([float(v) for v in raw_features], float(click_nx), float(click_ny)))
+        if len(self.clicks) > self.max_clicks:
+            del self.clicks[:-self.max_clicks]
+
+        combined = self.anchors + self.clicks
+        if len(combined) < 3:
+            return None
+
+        use_10d = all(len(rf) >= 8 for rf, _, _ in combined)
+        pairs: list[tuple[list[float], float, float]] = []
+        weights: list[float] = []
+        for idx, (rf, tnx, tny) in enumerate(combined):
+            exp = expand_eye_features(rf if use_10d else rf[:6], flip_x=flip_x, flip_y=flip_y)
+            pairs.append((exp, tnx, tny))
+            weights.append(self.anchor_weight if idx < len(self.anchors) else self.click_weight)
+
+        model, _ = fit_feature_calibration(pairs, ridge=0.28, weights=weights)
+        return model
 
 
 def _solve_linear_3x3(mat: list[list[float]], rhs: list[float]) -> list[float]:
@@ -1633,7 +1889,7 @@ def run_eye_calibration_tui(
             flip_x = bool(eye_cfg.get("flip_x", False))
             flip_y = bool(eye_cfg.get("flip_y", False))
             pairs: list[tuple[float, float, float, float]] = []
-            feature_pairs: list[tuple[list[float], float, float]] = []
+            raw_anchors: list[dict[str, Any]] = []
             total_pts = len(target_list)
 
             for idx, tgt in enumerate(target_list):
@@ -1706,29 +1962,45 @@ def run_eye_calibration_tui(
                         usable, flip_x=flip_x, flip_y=flip_y
                     )
                     pairs.append((med_x, med_y, tnx, tny))
-                    feat_rows = [
-                        _apply_feature_flips(s["features"], flip_x, flip_y)
+                    raw_feat_rows = [
+                        [float(v) for v in s["features"][: (8 if len(s["features"]) >= 8 else 6)]]
                         for s in usable
                         if isinstance(s.get("features"), (list, tuple)) and len(s["features"]) >= 6
                     ]
-                    if feat_rows:
-                        med_feat = [
-                            statistics.median(row[j] for row in feat_rows)
-                            for j in range(6)
+                    if raw_feat_rows:
+                        feat_dim = min(len(r) for r in raw_feat_rows)
+                        med_raw_feat = [
+                            round(statistics.median(row[j] for row in raw_feat_rows), 5)
+                            for j in range(feat_dim)
                         ]
-                        feature_pairs.append((med_feat, tnx, tny))
+                        raw_anchors.append({"features": med_raw_feat, "nx": tnx, "ny": tny})
 
             if len(pairs) >= 2:
                 coeffs, affine_err = fit_affine_calibration(pairs)
                 eye_cfg["cal_affine"] = coeffs
                 eye_cfg["cal_x"] = pairs[0][0]
                 eye_cfg["cal_y"] = pairs[0][1]
-                if len(feature_pairs) >= 2:
-                    model, feat_err = fit_feature_calibration(feature_pairs)
+                if len(raw_anchors) >= 2:
+                    use_10d = all(len(a["features"]) >= 8 for a in raw_anchors)
+                    feat_pairs = [
+                        (
+                            expand_eye_features(
+                                a["features"] if use_10d else a["features"][:6],
+                                flip_x=flip_x,
+                                flip_y=flip_y,
+                            ),
+                            a["nx"],
+                            a["ny"],
+                        )
+                        for a in raw_anchors
+                    ]
+                    model, feat_err = fit_feature_calibration(feat_pairs)
                     eye_cfg["cal_model"] = model
+                    eye_cfg["cal_anchors"] = raw_anchors
                     mean_err = feat_err
                 else:
                     eye_cfg["cal_model"] = None
+                    eye_cfg["cal_anchors"] = []
                     mean_err = affine_err
                 save_pet_eye_config(session, eye_cfg, base_dir)
                 _draw(
@@ -1742,6 +2014,7 @@ def run_eye_calibration_tui(
                 )
             elif len(pairs) == 1:
                 eye_cfg["cal_model"] = None
+                eye_cfg["cal_anchors"] = []
                 eye_cfg["cal_affine"] = None
                 eye_cfg["cal_x"] = pairs[0][0]
                 eye_cfg["cal_y"] = pairs[0][1]
