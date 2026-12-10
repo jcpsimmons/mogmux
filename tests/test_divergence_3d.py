@@ -14,6 +14,7 @@ from mogmux.cli import main
 from mogmux.divergence_3d import (
     BrailleCanvas,
     Camera3D,
+    base_tree_target,
     compute_3d_tree_coords,
     make_demo_run,
     project_3d_point,
@@ -134,6 +135,60 @@ class Divergence3DTests(unittest.TestCase):
         cam.orbit(4.0, -2.0)
         cam.reset()
         self.assertEqual((cam.yaw, cam.pitch, cam.cam_dist, cam.pan_x, cam.pan_y, cam.pan_z), (0.55, 0.32, 9.8, 0.0, 0.0, 0.0))
+
+        # Blender F fly-to converges smoothly onto target & clears fly_goal
+        run = make_demo_run(12)
+        coords = compute_3d_tree_coords(run)
+        base = base_tree_target(coords)
+        cam.frame_world_point(coords["AB"], base, dist=5.5)
+        self.assertIsNotNone(cam.fly_goal)
+        for _ in range(80):
+            cam.step(0.03)
+        self.assertIsNone(cam.fly_goal)
+        self.assertAlmostEqual(cam.cam_dist, 5.5, places=2)
+        self.assertAlmostEqual(cam.pan_x, coords["AB"][0] - base[0], places=2)
+
+        # Release orbit inertia glides smoothly and decays to zero
+        cam.add_orbit_inertia(6.0, -4.0)
+        yaw_before = cam.yaw
+        self.assertTrue(cam.step(0.03))
+        self.assertNotEqual(cam.yaw, yaw_before)
+        for _ in range(80):
+            cam.step(0.03)
+        self.assertEqual((cam.vel_yaw, cam.vel_pitch), (0.0, 0.0))
+
+    def test_polish_declutter_breadcrumbs_gizmo_fog_and_pulses(self) -> None:
+        run = make_demo_run(31)
+        lines, tags, hit_rects = render_3d_frame(
+            run,
+            width=100,
+            height=28,
+            selected_id="AB",
+            hovered_id="A",
+            anim_phase=0.35,
+        )
+        # Row 1 carries clickable lineage breadcrumb bar
+        self.assertIn("PATH:", lines[1])
+        self.assertIn("root", lines[1])
+        crumb_hits = {nid: rect for rect, nid in hit_rects.items() if rect[1] == 1}
+        self.assertIn("root", crumb_hits)
+        self.assertIn("A", crumb_hits)
+
+        # Hover-expanded chip appears without overlapping any other body chip
+        body_text = "\n".join(lines[2:-2])
+        self.assertTrue("╔●[A]" in body_text or "╔◉[A]" in body_text)
+        body_rects = [rect for rect in hit_rects if 2 <= rect[1] <= 25]
+        for i in range(len(body_rects)):
+            x0, y0, w0, _ = body_rects[i]
+            for j in range(i + 1, len(body_rects)):
+                x1, y1, w1, _ = body_rects[j]
+                if y0 == y1:
+                    self.assertTrue(x0 + w0 <= x1 or x1 + w1 <= x0, f"Chip overlap on row {y0}")
+
+        flat_tags = {t for row in tags for t in row if t}
+        self.assertTrue({"axis_x", "axis_y", "axis_z"} <= flat_tags)
+        self.assertTrue("drop" in flat_tags or "drop_hi" in flat_tags)
+        self.assertTrue("pulse" in flat_tags or "gold" in flat_tags)
 
 
 if __name__ == "__main__":

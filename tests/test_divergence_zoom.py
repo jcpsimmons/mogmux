@@ -230,6 +230,44 @@ class DivergenceZoomTests(unittest.TestCase):
                 active_3d_sentinel_path().write_text("99999999\n", encoding="utf-8")
                 self.assertFalse(is_diverge_3d_active())
 
+    def test_hover_motion_f_frame_and_orbit_inertia(self) -> None:
+        run = make_demo_run(24)
+        _, _, rects = render_3d_frame(run, width=100, height=28, selected_id="A")
+        body_rect, target_nid = next((r, nid) for r, nid in rects.items() if r[1] >= 2)
+        cx, cy = body_rect[0], body_rect[1]
+
+        ctrl = ZoomController(initial_level=3)
+        ordered = ctrl.ordered_ids(run)
+        ctrl.ensure_selected(ordered)
+        yaw0 = ctrl.cam.yaw
+
+        # Hover motion (SGR 1003h Cb=35) updates hovered_id without orbiting camera
+        act_hov = ctrl.handle_event(
+            {"type": "mouse", "cb": 35, "col": cx, "row": cy, "release": False},
+            run,
+            rects,
+            ordered,
+            28,
+            now=1.0,
+        )
+        self.assertEqual(act_hov, "")
+        self.assertEqual(ctrl.hovered_id, target_nid)
+        self.assertEqual(ctrl.cam.yaw, yaw0)
+
+        # Pressing F triggers fly-to onto hovered/selected node
+        ctrl.handle_event({"type": "key", "key": "f"}, run, rects, ordered, 28, now=1.2)
+        self.assertIsNotNone(ctrl.cam.fly_goal)
+        self.assertEqual(ctrl.selected_id, target_nid)
+        for _ in range(50):
+            ctrl.cam.step(0.03)
+        self.assertIsNone(ctrl.cam.fly_goal)
+
+        # Releasing an orbit drag seeds smooth inertia
+        ctrl.handle_event({"type": "mouse", "cb": 0, "col": 10, "row": 10, "release": False}, run, rects, ordered, 28, now=2.0)
+        ctrl.handle_event({"type": "mouse", "cb": 32, "col": 18, "row": 12, "release": False}, run, rects, ordered, 28, now=2.05)
+        ctrl.handle_event({"type": "mouse", "cb": 0, "col": 18, "row": 12, "release": True}, run, rects, ordered, 28, now=2.1)
+        self.assertNotEqual(ctrl.cam.vel_yaw, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

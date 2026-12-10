@@ -28,7 +28,13 @@ from mogmux.divergence import (
     toggle_pause_branch,
     zoom_ipc_path,
 )
-from mogmux.divergence_3d import Camera3D, format_ansi_frame, render_3d_frame
+from mogmux.divergence_3d import (
+    Camera3D,
+    base_tree_target,
+    compute_3d_tree_coords,
+    format_ansi_frame,
+    render_3d_frame,
+)
 from mogmux.state import state_dir
 from mogmux.zellij import go_to_tab_name
 
@@ -474,12 +480,14 @@ class ZoomController:
         self.filter_query: str = ""
         self.filter_mode: bool = False
         self.selected_id: str = ""
+        self.hovered_id: str = ""
         self.scroll_y: int = 0
         self.status_banner: str = ""
         self.drag_mode: str = ""  # "", "orbit", "pan"
         self.drag_last: tuple[int, int] = (0, 0)
         self.drag_total: int = 0
         self.drag_down_node: str = ""
+        self.last_drag_delta: tuple[int, int] = (0, 0)
         self.drag_last_ts: float = 0.0
         self.last_sgr_pan_ts: float = 0.0
 
@@ -528,7 +536,7 @@ class ZoomController:
         if ev.get("type") == "mouse":
             return self._handle_mouse(ev, hit_rects, ordered, height, t)
         if ev.get("type") == "key":
-            return self._handle_key(str(ev.get("key") or ""), ordered, height)
+            return self._handle_key(str(ev.get("key") or ""), run, ordered, height)
         return ""
 
     def _handle_mouse(
@@ -555,6 +563,7 @@ class ZoomController:
         if is_wheel:
             wheel_down = base_btn == 1
             if self.level == 3:
+                self.cam.cancel_motion()
                 self.status_banner = ""
                 if wheel_down:
                     self.cam.zoom_out(1)
@@ -568,6 +577,11 @@ class ZoomController:
                 self.scroll_y = max(0, self.scroll_y - 2)
             return ""
 
+        # Pure hover motion (SGR 1003h reports base_btn==3 when no button is held)
+        if not release and is_motion and base_btn == 3:
+            self.hovered_id = clicked_id or ""
+            return ""
+
         if self.level != 3:
             if not release and not is_motion and base_btn == 0 and clicked_id:
                 was_same = clicked_id == self.selected_id
@@ -577,9 +591,11 @@ class ZoomController:
 
         # Level 3 (3D Hologram) Blender-style controls:
         if not release and not is_motion and base_btn == 0:
+            self.cam.cancel_motion()
             self.drag_mode = "pan" if pan_mod else "orbit"
             self.drag_last = (col, row)
             self.drag_total = 0
+            self.last_drag_delta = (0, 0)
             self.drag_last_ts = now
             self.drag_down_node = clicked_id or ""
             self.status_banner = ""
@@ -588,9 +604,11 @@ class ZoomController:
             return ""
 
         if not release and not is_motion and base_btn in (1, 2):
+            self.cam.cancel_motion()
             self.drag_mode = "pan"
             self.drag_last = (col, row)
             self.drag_total = 0
+            self.last_drag_delta = (0, 0)
             self.drag_last_ts = now
             self.drag_down_node = ""
             self.status_banner = ""
@@ -620,6 +638,7 @@ class ZoomController:
                     self.drag_mode = "pan" if pan_mod else "orbit"
                     self.drag_last = (col, row)
                     self.drag_total = 0
+                    self.last_drag_delta = (0, 0)
                     self.drag_last_ts = now
                     return ""
                 dx = col - self.drag_last[0]
@@ -631,8 +650,10 @@ class ZoomController:
                     self.auto_orbit = False
                     if pan_mod or self.drag_mode == "pan":
                         self.last_sgr_pan_ts = now
+                        self.last_drag_delta = (0, 0)
                         self.cam.pan(dx, dy)
                     else:
+                        self.last_drag_delta = (dx, dy)
                         self.cam.orbit(dx, dy)
                 return ""
             return ""
@@ -641,18 +662,22 @@ class ZoomController:
             was_click = self.drag_total <= 1
             mode = self.drag_mode
             down_node = self.drag_down_node
+            ldx, ldy = self.last_drag_delta
             self.drag_mode = ""
             self.drag_down_node = ""
+            self.last_drag_delta = (0, 0)
             if base_btn == 0 and mode in ("orbit", "pan", "") and was_click:
                 target = down_node or clicked_id
                 if target:
                     self.selected_id = target
                     return "dive"
+            elif base_btn == 0 and mode == "orbit" and not was_click and (ldx or ldy):
+                self.cam.add_orbit_inertia(ldx, ldy)
             return ""
 
         return ""
 
-    def _handle_key(self, key: str, ordered: Sequence[str], height: int) -> str:
+    def _handle_key(self, key: str, run: Mapping[str, Any], ordered: Sequence[str], height: int) -> str:
         if self.filter_mode:
             if key == "ENTER":
                 self.filter_mode = False
@@ -696,6 +721,16 @@ class ZoomController:
             self.cam.reset()
             self.auto_orbit = False
             self.status_banner = "Camera reset"
+            return ""
+
+        if key in ("f", "F") and self.level == 3:
+            target_id = self.hovered_id or self.selected_id
+            coords = compute_3d_tree_coords(run)
+            if target_id and target_id in coords:
+                self.selected_id = target_id
+                self.auto_orbit = False
+                self.cam.frame_world_point(coords[target_id], base_tree_target(coords))
+                self.status_banner = f"Framing [{target_id}]"
             return ""
 
         if self.level == 3:
@@ -957,6 +992,10 @@ def run_zoom_tui(
     dirty = True
     last_dims = (0, 0)
     mmb_held = False
+    cam_moving = False
+    anim_start = time.monotonic()
+    last_tick = anim_start
+    last_pulse_draw = anim_start
     hit_rects: dict[tuple[int, int, int, int], str] = {}
     ordered: list[str] = []
     run: Mapping[str, Any] = {}
@@ -968,9 +1007,13 @@ def run_zoom_tui(
     try:
         _write_active_3d_sentinel()
         tty.setraw(stdin_fd)
-        _write("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1006h")
+        _write("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h")
 
         while True:
+            now_t = time.monotonic()
+            dt = max(0.001, min(0.15, now_t - last_tick))
+            last_tick = now_t
+
             if local_demo is None:
                 ipc = _read_json_safe(ipc_path)
                 ipc_ts = float(ipc.get("ts") or 0.0)
@@ -986,6 +1029,16 @@ def run_zoom_tui(
             if (w, h) != last_dims:
                 last_dims = (w, h)
                 dirty = True
+
+            if ctrl.level == 3:
+                cam_moving = ctrl.cam.step(dt)
+                if cam_moving:
+                    dirty = True
+                if (now_t - last_pulse_draw) >= 0.085:
+                    last_pulse_draw = now_t
+                    dirty = True
+            else:
+                cam_moving = False
 
             if not run:
                 if dirty:
@@ -1014,6 +1067,8 @@ def run_zoom_tui(
                         cam_dist=ctrl.cam.cam_dist,
                         pan=ctrl.cam.pan_tuple,
                         selected_id=ctrl.selected_id,
+                        hovered_id=ctrl.hovered_id,
+                        anim_phase=now_t - anim_start,
                         show_pruned=ctrl.show_pruned,
                         auto_orbit=ctrl.auto_orbit,
                         filter_query=ctrl.filter_query,
@@ -1039,7 +1094,7 @@ def run_zoom_tui(
                 _write(f"\x1b[?2026h\x1b[H{frame_str}\x1b[?2026l")
                 dirty = False
 
-            wait_s = 0.016 if (mmb_held or ctrl.drag_mode) else (0.04 if ctrl.level == 3 else 0.18)
+            wait_s = 0.016 if (mmb_held or ctrl.drag_mode or cam_moving) else (0.035 if ctrl.level == 3 else 0.18)
             ready, _, _ = select.select([stdin_fd], [], [], wait_s)
 
             if ctrl.level == 3:
@@ -1047,6 +1102,7 @@ def run_zoom_tui(
                 if mmb_held and (abs(mdx) > 1e-6 or abs(mdy) > 1e-6):
                     if (time.monotonic() - ctrl.last_sgr_pan_ts) > 0.12:
                         ctrl.auto_orbit = False
+                        ctrl.cam.cancel_motion()
                         ctrl.status_banner = ""
                         ctrl.cam.pan(mdx, mdy)
                         dirty = True
@@ -1061,10 +1117,11 @@ def run_zoom_tui(
             if not chunk:
                 continue
             evs, buf = parse_input_events(buf + chunk)
-            if evs:
-                dirty = True
             for ev in evs:
+                prev_hover = ctrl.hovered_id
                 action = ctrl.handle_event(ev, run, hit_rects, ordered, h)
+                if not (ev.get("type") == "mouse" and (int(ev.get("cb") or 0) & 35) == 35 and ctrl.hovered_id == prev_hover):
+                    dirty = True
                 if action == "quit":
                     return 0
                 if action == "back":
@@ -1119,7 +1176,7 @@ def run_zoom_tui(
     finally:
         _clear_active_3d_sentinel()
         try:
-            _write("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l")
+            _write("\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l")
         except Exception:
             pass
         termios.tcsetattr(stdin_fd, termios.TCSADRAIN, old_attrs)

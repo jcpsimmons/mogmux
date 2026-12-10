@@ -22,32 +22,92 @@ _BRAILLE_BITS: tuple[tuple[int, int], ...] = (
 _COLOR_PRIORITY: dict[str, int] = {
     "": 0,
     "grid": 1,
-    "red": 2,
-    "split": 3,
-    "magenta": 4,
-    "green": 5,
-    "amber": 6,
-    "cyan": 7,
-    "gold": 8,
-    "hud": 9,
+    "drop": 2,
+    "red_far": 3,
+    "split_far": 4,
+    "green_far": 5,
+    "magenta_far": 6,
+    "amber_far": 7,
+    "cyan_far": 8,
+    "gold_far": 9,
+    "red_mid": 10,
+    "split_mid": 11,
+    "green_mid": 12,
+    "cyan_mid": 13,
+    "gold_mid": 14,
+    "red": 15,
+    "split": 16,
+    "magenta": 17,
+    "green": 18,
+    "amber": 19,
+    "amber_hi": 20,
+    "drop_hi": 21,
+    "cyan": 22,
+    "gold": 23,
+    "axis_x": 24,
+    "axis_y": 25,
+    "axis_z": 26,
+    "pulse": 27,
+    "crumb": 28,
+    "hud": 29,
 }
 
 _ANSI_RGB: dict[str, tuple[int, int, int]] = {
+    "pulse": (220, 255, 250),
     "gold": (245, 197, 66),
+    "gold_mid": (195, 152, 48),
+    "gold_far": (122, 92, 30),
     "cyan": (0, 255, 245),
-    "green": (56, 242, 184),
+    "cyan_mid": (0, 188, 192),
+    "cyan_far": (14, 108, 122),
+    "green": (64, 255, 196),
+    "green_mid": (38, 182, 138),
+    "green_far": (20, 102, 78),
     "split": (76, 184, 142),
-    "amber": (255, 184, 77),
-    "magenta": (183, 140, 255),
-    "red": (217, 75, 90),
-    "grid": (26, 68, 46),
+    "split_mid": (48, 128, 98),
+    "split_far": (24, 72, 56),
+    "amber": (255, 192, 78),
+    "amber_hi": (255, 238, 150),
+    "amber_far": (138, 94, 34),
+    "magenta": (192, 148, 255),
+    "magenta_far": (102, 74, 145),
+    "red": (226, 82, 96),
+    "red_mid": (166, 56, 68),
+    "red_far": (98, 34, 42),
+    "drop": (28, 86, 66),
+    "drop_hi": (64, 212, 184),
+    "grid": (22, 58, 40),
+    "axis_x": (255, 94, 108),
+    "axis_y": (56, 242, 184),
+    "axis_z": (72, 206, 255),
     "hud": (160, 224, 196),
+    "crumb": (148, 212, 186),
 }
+
+
+def _depth_tag(base_tag: str, z_cam: float, min_z: float, max_z: float) -> str:
+    span = max(1.5, max_z - min_z)
+    t = (z_cam - min_z) / span
+    if t < 0.42:
+        return base_tag
+    if t < 0.72:
+        mid = f"{base_tag}_mid"
+        return mid if mid in _ANSI_RGB else base_tag
+    far = f"{base_tag}_far"
+    return far if far in _ANSI_RGB else base_tag
+
+
+def base_tree_target(coords: Mapping[str, tuple[float, float, float]]) -> tuple[float, float, float]:
+    """Return default 3D look-at pivot centered vertically on ``coords``."""
+    if not coords:
+        return (0.0, 0.0, 0.0)
+    ys = [c[1] for c in coords.values()]
+    return (0.0, (min(ys) + max(ys)) * 0.5, 0.0)
 
 
 @dataclass
 class Camera3D:
-    """Interactive 3D Blender-style orbit + pan + exponential zoom camera state."""
+    """Interactive 3D Blender-style orbit + pan + exponential zoom + fly-to camera state."""
 
     yaw: float = 0.55
     pitch: float = 0.32
@@ -55,6 +115,10 @@ class Camera3D:
     pan_x: float = 0.0
     pan_y: float = 0.0
     pan_z: float = 0.0
+    vel_yaw: float = 0.0
+    vel_pitch: float = 0.0
+    vel_zoom: float = 0.0
+    fly_goal: tuple[float, float, float, float] | None = None
 
     def reset(self) -> None:
         self.yaw = 0.55
@@ -63,6 +127,13 @@ class Camera3D:
         self.pan_x = 0.0
         self.pan_y = 0.0
         self.pan_z = 0.0
+        self.cancel_motion()
+
+    def cancel_motion(self) -> None:
+        self.vel_yaw = 0.0
+        self.vel_pitch = 0.0
+        self.vel_zoom = 0.0
+        self.fly_goal = None
 
     def orbit(self, dx: float, dy: float) -> None:
         self.yaw = (self.yaw + dx * 0.045) % math.tau
@@ -84,6 +155,69 @@ class Camera3D:
         self.pan_x -= right[0] * step_x + down[0] * step_y
         self.pan_y -= right[1] * step_x + down[1] * step_y
         self.pan_z -= right[2] * step_x + down[2] * step_y
+
+    def frame_world_point(
+        self,
+        world_pos: tuple[float, float, float],
+        base_target: tuple[float, float, float],
+        *,
+        dist: float = 6.2,
+    ) -> None:
+        """Smoothly glide camera pivot & zoom onto ``world_pos`` (Blender F)."""
+        self.vel_yaw = 0.0
+        self.vel_pitch = 0.0
+        self.vel_zoom = 0.0
+        self.fly_goal = (
+            world_pos[0] - base_target[0],
+            world_pos[1] - base_target[1],
+            world_pos[2] - base_target[2],
+            max(2.2, min(28.0, float(dist))),
+        )
+
+    def add_orbit_inertia(self, dx: float, dy: float) -> None:
+        """Seed gentle damped inertia upon releasing a manual orbit drag."""
+        self.vel_yaw = max(-0.12, min(0.12, dx * 0.018))
+        self.vel_pitch = max(-0.09, min(0.09, dy * 0.014))
+
+    def step(self, dt: float = 0.025) -> bool:
+        """Advance smooth fly-to and ease-out inertia; return True if camera moved."""
+        moved = False
+        safe_dt = max(0.001, min(0.2, float(dt)))
+        if self.fly_goal is not None:
+            gx, gy, gz, gd = self.fly_goal
+            alpha = min(1.0, 1.0 - math.exp(-safe_dt * 11.0))
+            dx = gx - self.pan_x
+            dy = gy - self.pan_y
+            dz = gz - self.pan_z
+            dd = gd - self.cam_dist
+            if abs(dx) < 1e-3 and abs(dy) < 1e-3 and abs(dz) < 1e-3 and abs(dd) < 1e-3:
+                self.pan_x, self.pan_y, self.pan_z, self.cam_dist = gx, gy, gz, gd
+                self.fly_goal = None
+            else:
+                self.pan_x += dx * alpha
+                self.pan_y += dy * alpha
+                self.pan_z += dz * alpha
+                self.cam_dist += dd * alpha
+            moved = True
+
+        if abs(self.vel_yaw) > 5e-4 or abs(self.vel_pitch) > 5e-4 or abs(self.vel_zoom) > 5e-4:
+            self.yaw = (self.yaw + self.vel_yaw) % math.tau
+            self.pitch = max(-1.48, min(1.48, self.pitch + self.vel_pitch))
+            if abs(self.vel_zoom) > 5e-4:
+                self.cam_dist = max(2.2, min(28.0, self.cam_dist + self.vel_zoom))
+            decay = math.exp(-safe_dt * 9.0)
+            self.vel_yaw *= decay
+            self.vel_pitch *= decay
+            self.vel_zoom *= decay
+            if abs(self.vel_yaw) <= 5e-4:
+                self.vel_yaw = 0.0
+            if abs(self.vel_pitch) <= 5e-4:
+                self.vel_pitch = 0.0
+            if abs(self.vel_zoom) <= 5e-4:
+                self.vel_zoom = 0.0
+            moved = True
+
+        return moved
 
     @property
     def pan_tuple(self) -> tuple[float, float, float]:
@@ -294,6 +428,120 @@ def _stamp_chip(
     return (start_x, row, drawn_end - start_x, 1)
 
 
+def _draw_dashed_line(
+    canvas: BrailleCanvas,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    tag: str,
+) -> None:
+    dx = abs(x1 - x0)
+    dy = abs(y1 - y0)
+    sx = 1 if x0 < x1 else -1
+    sy = 1 if y0 < y1 else -1
+    err = dx - dy
+    x, y = x0, y0
+    steps = 0
+    limit = dx + dy + 4
+    while steps <= limit:
+        if (steps % 5) < 2:
+            canvas.set_pixel(x, y, tag)
+        if x == x1 and y == y1:
+            break
+        e2 = 2 * err
+        if e2 > -dy:
+            err -= dy
+            x += sx
+        if e2 < dx:
+            err += dx
+            y += sy
+        steps += 1
+
+
+def _try_place_chip(
+    occupied: list[tuple[int, int, int]],
+    col: int,
+    row: int,
+    text_len: int,
+    *,
+    width: int,
+    min_row: int,
+    max_row: int,
+    allow_nudge: bool = True,
+) -> tuple[int, int] | None:
+    if text_len <= 0:
+        return None
+    start_x = max(0, min(width - text_len, col - text_len // 2))
+    end_x = start_x + text_len
+    offsets = (0, -1, 1) if allow_nudge else (0,)
+    for dy in offsets:
+        cand_r = row + dy
+        if cand_r < min_row or cand_r > max_row:
+            continue
+        conflict = any(
+            orow == cand_r and not (end_x <= ox0 or start_x >= ox1)
+            for orow, ox0, ox1 in occupied
+        )
+        if not conflict:
+            occupied.append((cand_r, start_x, end_x))
+            return (start_x, cand_r)
+    return None
+
+
+def _draw_corner_gizmo(
+    canvas: BrailleCanvas,
+    char_grid: list[list[str]],
+    tag_grid: list[list[str]],
+    *,
+    yaw: float,
+    pitch: float,
+    width: int,
+    height: int,
+) -> None:
+    if width < 64 or height < 18:
+        return
+    cx = width - 8
+    cy = height - 6
+    cyaw, syaw = math.cos(yaw), math.sin(yaw)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+
+    axes: list[tuple[str, float, float, float, str]] = []
+    for label, (ax, ay, az), tag in (
+        ("X", (1.0, 0.0, 0.0), "axis_x"),
+        ("Y", (0.0, 1.0, 0.0), "axis_y"),
+        ("Z", (0.0, 0.0, 1.0), "axis_z"),
+    ):
+        x1 = ax * cyaw - az * syaw
+        z1 = ax * syaw + az * cyaw
+        y2 = ay * cp - z1 * sp
+        z2 = ay * sp + z1 * cp
+        axes.append((label, x1, y2, z2, tag))
+
+    # Draw farthest-from-camera axes first, nearest last.
+    axes.sort(key=lambda item: item[3], reverse=True)
+    for _label, ox, oy, _depth, tag in axes:
+        tip_x = cx + ox * 4.8
+        tip_y = cy + oy * 2.4
+        canvas.draw_line(int(cx * 2 + 1), int(cy * 4 + 2), int(tip_x * 2 + 1), int(tip_y * 4 + 2), tag)
+
+    giz_chars, giz_tags = canvas.to_rows()
+    for ry in range(max(2, cy - 4), min(height - 2, cy + 4)):
+        for rx in range(max(0, cx - 7), min(width, cx + 8)):
+            if giz_chars[ry][rx] != " ":
+                char_grid[ry][rx] = giz_chars[ry][rx]
+                tag_grid[ry][rx] = giz_tags[ry][rx]
+
+    if 2 <= cy < height - 2 and 0 <= cx < width:
+        char_grid[cy][cx] = "┼"
+        tag_grid[cy][cx] = "hud"
+    for label, ox, oy, _depth, tag in axes:
+        lx = max(1, min(width - 2, int(round(cx + ox * 5.2))))
+        ly = max(2, min(height - 3, int(round(cy + oy * 2.6))))
+        char_grid[ly][lx] = label
+        tag_grid[ly][lx] = tag
+
+
 def render_3d_frame(
     run: Mapping[str, Any],
     *,
@@ -304,6 +552,8 @@ def render_3d_frame(
     cam_dist: float = 9.8,
     pan: tuple[float, float, float] = (0.0, 0.0, 0.0),
     selected_id: str = "",
+    hovered_id: str = "",
+    anim_phase: float = 0.0,
     show_pruned: bool = True,
     auto_orbit: bool = False,
     filter_query: str = "",
@@ -316,12 +566,13 @@ def render_3d_frame(
     coords = compute_3d_tree_coords(run)
 
     crowned_id = str(run.get("crowned_node_id") or "")
+    focus_id = hovered_id if (hovered_id and hovered_id in nodes) else selected_id
     winning_spine = set(lineage_path(nodes, crowned_id)) if crowned_id and crowned_id in nodes else set()
-    selected_spine = set(lineage_path(nodes, selected_id)) if selected_id and selected_id in nodes else set()
+    selected_spine = set(lineage_path(nodes, focus_id)) if focus_id and focus_id in nodes else set()
 
     if coords:
         ys = [c[1] for c in coords.values()]
-        base_target = (0.0, (min(ys) + max(ys)) * 0.5, 0.0)
+        base_target = base_tree_target(coords)
         floor_y = max(ys) + 0.85
     else:
         base_target = (0.0, 0.0, 0.0)
@@ -354,22 +605,80 @@ def render_3d_frame(
         if proj is not None:
             projected[nid] = proj
 
-    # Draw parent -> child edges in Braille
+    z_vals = [p[2] for p in projected.values()]
+    min_z = min(z_vals, default=5.0)
+    max_z = max(z_vals, default=14.0)
+
+    # Floor pin drop-lines for key/active nodes so 3D altitude reads immediately
+    for nid, p_node in projected.items():
+        node = nodes.get(nid) or {}
+        st = str(node.get("status") or "active")
+        is_focal = nid in (focus_id, selected_id, hovered_id, crowned_id, "root")
+        if not (is_focal or st in ("active", "waiting_split")):
+            continue
+        wx, _wy, wz = coords[nid]
+        p_floor = project_3d_point(
+            wx, floor_y, wz, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h
+        )
+        if p_floor is not None:
+            drop_tag = "drop_hi" if is_focal else "drop"
+            _draw_dashed_line(
+                canvas,
+                int(p_node[0] * 2),
+                int(p_node[1] * 4),
+                int(p_floor[0] * 2),
+                int(p_floor[1] * 4),
+                drop_tag,
+            )
+            fx, fy = int(p_floor[0] * 2), int(p_floor[1] * 4)
+            canvas.set_pixel(fx - 1, fy, drop_tag)
+            canvas.set_pixel(fx + 1, fy, drop_tag)
+
+    # Depth-shaded parent -> child edges + live activity pulses
     for cid, node in nodes.items():
         pid = node.get("parent_id")
         if not pid or pid not in projected or cid not in projected:
             continue
         p0 = projected[pid]
         p1 = projected[cid]
-        tag = _edge_tag(pid, cid, str(node.get("status") or "active"), winning_spine, selected_spine)
-        canvas.draw_line(int(p0[0] * 2), int(p0[1] * 4), int(p1[0] * 2), int(p1[1] * 4), tag)
+        cst = str(node.get("status") or "active")
+        base_tag = _edge_tag(pid, cid, cst, winning_spine, selected_spine)
+        mid_z = (p0[2] + p1[2]) * 0.5
+        if (pid in winning_spine and cid in winning_spine) or (pid in selected_spine and cid in selected_spine):
+            edge_tag = base_tag
+        else:
+            edge_tag = _depth_tag(base_tag, mid_z, min_z, max_z)
+        canvas.draw_line(int(p0[0] * 2), int(p0[1] * 4), int(p1[0] * 2), int(p1[1] * 4), edge_tag)
+
+        if cst in ("active", "waiting_split", "crowned"):
+            seed = sum(ord(ch) * (i + 1) for i, ch in enumerate(cid))
+            u = (anim_phase * 0.65 + (seed % 100) / 100.0) % 1.0
+            px = int((p0[0] + (p1[0] - p0[0]) * u) * 2)
+            py = int((p0[1] + (p1[1] - p0[1]) * u) * 4)
+            ptag = "gold" if cst == "crowned" else "pulse"
+            for dx in (0, 1):
+                for dy in (0, 1):
+                    canvas.set_pixel(px + dx, py + dy, ptag)
 
     char_grid, tag_grid = canvas.to_rows()
     hit_rects: dict[tuple[int, int, int, int], str] = {}
 
-    # Sort back-to-front (largest z_cam first) so closer nodes draw on top and win hit testing
-    sorted_nids = sorted(projected.keys(), key=lambda k: projected[k][2], reverse=True)
-    for nid in sorted_nids:
+    # Priority decluttered placement: focal nodes first, then nearest z_cam first
+    priority_front: list[str] = []
+    for special in (hovered_id, selected_id, crowned_id, "root"):
+        if special and special in projected and special not in priority_front:
+            priority_front.append(special)
+    others = sorted(
+        (nid for nid in projected if nid not in priority_front),
+        key=lambda k: projected[k][2],
+    )
+    placement_order = priority_front + others
+
+    occupied: list[tuple[int, int, int]] = []
+    placed_chips: list[tuple[str, int, int, str, str, float]] = []
+    pulse_tick = int(anim_phase * 4.0) % 2
+
+    for nid in placement_order:
         node = nodes.get(nid) or {}
         if filter_query.strip() and not _node_matches_filter(node, filter_query):
             continue
@@ -378,39 +687,82 @@ def render_3d_frame(
         row_i = int(round(row_f))
         st = str(node.get("status") or "active")
         glyph = _GLYPHS.get(st, "●")
+        if st == "active" and pulse_tick == 1:
+            glyph = "◉"
         raw_title = " ".join(str(node.get("title") or "").split())
 
-        if nid == selected_id:
-            short = raw_title[:18]
-            label = f"╔{glyph}[{nid}] {short}╗" if short else f"╔{glyph}[{nid}]╗"
-            tag = "gold" if (nid in winning_spine or st == "crowned") else "cyan"
-        elif z_cam < 11.5:
-            short = raw_title[:14]
-            label = f"{glyph}[{nid}] {short}" if short else f"{glyph}[{nid}]"
-            tag = (
-                "gold"
-                if nid in winning_spine or st == "crowned"
-                else ("red" if st == "pruned" else ("amber" if st == "waiting_split" else ("magenta" if st == "paused" else "green")))
-            )
+        if nid in winning_spine or st == "crowned":
+            base_tag = "gold"
+        elif nid in (hovered_id, selected_id) or nid in selected_spine:
+            base_tag = "cyan"
+        elif st == "pruned":
+            base_tag = "red"
+        elif st == "waiting_split":
+            base_tag = "amber_hi" if pulse_tick == 0 else "amber"
+        elif st == "paused":
+            base_tag = "magenta"
+        elif st == "active":
+            base_tag = "green"
         else:
-            label = f"{glyph}[{nid}]"
-            tag = "gold" if nid in winning_spine else ("red" if st == "pruned" else "split")
+            base_tag = "split"
 
-        rect = _stamp_chip(
-            char_grid,
-            tag_grid,
-            col_i,
-            row_i,
-            label,
-            tag,
-            width=w,
-            min_row=1,
-            max_row=h - 3,
-        )
-        if rect is not None:
-            hit_rects[rect] = nid
+        is_vip = nid in priority_front
+        tag = base_tag if (is_vip or st == "waiting_split" or nid in selected_spine) else _depth_tag(base_tag, z_cam, min_z, max_z)
 
-    # Top HUD + Bottom Info/Controls bar
+        candidates: list[str] = []
+        if nid in (hovered_id, selected_id):
+            short = raw_title[:20]
+            candidates.append(f"╔{glyph}[{nid}] {short}╗" if short else f"╔{glyph}[{nid}]╗")
+            candidates.append(f"╔{glyph}[{nid}]╗")
+        elif nid in (crowned_id, "root") or z_cam < 9.5:
+            short = raw_title[:14]
+            if short:
+                candidates.append(f"{glyph}[{nid}] {short}")
+            candidates.append(f"{glyph}[{nid}]")
+        else:
+            candidates.append(f"{glyph}[{nid}]")
+
+        placed = None
+        chosen_label = ""
+        for cand in candidates:
+            placed = _try_place_chip(
+                occupied,
+                col_i,
+                row_i,
+                len(cand),
+                width=w,
+                min_row=2,
+                max_row=h - 3,
+                allow_nudge=True,
+            )
+            if placed is not None:
+                chosen_label = cand
+                break
+        if placed is not None:
+            placed_chips.append((nid, placed[0], placed[1], chosen_label, tag, z_cam))
+
+    # Draw chips back-to-front so focal chips stamp cleanly on top
+    placed_chips.sort(key=lambda c: (1 if c[0] in (selected_id, hovered_id) else 0, -c[5]))
+    for nid, sx, py, label, tag, _zc in placed_chips:
+        for i, ch in enumerate(label):
+            px = sx + i
+            if 0 <= px < w:
+                char_grid[py][px] = ch
+                tag_grid[py][px] = tag
+        hit_rects[(sx, py, len(label), 1)] = nid
+
+    # Rotating 3D corner XYZ orientation gizmo
+    _draw_corner_gizmo(
+        BrailleCanvas(w, h),
+        char_grid,
+        tag_grid,
+        yaw=yaw,
+        pitch=pitch,
+        width=w,
+        height=h,
+    )
+
+    # Row 0: Top HUD
     live_cnt = len(live_pane_nodes(run))
     orbit_flag = " AUTO-ORBIT" if auto_orbit else ""
     hud = (
@@ -420,31 +772,70 @@ def render_3d_frame(
     )
     if filter_query.strip():
         hud += f" /{filter_query.strip()}/"
-    hud_padded = hud[:w].ljust(w)
-    for x, ch in enumerate(hud_padded):
+    for x, ch in enumerate(hud[:w].ljust(w)):
         char_grid[0][x] = ch
         tag_grid[0][x] = "cyan"
 
-    sel_node = nodes.get(selected_id) if selected_id in nodes else None
+    # Row 1: Clickable Lineage Breadcrumb Bar
+    crumb_chain = lineage_path(nodes, focus_id) if focus_id and focus_id in nodes else (["root"] if "root" in nodes else [])
+    for x in range(w):
+        char_grid[1][x] = " "
+        tag_grid[1][x] = "crumb"
+    cx_pos = 1
+    prefix_lbl = "PATH: "
+    for ch in prefix_lbl:
+        if cx_pos < w - 1:
+            char_grid[1][cx_pos] = ch
+            tag_grid[1][cx_pos] = "hud"
+            cx_pos += 1
+    for idx, cid in enumerate(crumb_chain):
+        if idx > 0:
+            sep = " › "
+            for ch in sep:
+                if cx_pos < w - 2:
+                    char_grid[1][cx_pos] = ch
+                    tag_grid[1][cx_pos] = "drop_hi"
+                    cx_pos += 1
+        cnode = nodes.get(cid) or {}
+        c_title = " ".join(str(cnode.get("title") or cid).split())[:14]
+        seg = f"★{cid}" if cid == crowned_id else (f"{cid}:{c_title}" if idx == len(crumb_chain) - 1 and c_title else cid)
+        if cx_pos + len(seg) >= w - 18:
+            break
+        seg_start = cx_pos
+        seg_tag = "gold" if cid in winning_spine else ("cyan" if cid == focus_id else "crumb")
+        for ch in seg:
+            char_grid[1][cx_pos] = ch
+            tag_grid[1][cx_pos] = seg_tag
+            cx_pos += 1
+        hit_rects[(seg_start, 1, len(seg), 1)] = cid
+    right_hint = "[F] Frame  [R] Reset"
+    if cx_pos + len(right_hint) + 2 < w:
+        rx0 = w - len(right_hint) - 1
+        for i, ch in enumerate(right_hint):
+            char_grid[1][rx0 + i] = ch
+            tag_grid[1][rx0 + i] = "hud"
+
+    sel_node = nodes.get(focus_id) if focus_id in nodes else None
     if status_banner.strip():
         info = f" {status_banner.strip()}"
         info_tag = "cyan"
     elif sel_node:
+        role = "HOVERED" if (hovered_id and focus_id == hovered_id) else "SELECTED"
         snip = " ".join(str(sel_node.get("snippet") or sel_node.get("prompt") or "").split())
-        info = f" SELECTED [{selected_id}] ({sel_node.get('status', 'active')}): {sel_node.get('title', '')}"
+        info = f" {role} [{focus_id}] ({sel_node.get('status', 'active')}): {sel_node.get('title', '')}"
         if snip:
             info += f" — {snip}"
-        info_tag = "gold" if sel_node.get("status") == "crowned" else "hud"
+        info_tag = "gold" if sel_node.get("status") == "crowned" else ("cyan" if role == "HOVERED" else "hud")
     else:
-        info = " Drag to orbit · Button3/Shift+Drag to pan · Wheel to zoom · Click any node to open"
+        info = " Drag to orbit · MMB/Shift+Drag to pan · Wheel to zoom · Hover/Click node to open"
         info_tag = "hud"
     for x, ch in enumerate(info[:w].ljust(w)):
         char_grid[h - 2][x] = ch
         tag_grid[h - 2][x] = info_tag
 
     footer = (
-        " [Drag] Orbit  [MMB/Shift+Drag] Pan  [Wheel/+-] Zoom  [Click Node] Open  "
-        "[R] Reset  [o] Auto  [1/2/3] View  [q] Quit"
+        " [Drag] Orbit  [MMB/Shift+Drag] Pan  [Wheel/+-] Zoom  [F] Frame  [R] Reset  "
+        "[o] Auto  [1/2/3] View  [q] Quit"
     )
     for x, ch in enumerate(footer[:w].ljust(w)):
         char_grid[h - 1][x] = ch
@@ -492,6 +883,8 @@ def render_3d_ansi(
     cam_dist: float = 9.8,
     pan: tuple[float, float, float] = (0.0, 0.0, 0.0),
     selected_id: str = "",
+    hovered_id: str = "",
+    anim_phase: float = 0.0,
     show_pruned: bool = True,
     auto_orbit: bool = False,
     filter_query: str = "",
@@ -510,6 +903,8 @@ def render_3d_ansi(
         cam_dist=cam_dist,
         pan=pan,
         selected_id=selected_id,
+        hovered_id=hovered_id,
+        anim_phase=anim_phase,
         show_pruned=show_pruned,
         auto_orbit=auto_orbit,
         filter_query=filter_query,
