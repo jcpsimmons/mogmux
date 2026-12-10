@@ -26,6 +26,7 @@ from mogmux.pet import (
     save_pet_enabled,
 )
 from mogmux.pet_eye import (
+    EYE_CALIBRATION_DISCLAIMER,
     EyeTrackRecorder,
     apply_calibration,
     compute_calibration_offset,
@@ -35,10 +36,13 @@ from mogmux.pet_eye import (
     list_eye_tracks,
     load_eye_track,
     load_pet_eye_config,
+    render_calibration_frame,
     resample_eye_samples,
     resolve_eye_track_path,
+    run_eye_calibration_tui,
     save_pet_eye_config,
 )
+from mogmux.zellij import build_new_pane_cmd
 
 
 class _RecordingStdin:
@@ -456,13 +460,8 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                 sent = [json.loads(line) for line in fake_overlay.stdin.lines]
                 self.assertEqual(sent[0]["eye_mode"], "follow")
                 self.assertFalse(sent[0]["eye_rec"])
-                self.assertTrue(sent[0]["eye_calibrating"])
-                self.assertGreaterEqual(sent[0]["eye_cal_progress"], 0.0)
-                self.assertLessEqual(sent[0]["eye_cal_progress"], 1.0)
                 # Alert mood keeps pet on the alert pane instead of following gaze
                 self.assertEqual(sent[1]["mood"], "alert")
-                self.assertFalse(sent[1]["eye_calibrating"])
-                self.assertEqual(sent[1]["eye_cal_progress"], 1.0)
                 cal_cfg = load_pet_eye_config("demo")
                 self.assertAlmostEqual(cal_cfg["cal_x"], 0.5, places=3)
                 self.assertAlmostEqual(cal_cfg["cal_y"], 0.5, places=3)
@@ -568,6 +567,96 @@ class TestPetEyeCLI(unittest.TestCase):
                 exp_payload = json.loads(out.getvalue())
                 self.assertTrue(exp_payload["ok"])
                 self.assertTrue(Path(exp_payload["files"][0]).is_file())
+
+    def test_zellij_calibration_tui_and_floating_pane_dispatch(self) -> None:
+        # 1. Floating pane command builder includes fullscreen 100%x100% + borderless flags
+        cmd = build_new_pane_cmd(
+            "demo",
+            ["mog", "pet", "eye", "calibrate", "--tui"],
+            name="eye-calibrate",
+            floating=True,
+            close_on_exit=True,
+            x=0,
+            y=0,
+            width="100%",
+            height="100%",
+            borderless=True,
+            pinned=True,
+            binary="/opt/homebrew/bin/zellij",
+        )
+        self.assertEqual(
+            cmd[:5],
+            ["/opt/homebrew/bin/zellij", "--session", "demo", "action", "new-pane"],
+        )
+        self.assertIn("--floating", cmd)
+        self.assertIn("--close-on-exit", cmd)
+        self.assertIn("100%", cmd)
+        self.assertIn("--borderless", cmd)
+        self.assertIn("--pinned", cmd)
+
+        # 2. Frame renderer paints true black screen, centered X, and fullscreen disclaimer
+        frame = render_calibration_frame(80, 24, progress=0.5)
+        self.assertIn("\x1b[48;2;0;0;0m", frame)
+        self.assertIn(EYE_CALIBRATION_DISCLAIMER, frame)
+        self.assertIn("██         ██", frame)
+        self.assertIn("50%", frame)
+
+        # 3. Non-TTY calibration TUI completes cleanly and restores terminal alt screen
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                stream = io.StringIO()
+                queued: list[tuple[str, float]] = []
+
+                def _queue_cal(sess: str, dur: float) -> None:
+                    queued.append((sess, dur))
+                    cfg = load_pet_eye_config(sess)
+                    cfg["cal_x"] = 0.12
+                    cfg["cal_y"] = -0.08
+                    save_pet_eye_config(sess, cfg)
+
+                rc = run_eye_calibration_tui(
+                    "demo",
+                    queue_calibrate_fn=_queue_cal,
+                    is_daemon_running_fn=lambda _s: True,
+                    settle_seconds=0.0,
+                    duration_seconds=0.1,
+                    hold_done_seconds=0.0,
+                    stream=stream,
+                )
+                self.assertEqual(rc, 0)
+                self.assertEqual(len(queued), 1)
+                rendered = stream.getvalue()
+                self.assertIn("\x1b[?1049h", rendered)
+                self.assertIn("\x1b[?1049l", rendered)
+                self.assertIn("CALIBRATED", rendered)
+
+                # 4. cmd_pet eye calibrate spawns 100%x100% borderless floating pane + disclaimer
+                parser = argparse.ArgumentParser()
+                configure_pet_parser(parser)
+                with mock.patch("mogmux.pet.new_pane", return_value=(True, "terminal_99")) as mock_np:
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = cmd_pet(parser.parse_args(["eye", "calibrate", "-s", "demo"]))
+                self.assertEqual(rc, 0)
+                self.assertIn(EYE_CALIBRATION_DISCLAIMER, out.getvalue())
+                mock_np.assert_called_once()
+                _, kwargs = mock_np.call_args
+                self.assertTrue(kwargs["floating"])
+                self.assertTrue(kwargs["close_on_exit"])
+                self.assertTrue(kwargs["borderless"])
+                self.assertTrue(kwargs["pinned"])
+                self.assertEqual(kwargs["width"], "100%")
+                self.assertEqual(kwargs["height"], "100%")
+
+                # 5. JSON mode returns disclaimer without opening a Zellij pane
+                with mock.patch("mogmux.pet.new_pane") as mock_np_json:
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = cmd_pet(parser.parse_args(["eye", "calibrate", "-s", "demo", "--json"]))
+                self.assertEqual(rc, 0)
+                mock_np_json.assert_not_called()
+                j_payload = json.loads(out.getvalue())
+                self.assertEqual(j_payload["disclaimer"], EYE_CALIBRATION_DISCLAIMER)
 
     @unittest.skipUnless(sys.platform == "darwin" and bool(shutil.which("swiftc")), "macOS swiftc required")
     def test_native_swift_binary_self_test_and_cameras(self) -> None:

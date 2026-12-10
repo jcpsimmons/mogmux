@@ -55,6 +55,7 @@ from mogmux.pet_quips import (
     total_quip_count,
 )
 from mogmux.pet_eye import (
+    EYE_CALIBRATION_DISCLAIMER,
     EYE_MODES,
     EXPORT_FORMATS,
     EyeTrackRecorder,
@@ -66,6 +67,7 @@ from mogmux.pet_eye import (
     list_eye_tracks,
     load_pet_eye_config,
     resolve_eye_track_path,
+    run_eye_calibration_tui,
     save_pet_eye_config,
 )
 from mogmux.state import (
@@ -75,7 +77,7 @@ from mogmux.state import (
     normalize_pane_id,
     state_dir,
 )
-from mogmux.zellij import list_panes, list_sessions, list_tabs
+from mogmux.zellij import list_panes, list_sessions, list_tabs, new_pane
 
 _PET_ACTIONS = (
     "status",
@@ -1177,8 +1179,8 @@ def run_pet_daemon(
     recent_raw_eye: list[dict[str, Any]] = []
     calibrating_started_at = -1.0
     calibrating_until = -1.0
-    calibrating_duration = 2.2
-    calibrating_settle = 0.45
+    calibrating_duration = 2.0
+    calibrating_settle = 0.35
     calibrating_samples: list[dict[str, Any]] = []
     eye_error_whispered = False
     eye_follow_x: float | None = None
@@ -1475,11 +1477,14 @@ def run_pet_daemon(
                     eye_error_whispered = False
                     sub = str(act.get("sub") or "status").strip().lower()
                     if sub == "calibrate":
+                        dur = max(0.35, min(10.0, float(act.get("duration") or 2.0)))
+                        calibrating_duration = dur
+                        calibrating_settle = min(0.35, dur * 0.2)
                         calibrating_started_at = now
-                        calibrating_until = now + calibrating_duration
+                        calibrating_until = now + dur
                         calibrating_samples = []
                         payload["whisper"] = "CALIBRATING..."
-                        payload["whisper_ttl"] = 2.0
+                        payload["whisper_ttl"] = dur + 1.0
                     elif sub in ("on", "eyes", "follow", "off"):
                         label_map = {
                             "on": "EYE TRACK ON",
@@ -1587,20 +1592,9 @@ def run_pet_daemon(
                 save_pet_eye_config(session, eye_cfg)
                 payload["whisper"] = "EYE CALIBRATED ★"
                 payload["whisper_ttl"] = 3.0
-                payload["eye_calibrating"] = False
-                payload["eye_cal_progress"] = 1.0
                 calibrating_started_at = -1.0
                 calibrating_until = -1.0
                 calibrating_samples = []
-            elif calibrating_until > 0:
-                payload["eye_calibrating"] = True
-                payload["eye_cal_progress"] = round(
-                    min(1.0, max(0.0, (now - calibrating_started_at) / calibrating_duration)),
-                    3,
-                )
-                payload["hide"] = False
-            else:
-                payload["eye_calibrating"] = False
 
             if eye_mode != "off":
                 payload["eye_mode"] = eye_mode
@@ -1671,10 +1665,7 @@ def run_pet_daemon(
             if stop_requested:
                 break
 
-            if calibrating_until > now:
-                time.sleep(0.06)
-            else:
-                time.sleep(0.1 if front_rect is not None else 0.3)
+            time.sleep(0.1 if (front_rect is not None or calibrating_until > now) else 0.3)
     finally:
         if eye_recorder is not None:
             try:
@@ -1847,12 +1838,70 @@ def _handle_pet_eye(
             save_pet_eye_config(session, eye_cfg)
             queue_pet_action(session, {"action": "eye", "sub": "reload"})
             msg = f"Reset eye calibration for {session!r}"
-        else:
-            queue_pet_action(session, {"action": "eye", "sub": "calibrate"})
-            msg = f"Queued eye calibration for {session!r} (look straight at screen)"
+            if use_json:
+                print(json.dumps({"ok": True, "session": session, "eye": eye_cfg, "message": msg}, indent=2))
+            else:
+                print(msg)
+            return 0
+
+        def _queue_cal(target_session: str, dur_sec: float = 2.0) -> None:
+            queue_pet_action(target_session, {"action": "eye", "sub": "calibrate", "duration": dur_sec})
+
+        def _daemon_up(target_session: str) -> bool:
+            return bool(_probe_pet_lock(target_session)[0])
+
+        if getattr(args, "tui", False):
+            return run_eye_calibration_tui(
+                session,
+                queue_calibrate_fn=_queue_cal,
+                is_daemon_running_fn=_daemon_up,
+            )
+
+        if not use_json and not getattr(args, "no_tui", False):
+            mog_bin = shutil.which("mog")
+            cal_cmd = [mog_bin] if mog_bin else [sys.executable, "-m", "mogmux"]
+            cal_cmd.extend(["pet", "eye", "calibrate", "--tui", "-s", session])
+            if config_override:
+                cal_cmd.extend(["--config", str(config_override)])
+            ok, pane_res = new_pane(
+                session,
+                cal_cmd,
+                name="eye-calibrate",
+                floating=True,
+                close_on_exit=True,
+                x=0,
+                y=0,
+                width="100%",
+                height="100%",
+                borderless=True,
+                pinned=True,
+            )
+            if ok:
+                print(EYE_CALIBRATION_DISCLAIMER)
+                print(f"Opened Zellij eye calibration pane ({pane_res}).")
+                return 0
+            _queue_cal(session, 2.0)
+            print(EYE_CALIBRATION_DISCLAIMER)
+            print(f"Queued eye calibration for {session!r} ({pane_res})")
+            return 0
+
+        _queue_cal(session, 2.0)
+        msg = f"Queued eye calibration for {session!r} (look straight at center X)"
         if use_json:
-            print(json.dumps({"ok": True, "session": session, "eye": eye_cfg, "message": msg}, indent=2))
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "session": session,
+                        "eye": eye_cfg,
+                        "disclaimer": EYE_CALIBRATION_DISCLAIMER,
+                        "message": msg,
+                    },
+                    indent=2,
+                )
+            )
         else:
+            print(EYE_CALIBRATION_DISCLAIMER)
             print(msg)
         return 0
 
@@ -2434,6 +2483,8 @@ def configure_pet_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     parser.add_argument("--flip-y", action="store_true", help="Flip vertical camera gaze axis")
     parser.add_argument("--width", type=int, default=1920, help="Export canvas width (default: 1920)")
     parser.add_argument("--height", type=int, default=1080, help="Export canvas height (default: 1080)")
+    parser.add_argument("--tui", action="store_true", help="Run fullscreen black X calibration TUI in current terminal")
+    parser.add_argument("--no-tui", action="store_true", help="Queue calibration without opening a Zellij calibration pane")
     return parser
 
 

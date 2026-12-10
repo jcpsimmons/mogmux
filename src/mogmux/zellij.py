@@ -363,6 +363,13 @@ def build_new_pane_cmd(
     in_place: bool = False,
     close_replaced_pane: bool = False,
     pane_id: str | None = None,
+    x: str | int | None = None,
+    y: str | int | None = None,
+    width: str | int | None = None,
+    height: str | int | None = None,
+    borderless: bool | None = None,
+    pinned: bool | None = None,
+    blocking: bool = False,
     binary: str | None = None,
 ) -> list[str]:
     """Build the ``zellij action new-pane`` command list."""
@@ -389,6 +396,20 @@ def build_new_pane_cmd(
         cmd.append("--close-replaced-pane")
     if pane_id is not None and str(pane_id).strip():
         cmd.extend(["--pane-id", str(pane_id).strip()])
+    if x is not None:
+        cmd.extend(["--x", str(x)])
+    if y is not None:
+        cmd.extend(["--y", str(y)])
+    if width is not None:
+        cmd.extend(["--width", str(width)])
+    if height is not None:
+        cmd.extend(["--height", str(height)])
+    if borderless is not None:
+        cmd.extend(["--borderless", "true" if borderless else "false"])
+    if pinned is not None:
+        cmd.extend(["--pinned", "true" if pinned else "false"])
+    if blocking:
+        cmd.append("--blocking")
     if command:
         cmd.append("--")
         cmd.extend(str(c) for c in command)
@@ -407,6 +428,13 @@ def new_pane(
     in_place: bool = False,
     close_replaced_pane: bool = False,
     pane_id: str | None = None,
+    x: str | int | None = None,
+    y: str | int | None = None,
+    width: str | int | None = None,
+    height: str | int | None = None,
+    borderless: bool | None = None,
+    pinned: bool | None = None,
+    blocking: bool = False,
 ) -> tuple[bool, str]:
     """Open a new Zellij pane via ``zellij action new-pane``.
 
@@ -424,6 +452,13 @@ def new_pane(
             in_place=in_place,
             close_replaced_pane=close_replaced_pane,
             pane_id=pane_id,
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            borderless=borderless,
+            pinned=pinned,
+            blocking=blocking,
         )
     except RuntimeError as exc:
         return False, str(exc)

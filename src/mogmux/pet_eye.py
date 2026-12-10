@@ -9,21 +9,32 @@ import html
 import json
 import math
 import os
+import select
 import shutil
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
+
+try:
+    import termios
+    import tty
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    termios = None  # type: ignore[assignment]
+    tty = None  # type: ignore[assignment]
 
 from mogmux.state import _safe_segment, log, state_dir
 
 EYE_TRACKER_SOURCE_PATH = Path(__file__).resolve().parent / "assets" / "pet_eye_tracker.swift"
 EYE_MODES: tuple[str, ...] = ("off", "eyes", "follow")
 EXPORT_FORMATS: tuple[str, ...] = ("json", "csv", "svg", "blender", "ae", "all")
+EYE_CALIBRATION_DISCLAIMER = (
+    "FULLSCREEN MODE ONLY — Terminal must be fullscreen to calibrate"
+)
 
 DEFAULT_EYE_CONFIG: dict[str, Any] = {
     "mode": "off",
@@ -973,3 +984,267 @@ def export_eye_track(
             written.append(dest)
 
     return written
+
+
+_BIG_X_ART: tuple[str, ...] = (
+    "██         ██",
+    "  ██     ██  ",
+    "    ██ ██    ",
+    "     ███     ",
+    "    ██ ██    ",
+    "  ██     ██  ",
+    "██         ██",
+)
+
+
+def _center_text(row: int, text: str, cols: int, color_seq: str) -> str:
+    clipped = text[: max(1, cols - 2)]
+    col = max(1, (cols - len(clipped)) // 2 + 1)
+    return f"\x1b[{row};{col}H\x1b[48;2;0;0;0m{color_seq}{clipped}\x1b[0m"
+
+
+def render_calibration_frame(
+    cols: int,
+    rows: int,
+    *,
+    progress: float = 0.0,
+    status: str = "",
+    done: bool = False,
+    disclaimer: str = EYE_CALIBRATION_DISCLAIMER,
+) -> str:
+    """Render one fullscreen pitch-black Zellij frame with centered X and disclaimer."""
+    w = max(20, int(cols))
+    h = max(10, int(rows))
+    prog = _clamp(float(progress), 0.0, 1.0)
+
+    black_bg = "\x1b[48;2;0;0;0m"
+    blank_row = " " * w
+    parts: list[str] = ["\x1b[H"]
+    for r in range(1, h + 1):
+        parts.append(f"\x1b[{r};1H{black_bg}{blank_row}")
+
+    cx = w // 2
+    cy = h // 2
+    white_bold = "\x1b[1;38;2;255;255;255m"
+    if h >= 14 and w >= 24:
+        top_r = max(2, cy - len(_BIG_X_ART) // 2)
+        left_c = max(1, cx - len(_BIG_X_ART[0]) // 2 + 1)
+        for idx, art_row in enumerate(_BIG_X_ART):
+            parts.append(f"\x1b[{top_r + idx};{left_c}H{black_bg}{white_bold}{art_row}\x1b[0m")
+        x_top = top_r
+        x_bot = top_r + len(_BIG_X_ART) - 1
+    else:
+        parts.append(f"\x1b[{cy};{cx}H{black_bg}{white_bold}X\x1b[0m")
+        x_top = cy
+        x_bot = cy
+
+    warn_row = max(1, x_top - 3)
+    parts.append(_center_text(warn_row, disclaimer, w, "\x1b[1;38;2;255;196;64m"))
+
+    status_label = status or ("CALIBRATED ★" if done else "LOOK AT THE X  •  CALIBRATING")
+    status_color = "\x1b[1;38;2;0;255;156m" if done else "\x1b[1;38;2;0;245;255m"
+    status_row = min(h - 2, x_bot + 2)
+    parts.append(_center_text(status_row, status_label, w, status_color))
+
+    bar_w = min(24, max(10, w - 14))
+    filled = int(round(prog * bar_w))
+    bar = "[" + ("█" * filled) + ("░" * (bar_w - filled)) + f"] {int(round(prog * 100.0)):3d}%"
+    bar_row = min(h - 1, status_row + 1)
+    parts.append(_center_text(bar_row, bar, w, "\x1b[38;2;168;216;255m"))
+
+    if h > bar_row:
+        parts.append(_center_text(h, "Esc / q to cancel  •  Enter to skip wait", w, "\x1b[38;2;120;135;155m"))
+    return "".join(parts)
+
+
+def _poll_tui_key(stdin_fd: int | None, timeout: float) -> str | None:
+    if stdin_fd is None:
+        if timeout > 0:
+            time.sleep(timeout)
+        return None
+    ready, _, _ = select.select([stdin_fd], [], [], max(0.0, timeout))
+    if not ready:
+        return None
+    try:
+        ch = os.read(stdin_fd, 8).decode("utf-8", errors="ignore")
+    except OSError:
+        return None
+    if not ch:
+        return None
+    if "\x1b" in ch or "\x03" in ch or "q" in ch.lower():
+        return "cancel"
+    if "\r" in ch or "\n" in ch or " " in ch:
+        return "skip"
+    return None
+
+
+def _sample_direct_calibration(
+    session: str,
+    duration_seconds: float,
+    base_dir: Path | str | None,
+) -> tuple[float, float] | None:
+    bin_path = ensure_eye_tracker_binary()
+    if bin_path is None:
+        return None
+    eye_cfg = load_pet_eye_config(session, base_dir)
+    cmd = [str(bin_path), "--fps", str(float(eye_cfg.get("fps") or 15.0))]
+    cam = str(eye_cfg.get("camera") or "").strip()
+    if cam:
+        cmd.extend(["--camera", cam])
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+    except OSError:
+        return None
+    collected: list[dict[str, Any]] = []
+    deadline = time.monotonic() + max(0.2, duration_seconds)
+    buf = ""
+    try:
+        fd = proc.stdout.fileno() if proc.stdout else None
+        while time.monotonic() < deadline and fd is not None:
+            ready, _, _ = select.select([fd], [], [], 0.05)
+            if not ready:
+                continue
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                break
+            buf += chunk.decode("utf-8", errors="replace")
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                try:
+                    sample = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(sample, dict) and sample.get("detected") and "gaze_x" in sample:
+                    collected.append(sample)
+    finally:
+        try:
+            proc.terminate()
+            proc.wait(timeout=1.0)
+        except Exception:
+            pass
+        if proc.stdout:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
+
+    if not collected:
+        return None
+    cal_x, cal_y = compute_calibration_offset(
+        collected,
+        flip_x=bool(eye_cfg.get("flip_x")),
+        flip_y=bool(eye_cfg.get("flip_y")),
+    )
+    eye_cfg["cal_x"] = cal_x
+    eye_cfg["cal_y"] = cal_y
+    save_pet_eye_config(session, eye_cfg, base_dir)
+    return (cal_x, cal_y)
+
+
+def run_eye_calibration_tui(
+    session: str,
+    *,
+    queue_calibrate_fn: Callable[[str, float], Any],
+    is_daemon_running_fn: Callable[[str], bool] | None = None,
+    base_dir: Path | str | None = None,
+    settle_seconds: float = 1.2,
+    duration_seconds: float = 2.0,
+    hold_done_seconds: float = 0.65,
+    stream: Any = None,
+) -> int:
+    """Display a Zellij floating-pane pitch-black calibration screen with centered X."""
+    out = stream if stream is not None else sys.stdout
+    stdin_fd: int | None = None
+    saved_termios: Any = None
+    if termios is not None and tty is not None:
+        try:
+            if sys.stdin.isatty():
+                stdin_fd = sys.stdin.fileno()
+                saved_termios = termios.tcgetattr(stdin_fd)
+                tty.setcbreak(stdin_fd)
+        except Exception:
+            stdin_fd = None
+            saved_termios = None
+
+    def _draw(progress: float, status: str, *, done: bool = False) -> None:
+        tsize = shutil.get_terminal_size(fallback=(100, 32))
+        frame = render_calibration_frame(
+            tsize.columns,
+            tsize.lines,
+            progress=progress,
+            status=status,
+            done=done,
+        )
+        out.write(frame)
+        out.flush()
+
+    try:
+        out.write("\x1b[?1049h\x1b[?25l\x1b[48;2;0;0;0m\x1b[2J")
+        out.flush()
+
+        # Phase 1: Focus settle countdown on the X
+        settle_end = time.monotonic() + max(0.0, settle_seconds)
+        while True:
+            rem = settle_end - time.monotonic()
+            if rem <= 0:
+                break
+            _draw(0.0, f"LOOK AT THE X IN THE CENTER  •  STARTING IN {rem:.1f}s")
+            key = _poll_tui_key(stdin_fd, min(0.08, rem))
+            if key == "cancel":
+                return 1
+            if key == "skip":
+                break
+
+        # Phase 2: Run calibration capture via daemon or direct fallback
+        before_cfg = load_pet_eye_config(session, base_dir)
+        before_ts = float(before_cfg.get("updated_at") or 0.0)
+        daemon_up = True if is_daemon_running_fn is None else bool(is_daemon_running_fn(session))
+
+        if daemon_up:
+            queue_calibrate_fn(session, duration_seconds)
+            cap_start = time.monotonic()
+            cap_end = cap_start + max(0.15, duration_seconds)
+            while True:
+                now_t = time.monotonic()
+                frac = _clamp((now_t - cap_start) / max(0.1, duration_seconds), 0.0, 0.99)
+                _draw(frac, "HOLD STEADY ON THE X  •  CALIBRATING")
+                cur_ts = float(load_pet_eye_config(session, base_dir).get("updated_at") or 0.0)
+                if cur_ts > before_ts and (now_t - cap_start) >= min(0.4, duration_seconds * 0.5):
+                    break
+                if now_t >= cap_end:
+                    break
+                key = _poll_tui_key(stdin_fd, 0.08)
+                if key == "cancel":
+                    return 1
+        else:
+            _draw(0.25, "SAMPLING DIRECTLY FROM CAMERA  •  HOLD STEADY ON X")
+            _sample_direct_calibration(session, duration_seconds, base_dir)
+
+        after_cfg = load_pet_eye_config(session, base_dir)
+        _draw(
+            1.0,
+            f"CALIBRATED ★  (cal_x={after_cfg['cal_x']:+.3f}, cal_y={after_cfg['cal_y']:+.3f})",
+            done=True,
+        )
+        if hold_done_seconds > 0:
+            time.sleep(hold_done_seconds)
+        return 0
+    finally:
+        if saved_termios is not None and stdin_fd is not None and termios is not None:
+            try:
+                termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_termios)
+            except Exception:
+                pass
+        try:
+            out.write("\x1b[0m\x1b[?25h\x1b[?1049l")
+            out.flush()
+        except Exception:
+            pass

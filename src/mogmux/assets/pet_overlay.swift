@@ -48,8 +48,6 @@ struct PetCommand: Decodable {
     let eyeWink: String?
     let eyeMode: String?
     let eyeRec: Bool?
-    let eyeCalibrating: Bool?
-    let eyeCalProgress: Double?
 }
 
 struct TrailPoint {
@@ -691,82 +689,6 @@ private let startleFrame: [String] = [
 final class OverlayWindow: NSWindow {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
-}
-
-final class EyeCalibrationCanvasView: NSView {
-    var showTarget: Bool = true
-    var progress: Double = 0.0
-    var phase: Double = 0.0
-
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.setFillColor(CGColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 1.0))
-        ctx.fill(bounds)
-
-        guard showTarget else { return }
-
-        let cx = bounds.midX
-        let cy = bounds.midY
-        let clampedProg = max(0.0, min(1.0, progress))
-        let pulse = 0.72 + 0.28 * sin(phase * 6.0)
-
-        // Subtle outer reticle ring
-        let ringR: CGFloat = 68.0
-        ctx.saveGState()
-        ctx.setStrokeColor(CGColor(srgbRed: 0.10, green: 0.28, blue: 0.36, alpha: 0.75))
-        ctx.setLineWidth(3.0)
-        ctx.strokeEllipse(in: CGRect(x: cx - ringR, y: cy - ringR, width: ringR * 2.0, height: ringR * 2.0))
-
-        // Clockwise lock-on progress arc (in flipped coords, -pi/2 is top)
-        if clampedProg > 0.005 {
-            let startAngle = -CGFloat.pi * 0.5
-            let endAngle = startAngle + CGFloat(clampedProg) * (2.0 * CGFloat.pi)
-            ctx.setStrokeColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: CGFloat(0.85 * pulse)))
-            ctx.setLineWidth(4.5)
-            ctx.setLineCap(.round)
-            ctx.addArc(center: CGPoint(x: cx, y: cy), radius: ringR, startAngle: startAngle, endAngle: endAngle, clockwise: false)
-            ctx.strokePath()
-        }
-
-        // High-contrast centered X target (glow + crisp white core)
-        let arm: CGFloat = 34.0
-        ctx.setLineCap(.round)
-        ctx.setStrokeColor(CGColor(srgbRed: 0.0, green: 0.96, blue: 1.0, alpha: CGFloat(0.45 * pulse)))
-        ctx.setLineWidth(11.0)
-        ctx.move(to: CGPoint(x: cx - arm, y: cy - arm))
-        ctx.addLine(to: CGPoint(x: cx + arm, y: cy + arm))
-        ctx.move(to: CGPoint(x: cx + arm, y: cy - arm))
-        ctx.addLine(to: CGPoint(x: cx - arm, y: cy + arm))
-        ctx.strokePath()
-
-        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
-        ctx.setLineWidth(5.5)
-        ctx.move(to: CGPoint(x: cx - arm, y: cy - arm))
-        ctx.addLine(to: CGPoint(x: cx + arm, y: cy + arm))
-        ctx.move(to: CGPoint(x: cx + arm, y: cy - arm))
-        ctx.addLine(to: CGPoint(x: cx - arm, y: cy + arm))
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        // Crisp prompt beneath the X
-        let pct = Int(round(clampedProg * 100.0))
-        let caption = "LOOK AT THE X  •  CALIBRATING \(pct)%"
-        let font = PetCanvasView.resolveBadgeFont(size: 16.0)
-        let para = NSMutableParagraphStyle()
-        para.alignment = .center
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor(srgbRed: 0.72, green: 0.95, blue: 1.0, alpha: 0.92),
-            .paragraphStyle: para,
-        ]
-        (caption as NSString).draw(
-            in: CGRect(x: cx - 260.0, y: cy + ringR + 28.0, width: 520.0, height: 28.0),
-            withAttributes: attrs
-        )
-    }
 }
 
 final class PetCanvasView: NSView {
@@ -3608,103 +3530,6 @@ final class PetOverlayController {
     private var lastEyeWinkAt: Double = -10.0
     private var prevEyeWink: String? = nil
 
-    // Fullscreen black calibration overlay state
-    private var calWindows: [OverlayWindow] = []
-    private var eyeCalCanvas: EyeCalibrationCanvasView? = nil
-    private var eyeCalibrating: Bool = false
-    private var eyeCalProgress: Double = 0.0
-    private var eyeCalLastHeartbeatPhase: Double = -10.0
-
-    private func preferredCalibrationScreen() -> NSScreen? {
-        let screens = NSScreen.screens
-        guard !screens.isEmpty else { return nil }
-        let primaryHeight = Double(screens[0].frame.height)
-        if let rect = winRect {
-            let midX = rect.0 + rect.2 * 0.5
-            let midYAppKit = primaryHeight - (rect.1 + rect.3 * 0.5)
-            let pt = NSPoint(x: midX, y: midYAppKit)
-            if let hit = screens.first(where: { $0.frame.contains(pt) }) {
-                return hit
-            }
-        }
-        return NSScreen.main ?? screens[0]
-    }
-
-    private func showCalibrationOverlay(progress: Double) {
-        let screens = NSScreen.screens
-        guard !screens.isEmpty else { return }
-        let targetScreen = preferredCalibrationScreen()
-
-        if calWindows.count != screens.count {
-            hideCalibrationOverlay()
-            var created: [OverlayWindow] = []
-            for scr in screens {
-                let win = OverlayWindow(
-                    contentRect: scr.frame,
-                    styleMask: .borderless,
-                    backing: .buffered,
-                    defer: false
-                )
-                win.isOpaque = true
-                win.backgroundColor = .black
-                win.hasShadow = false
-                win.ignoresMouseEvents = true
-                win.level = .screenSaver
-                win.collectionBehavior = [
-                    .canJoinAllSpaces,
-                    .stationary,
-                    .ignoresCycle,
-                    .fullScreenAuxiliary,
-                ]
-                win.isReleasedWhenClosed = false
-                let isTarget = (scr == targetScreen)
-                let view = EyeCalibrationCanvasView(
-                    frame: NSRect(x: 0, y: 0, width: scr.frame.width, height: scr.frame.height)
-                )
-                view.showTarget = isTarget
-                view.progress = progress
-                view.phase = canvas.phase
-                win.contentView = view
-                win.setFrame(scr.frame, display: true)
-                win.orderFrontRegardless()
-                if isTarget {
-                    eyeCalCanvas = view
-                }
-                created.append(win)
-            }
-            calWindows = created
-        } else {
-            for (idx, win) in calWindows.enumerated() {
-                let scr = screens[idx]
-                let isTarget = (scr == targetScreen)
-                if let view = win.contentView as? EyeCalibrationCanvasView {
-                    view.showTarget = isTarget
-                    view.progress = progress
-                    view.phase = canvas.phase
-                    view.frame = NSRect(x: 0, y: 0, width: scr.frame.width, height: scr.frame.height)
-                    view.needsDisplay = true
-                    if isTarget {
-                        eyeCalCanvas = view
-                    }
-                }
-                win.setFrame(scr.frame, display: false)
-                if !win.isVisible {
-                    win.orderFrontRegardless()
-                }
-            }
-        }
-    }
-
-    private func hideCalibrationOverlay() {
-        eyeCalibrating = false
-        eyeCalProgress = 0.0
-        eyeCalCanvas = nil
-        for win in calWindows {
-            win.orderOut(nil)
-        }
-        calWindows.removeAll(keepingCapacity: true)
-    }
-
     private static func makeAuxWindow(size: Double) -> OverlayWindow {
         let win = OverlayWindow(
             contentRect: NSRect(x: 0, y: 0, width: size, height: size),
@@ -3787,23 +3612,7 @@ final class PetOverlayController {
     }
 
     func apply(_ cmd: PetCommand) {
-        if let cal = cmd.eyeCalibrating {
-            if cal {
-                eyeCalibrating = true
-                eyeCalLastHeartbeatPhase = canvas.phase
-                if let p = cmd.eyeCalProgress, p.isFinite {
-                    eyeCalProgress = max(0.0, min(1.0, p))
-                }
-                showCalibrationOverlay(progress: eyeCalProgress)
-            } else if eyeCalibrating || !calWindows.isEmpty {
-                hideCalibrationOverlay()
-            }
-        }
-
         if cmd.hide == true {
-            if cmd.eyeCalibrating != true && (eyeCalibrating || !calWindows.isEmpty) {
-                hideCalibrationOverlay()
-            }
             trail.removeAll(keepingCapacity: true)
             canvas.trail = []
             cancelToy(emitDone: false)
@@ -4407,26 +4216,10 @@ final class PetOverlayController {
     }
 
     private func step() {
-        if eyeCalibrating {
-            canvas.phase += 1.0 / 45.0
-            if (canvas.phase - eyeCalLastHeartbeatPhase) > 5.0 {
-                hideCalibrationOverlay()
-            } else if let calView = eyeCalCanvas {
-                calView.phase = canvas.phase
-                calView.progress = eyeCalProgress
-                calView.needsDisplay = true
-            }
-            if isHidden || !hasPosition {
-                return
-            }
-        }
-
         guard !isHidden, hasPosition else { return }
 
         tickCount += 1
-        if !eyeCalibrating {
-            canvas.phase += 1.0 / 45.0
-        }
+        canvas.phase += 1.0 / 45.0
         let nowPhase = canvas.phase
         let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1080.0)
         canvas.animElapsed = max(0.0, nowPhase - animStartedAt)
