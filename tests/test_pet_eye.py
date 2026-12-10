@@ -1,0 +1,585 @@
+"""Tests for CyberPet camera eye tracking, recording, animation export, and daemon bridge."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import csv
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from mogmux.config import DEFAULT_CONFIG
+from mogmux.pet import (
+    cmd_pet,
+    configure_pet_parser,
+    queue_pet_action,
+    run_pet_daemon,
+    save_pet_enabled,
+)
+from mogmux.pet_eye import (
+    EyeTrackRecorder,
+    apply_calibration,
+    compute_calibration_offset,
+    ensure_eye_tracker_binary,
+    export_eye_track,
+    list_cameras,
+    list_eye_tracks,
+    load_eye_track,
+    load_pet_eye_config,
+    resample_eye_samples,
+    resolve_eye_track_path,
+    save_pet_eye_config,
+)
+
+
+class _RecordingStdin:
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.closed = False
+
+    def write(self, data: str) -> int:
+        self.lines.append(data)
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakeOverlayProc:
+    def __init__(self) -> None:
+        self.stdin = _RecordingStdin()
+        self.stdout = io.StringIO("")
+        self.returncode: int | None = None
+        self.terminated = False
+        self.waited = False
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self.returncode = 0
+
+    def kill(self) -> None:
+        self.returncode = -9
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.waited = True
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
+
+class _FakeEyeProc:
+    """In-memory NDJSON stdout fake for the Swift eye tracker subprocess."""
+
+    def __init__(self, payloads: list[dict[str, object]]) -> None:
+        raw = "\n".join(json.dumps(p) for p in payloads) + ("\n" if payloads else "")
+        self.stdout = io.StringIO(raw)
+        self.returncode: int | None = None
+        self.terminated = False
+        self.waited = False
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self.returncode = 0
+
+    def kill(self) -> None:
+        self.returncode = -9
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.waited = True
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
+
+class TestPetEyeConfigAndCalibration(unittest.TestCase):
+    def test_config_roundtrip_and_calibration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            default_cfg = load_pet_eye_config("demo", base_dir=base)
+            self.assertEqual(default_cfg["mode"], "off")
+            self.assertTrue(default_cfg["record"])
+
+            saved = dict(default_cfg)
+            saved["mode"] = "follow"
+            saved["camera"] = "Studio Display"
+            saved["fps"] = 24.0
+            saved["flip_x"] = True
+            save_pet_eye_config("demo", saved, base_dir=base)
+
+            reloaded = load_pet_eye_config("demo", base_dir=base)
+            self.assertEqual(reloaded["mode"], "follow")
+            self.assertEqual(reloaded["camera"], "Studio Display")
+            self.assertEqual(reloaded["fps"], 24.0)
+            self.assertTrue(reloaded["flip_x"])
+
+            # Compute median zero offset while ignoring detected=False rows
+            samples = [
+                {"detected": False, "raw_gaze_x": 0.9, "raw_gaze_y": 0.9},
+                {"detected": True, "raw_gaze_x": 0.2, "raw_gaze_y": -0.1},
+                {"detected": True, "raw_gaze_x": 0.22, "raw_gaze_y": -0.12},
+                {"detected": True, "raw_gaze_x": 0.24, "raw_gaze_y": -0.14},
+            ]
+            cal_x, cal_y = compute_calibration_offset(samples, flip_x=False, flip_y=False)
+            self.assertAlmostEqual(cal_x, 0.22, places=3)
+            self.assertAlmostEqual(cal_y, -0.12, places=3)
+
+            gx, gy, nx, ny = apply_calibration(
+                0.22,
+                -0.12,
+                {"cal_x": cal_x, "cal_y": cal_y, "gain_x": 1.25, "gain_y": 1.25},
+            )
+            self.assertAlmostEqual(gx, 0.0, places=4)
+            self.assertAlmostEqual(gy, 0.0, places=4)
+            self.assertAlmostEqual(nx, 0.5, places=4)
+            self.assertAlmostEqual(ny, 0.5, places=4)
+
+            # Flip X + clamping bounds
+            fx, fy, fnx, fny = apply_calibration(
+                0.9,
+                0.8,
+                {"flip_x": True, "flip_y": True, "cal_x": 0.0, "cal_y": 0.0, "gain_x": 2.0, "gain_y": 2.0},
+            )
+            self.assertEqual(fx, -1.0)
+            self.assertEqual(fy, -1.0)
+            self.assertEqual(fnx, 0.0)
+            self.assertEqual(fny, 1.0)
+
+
+class TestEyeTrackRecorderAndExports(unittest.TestCase):
+    def _sample_sequence(self) -> list[dict[str, object]]:
+        return [
+            {
+                "ts": 100.0,
+                "detected": True,
+                "gaze_x": -0.6,
+                "gaze_y": 0.4,
+                "nx": 0.2,
+                "ny": 0.3,
+                "head_yaw": -10.0,
+                "head_pitch": 5.0,
+                "head_roll": 1.0,
+                "left_ear": 0.31,
+                "right_ear": 0.30,
+                "blink": False,
+                "wink": None,
+            },
+            # Held blink across 3 samples must count as 1 rising-edge blink
+            {
+                "ts": 100.1,
+                "detected": True,
+                "gaze_x": -0.2,
+                "gaze_y": 0.2,
+                "nx": 0.4,
+                "ny": 0.4,
+                "head_yaw": -4.0,
+                "head_pitch": 2.0,
+                "head_roll": 0.5,
+                "left_ear": 0.09,
+                "right_ear": 0.10,
+                "blink": True,
+                "wink": None,
+            },
+            {
+                "ts": 100.2,
+                "detected": True,
+                "gaze_x": 0.0,
+                "gaze_y": 0.0,
+                "nx": 0.5,
+                "ny": 0.5,
+                "head_yaw": 0.0,
+                "head_pitch": 0.0,
+                "head_roll": 0.0,
+                "left_ear": 0.11,
+                "right_ear": 0.12,
+                "blink": True,
+                "wink": None,
+            },
+            {
+                "ts": 100.3,
+                "detected": True,
+                "gaze_x": 0.2,
+                "gaze_y": -0.2,
+                "nx": 0.6,
+                "ny": 0.6,
+                "head_yaw": 4.0,
+                "head_pitch": -2.0,
+                "head_roll": -0.5,
+                "left_ear": 0.10,
+                "right_ear": 0.10,
+                "blink": True,
+                "wink": None,
+            },
+            # Held wink across 2 samples must count as 1 wink
+            {
+                "ts": 100.4,
+                "detected": True,
+                "gaze_x": 0.6,
+                "gaze_y": -0.4,
+                "nx": 0.8,
+                "ny": 0.7,
+                "head_yaw": 10.0,
+                "head_pitch": -5.0,
+                "head_roll": -1.0,
+                "left_ear": 0.08,
+                "right_ear": 0.30,
+                "blink": False,
+                "wink": "left",
+            },
+            {
+                "ts": 100.5,
+                "detected": True,
+                "gaze_x": 0.8,
+                "gaze_y": -0.6,
+                "nx": 0.9,
+                "ny": 0.8,
+                "head_yaw": 12.0,
+                "head_pitch": -6.0,
+                "head_roll": -1.2,
+                "left_ear": 0.09,
+                "right_ear": 0.31,
+                "blink": False,
+                "wink": "left",
+            },
+        ]
+
+    def test_recorder_roundtrip_and_crash_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            rec = EyeTrackRecorder("demo", camera="Studio Display", fps=15.0, base_dir=base, flush_every=2)
+            rec.start(started_at=100.0)
+            for s in self._sample_sequence():
+                rec.record(s)
+            summary = rec.finish(ended_at=100.5)
+
+            self.assertEqual(summary["sample_count"], 6)
+            self.assertEqual(summary["detected_count"], 6)
+            self.assertEqual(summary["blink_count"], 1)
+            self.assertEqual(summary["wink_count"], 1)
+            self.assertEqual(summary["left_wink_count"], 1)
+            self.assertEqual(summary["right_wink_count"], 0)
+            self.assertAlmostEqual(summary["duration"], 0.5, places=3)
+
+            loaded = load_eye_track(rec.path)
+            self.assertTrue(loaded["summary"]["complete"])
+            self.assertEqual(len(loaded["samples"]), 6)
+            self.assertEqual(loaded["summary"]["blink_count"], 1)
+
+            # Simulate mid-session crash without footer and with a corrupt trailing JSON line
+            raw_lines = rec.path.read_text(encoding="utf-8").splitlines()
+            crashed_path = rec.path.with_name("crashed.jsonl")
+            crashed_path.write_text("\n".join(raw_lines[:-1] + ['{"type":"sample","broken']) + "\n", encoding="utf-8")
+
+            recovered = load_eye_track(crashed_path)
+            self.assertFalse(recovered["summary"]["complete"])
+            self.assertEqual(len(recovered["samples"]), 6)
+            self.assertEqual(recovered["summary"]["blink_count"], 1)
+            self.assertEqual(recovered["summary"]["wink_count"], 1)
+
+            tracks = list_eye_tracks(base_dir=base, session="demo")
+            self.assertEqual(len(tracks), 2)
+            latest = resolve_eye_track_path("latest", base_dir=base, session="demo")
+            self.assertIsNotNone(latest)
+
+    def test_resample_and_all_exporters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            rec = EyeTrackRecorder("demo", camera="Cam", fps=10.0, base_dir=base)
+            rec.start(started_at=200.0)
+            rec.record({"ts": 200.0, "detected": True, "gaze_x": -1.0, "gaze_y": 0.0, "nx": 0.0, "ny": 0.5, "head_yaw": -10.0, "head_pitch": 0.0, "head_roll": 0.0, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None})
+            rec.record({"ts": 200.25, "detected": True, "gaze_x": 0.0, "gaze_y": 0.5, "nx": 0.5, "ny": 0.25, "head_yaw": 0.0, "head_pitch": 4.0, "head_roll": 0.0, "left_ear": 0.08, "right_ear": 0.09, "blink": True, "wink": None})
+            rec.record({"ts": 200.5, "detected": True, "gaze_x": 1.0, "gaze_y": 0.0, "nx": 1.0, "ny": 0.5, "head_yaw": 10.0, "head_pitch": 0.0, "head_roll": 0.0, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": "right"})
+            rec.finish(ended_at=200.5)
+
+            loaded = load_eye_track(rec.path)
+            resampled = resample_eye_samples(loaded["samples"], fps=20.0)
+            self.assertEqual(len(resampled), 11)
+            self.assertAlmostEqual(resampled[0]["gaze_x"], -1.0, places=3)
+            self.assertAlmostEqual(resampled[5]["gaze_x"], 0.0, places=2)
+            self.assertAlmostEqual(resampled[-1]["gaze_x"], 1.0, places=3)
+            self.assertTrue(any(f["blink"] for f in resampled))
+            self.assertTrue(any(f["wink"] == "right" for f in resampled))
+
+            out_dir = base / "exports"
+            written = export_eye_track(rec.path, fmt="all", out_dir=out_dir, fps=30.0, width=1280, height=720)
+            self.assertEqual(len(written), 5)
+            by_suffix = {"".join(p.suffixes): p for p in written}
+
+            # 1. JSON
+            json_data = json.loads(by_suffix[".json"].read_text(encoding="utf-8"))
+            self.assertEqual(json_data["meta"]["format"], "mogmux.eye_track.v1")
+            self.assertEqual(json_data["meta"]["fps"], 30.0)
+            self.assertGreaterEqual(len(json_data["frames"]), 15)
+
+            # 2. CSV
+            with by_suffix[".csv"].open("r", encoding="utf-8", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertEqual(len(rows), len(json_data["frames"]))
+            self.assertIn("gaze_x", rows[0])
+
+            # 3. SVG
+            svg_text = by_suffix[".svg"].read_text(encoding="utf-8")
+            self.assertIn("<svg", svg_text)
+            self.assertIn("<polyline", svg_text)
+            self.assertIn("MOGMUX EYE TRACK", svg_text)
+
+            # 4. Blender Python script must parse cleanly via ast.parse
+            blender_src = by_suffix[".blender.py"].read_text(encoding="utf-8")
+            ast.parse(blender_src)
+            self.assertIn("MOGMUX_GazeTarget", blender_src)
+            self.assertIn("MOGMUX_HeadPose", blender_src)
+
+            # 5. After Effects ExtendScript JSX
+            ae_src = by_suffix[".ae.jsx"].read_text(encoding="utf-8")
+            self.assertIn('app.beginUndoGroup("Import Mogmux Eye Track")', ae_src)
+            self.assertIn("MOGMUX Gaze Target", ae_src)
+
+
+class TestPetDaemonEyeIntegration(unittest.TestCase):
+    def test_daemon_eyes_mode_records_and_forwards_gaze(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pet_enabled("demo", True)
+                save_pet_eye_config(
+                    "demo",
+                    {"mode": "eyes", "record": True, "cal_x": 0.0, "cal_y": 0.0, "gain_x": 1.0, "gain_y": 1.0},
+                )
+                fake_overlay = _FakeOverlayProc()
+                fake_eye = _FakeEyeProc(
+                    [
+                        {"ts": 100.0, "detected": True, "gaze_x": 0.45, "gaze_y": -0.25, "nx": 0.725, "ny": 0.625, "head_yaw": 4.0, "head_pitch": -2.0, "head_roll": 0.0, "left_ear": 0.08, "right_ear": 0.30, "blink": False, "wink": "left"},
+                        {"ts": 100.1, "detected": True, "gaze_x": -0.35, "gaze_y": 0.5, "nx": 0.325, "ny": 0.25, "head_yaw": -3.0, "head_pitch": 3.0, "head_roll": 0.0, "left_ear": 0.10, "right_ear": 0.11, "blink": True, "wink": None},
+                    ]
+                )
+                panes = [{"id": 1, "is_plugin": False, "is_focused": True, "pane_x": 0, "pane_y": 0, "pane_width": 80, "pane_height": 24}]
+                times = iter([10.0, 10.2, 10.4, 10.6, 10.8])
+                with (
+                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 700.0)),
+                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("mogmux.pet.list_panes", return_value=panes),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 11.0)),
+                    mock.patch("mogmux.pet.time.sleep"),
+                ):
+                    rc = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=2,
+                        spawn_overlay_fn=lambda _p: fake_overlay,
+                        binary_path=Path("/fake/pet"),
+                        spawn_eye_fn=lambda _p, _cfg: fake_eye,
+                        eye_binary_path=Path("/fake/eye"),
+                    )
+
+                self.assertEqual(rc, 0)
+                self.assertTrue(fake_eye.terminated or fake_eye.waited)
+                sent = [json.loads(line) for line in fake_overlay.stdin.lines]
+                self.assertEqual(sent[0]["eye_mode"], "eyes")
+                self.assertTrue(sent[0]["eye_rec"])
+                self.assertAlmostEqual(sent[0]["eye_gaze_x"], -0.35, places=3)
+                self.assertTrue(sent[0]["eye_blink"])
+
+                tracks = list_eye_tracks(session="demo")
+                self.assertEqual(len(tracks), 1)
+                self.assertEqual(tracks[0]["sample_count"], 2)
+                self.assertEqual(tracks[0]["blink_count"], 1)
+                self.assertEqual(tracks[0]["wink_count"], 1)
+                self.assertTrue(tracks[0]["complete"])
+
+    def test_daemon_follow_mode_and_alert_priority_and_calibration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pet_enabled("demo", True)
+                save_pet_eye_config(
+                    "demo",
+                    {"mode": "follow", "record": False, "cal_x": 0.0, "cal_y": 0.0, "gain_x": 1.0, "gain_y": 1.0},
+                )
+                queue_pet_action("demo", {"action": "eye", "sub": "calibrate"})
+                fake_overlay = _FakeOverlayProc()
+                fake_eye = _FakeEyeProc(
+                    [
+                        {"ts": 10.0, "detected": True, "gaze_x": 0.5, "gaze_y": 0.5, "nx": 0.75, "ny": 0.25, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None},
+                    ]
+                )
+                panes = [
+                    {"id": 1, "is_plugin": False, "is_focused": True, "pane_x": 0, "pane_y": 0, "pane_width": 40, "pane_height": 24},
+                    {"id": 2, "is_plugin": False, "is_focused": False, "pane_x": 40, "pane_y": 0, "pane_width": 40, "pane_height": 24},
+                ]
+                states_seq = [
+                    [],  # idle -> follow steers toward gaze (nx=0.75, ny=0.25)
+                    [{"pane_id": "2", "status": "waiting"}],  # alert overrides follow
+                    [],
+                ]
+                # First monotonic() initializes last_session_ts; then iter 0 (10.0), iter 1 (11.0)
+                times = iter([9.0, 10.0, 11.0, 12.0])
+                with (
+                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
+                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("mogmux.pet.list_panes", return_value=panes),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", side_effect=states_seq),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
+                    mock.patch("mogmux.pet.time.sleep"),
+                ):
+                    rc = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=2,
+                        spawn_overlay_fn=lambda _p: fake_overlay,
+                        binary_path=Path("/fake/pet"),
+                        spawn_eye_fn=lambda _p, _cfg: fake_eye,
+                        eye_binary_path=Path("/fake/eye"),
+                    )
+
+                self.assertEqual(rc, 0)
+                sent = [json.loads(line) for line in fake_overlay.stdin.lines]
+                self.assertEqual(sent[0]["eye_mode"], "follow")
+                self.assertFalse(sent[0]["eye_rec"])
+                # Alert mood keeps pet on the alert pane instead of following gaze
+                self.assertEqual(sent[1]["mood"], "alert")
+                cal_cfg = load_pet_eye_config("demo")
+                self.assertAlmostEqual(cal_cfg["cal_x"], 0.5, places=3)
+                self.assertAlmostEqual(cal_cfg["cal_y"], 0.5, places=3)
+
+    def test_daemon_camera_permission_error_resets_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pet_enabled("demo", True)
+                save_pet_eye_config("demo", {"mode": "eyes", "record": False})
+                fake_overlay = _FakeOverlayProc()
+                fake_eye = _FakeEyeProc(
+                    [{"error": "camera_permission_denied", "message": "Denied"}]
+                )
+                panes = [{"id": 1, "is_plugin": False, "is_focused": True, "pane_x": 0, "pane_y": 0, "pane_width": 80, "pane_height": 24}]
+                with (
+                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
+                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("mogmux.pet.list_panes", return_value=panes),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=[10.0, 10.2, 10.4, 10.6]),
+                    mock.patch("mogmux.pet.time.sleep"),
+                ):
+                    rc = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=1,
+                        spawn_overlay_fn=lambda _p: fake_overlay,
+                        binary_path=Path("/fake/pet"),
+                        spawn_eye_fn=lambda _p, _cfg: fake_eye,
+                        eye_binary_path=Path("/fake/eye"),
+                    )
+
+                self.assertEqual(rc, 0)
+                sent = [json.loads(line) for line in fake_overlay.stdin.lines]
+                self.assertIn("camera_permission", sent[0].get("whisper", ""))
+                self.assertEqual(load_pet_eye_config("demo")["mode"], "off")
+
+
+class TestPetEyeCLI(unittest.TestCase):
+    def test_cli_subcommands_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                parser = argparse.ArgumentParser()
+                configure_pet_parser(parser)
+
+                # 1. status
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    rc = cmd_pet(parser.parse_args(["eye", "status", "-s", "demo", "--json"]))
+                self.assertEqual(rc, 0)
+                self.assertEqual(json.loads(out.getvalue())["eye"]["mode"], "off")
+
+                # 2. on -> follow -> toggle (off)
+                with (
+                    mock.patch("mogmux.pet.ensure_pet_daemon", return_value=False),
+                    mock.patch("mogmux.pet.list_cameras", return_value=[{"name": "Studio Display Camera", "default": True, "device_type": "built_in", "id": "cam1"}]),
+                ):
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = cmd_pet(parser.parse_args(["eye", "on", "-s", "demo", "--camera", "Studio Display", "--fps", "20", "--json"]))
+                    self.assertEqual(rc, 0)
+                    payload = json.loads(out.getvalue())
+                    self.assertEqual(payload["mode"], "eyes")
+                    self.assertEqual(payload["eye"]["fps"], 20.0)
+
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = cmd_pet(parser.parse_args(["eye", "follow", "-s", "demo", "--json"]))
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(json.loads(out.getvalue())["mode"], "follow")
+
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = cmd_pet(parser.parse_args(["eye", "toggle", "-s", "demo", "--json"]))
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(json.loads(out.getvalue())["mode"], "off")
+
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = cmd_pet(parser.parse_args(["eye", "cameras", "-s", "demo", "--json"]))
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(json.loads(out.getvalue())["cameras"][0]["name"], "Studio Display Camera")
+
+                # 3. create a track + list + export
+                rec = EyeTrackRecorder("demo", camera="Studio", fps=15.0)
+                rec.start(started_at=300.0)
+                rec.record({"ts": 300.0, "detected": True, "gaze_x": 0.0, "gaze_y": 0.0, "nx": 0.5, "ny": 0.5, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None})
+                rec.record({"ts": 300.2, "detected": True, "gaze_x": 0.4, "gaze_y": 0.2, "nx": 0.7, "ny": 0.4, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None})
+                rec.finish(ended_at=300.2)
+
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    rc = cmd_pet(parser.parse_args(["eye", "tracks", "-s", "demo", "--json"]))
+                self.assertEqual(rc, 0)
+                self.assertEqual(len(json.loads(out.getvalue())["tracks"]), 1)
+
+                export_dir = Path(tmp) / "cli-export"
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    rc = cmd_pet(parser.parse_args(["eye", "export", "latest", "-s", "demo", "--format", "svg", "--out", str(export_dir), "--json"]))
+                self.assertEqual(rc, 0)
+                exp_payload = json.loads(out.getvalue())
+                self.assertTrue(exp_payload["ok"])
+                self.assertTrue(Path(exp_payload["files"][0]).is_file())
+
+    @unittest.skipUnless(sys.platform == "darwin" and bool(shutil.which("swiftc")), "macOS swiftc required")
+    def test_native_swift_binary_self_test_and_cameras(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_path = ensure_eye_tracker_binary(cache_dir=Path(tmp))
+            self.assertIsNotNone(bin_path)
+            assert bin_path is not None
+            res = subprocess.run(
+                [str(bin_path), "--self-test"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(res.returncode, 0)
+            self.assertTrue(json.loads(res.stdout)["ok"])
+
+            cams = list_cameras(binary_path=bin_path)
+            self.assertIsInstance(cams, list)
+
+
+if __name__ == "__main__":
+    unittest.main()

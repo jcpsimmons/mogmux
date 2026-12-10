@@ -1,0 +1,975 @@
+"""Camera eye-tracking bridge, session recorder, and animation exporters for CyberPet."""
+
+from __future__ import annotations
+
+import csv
+import datetime as _dt
+import hashlib
+import html
+import json
+import math
+import os
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from mogmux.state import _safe_segment, log, state_dir
+
+EYE_TRACKER_SOURCE_PATH = Path(__file__).resolve().parent / "assets" / "pet_eye_tracker.swift"
+EYE_MODES: tuple[str, ...] = ("off", "eyes", "follow")
+EXPORT_FORMATS: tuple[str, ...] = ("json", "csv", "svg", "blender", "ae", "all")
+
+DEFAULT_EYE_CONFIG: dict[str, Any] = {
+    "mode": "off",
+    "record": True,
+    "camera": "",
+    "fps": 15.0,
+    "flip_x": False,
+    "flip_y": False,
+    "cal_x": 0.0,
+    "cal_y": 0.0,
+    "gain_x": 1.25,
+    "gain_y": 1.25,
+    "updated_at": 0.0,
+}
+
+
+def _clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, float(val)))
+
+
+def _atomic_write_text(path: Path, text: str, prefix: str = ".tmp-eye-") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=path.parent, prefix=prefix)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def eye_tracker_binary_path(cache_dir: Path | str | None = None) -> Path:
+    """Return the cached path of the compiled native Swift eye tracker."""
+    if cache_dir is not None:
+        base = Path(cache_dir)
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "mogmux"
+    return base / "bin" / "mogmux-eye-tracker"
+
+
+def _find_swiftc() -> str | None:
+    found = shutil.which("swiftc")
+    if found:
+        return found
+    usr_bin = Path("/usr/bin/swiftc")
+    if usr_bin.is_file() and os.access(usr_bin, os.X_OK):
+        return str(usr_bin)
+    return None
+
+
+def ensure_eye_tracker_binary(
+    cache_dir: Path | str | None = None,
+    *,
+    force: bool = False,
+    source_path: Path | str | None = None,
+) -> Path | None:
+    """Compile ``pet_eye_tracker.swift`` into ``cache_dir/bin/mogmux-eye-tracker`` if stale."""
+    if sys.platform != "darwin":
+        return None
+
+    src = Path(source_path) if source_path is not None else EYE_TRACKER_SOURCE_PATH
+    try:
+        if not src.is_file():
+            log(f"eye tracker skipped: source missing at {src}")
+            return None
+        src_stat = src.stat()
+        source_hash = hashlib.sha256(src.read_bytes()).hexdigest()
+    except OSError as exc:
+        log(f"eye tracker source read failed: {exc!r}")
+        return None
+
+    bin_path = eye_tracker_binary_path(cache_dir)
+    stamp_path = bin_path.with_suffix(".sha256")
+
+    if not force and bin_path.is_file() and os.access(bin_path, os.X_OK):
+        try:
+            bin_stat = bin_path.stat()
+            stamp_hash = (
+                stamp_path.read_text(encoding="utf-8").strip()
+                if stamp_path.is_file()
+                else None
+            )
+            hash_ok = stamp_hash is None or stamp_hash == source_hash
+            if hash_ok and bin_stat.st_mtime_ns >= src_stat.st_mtime_ns:
+                return bin_path
+        except OSError:
+            pass
+
+    swiftc = _find_swiftc()
+    if not swiftc:
+        log("eye tracker skipped: swiftc not found")
+        return None
+
+    tmp_path = ""
+    try:
+        bin_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=bin_path.parent, prefix=".tmp-eye-bin-")
+        os.close(fd)
+        res = subprocess.run(
+            [swiftc, "-O", str(src), "-o", tmp_path],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        if res.returncode != 0 or not os.path.isfile(tmp_path):
+            err = (res.stderr or res.stdout or "").strip()[:300]
+            log(f"eye tracker compile failed (rc={res.returncode}): {err}")
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            return None
+
+        os.chmod(tmp_path, 0o755)
+        os.replace(tmp_path, bin_path)
+        _atomic_write_text(stamp_path, f"{source_hash}\n", ".tmp-eye-stamp-")
+        return bin_path
+    except Exception as exc:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        log(f"eye tracker compile error: {exc!r}")
+        return None
+
+
+def list_cameras(
+    binary_path: Path | str | None = None,
+    *,
+    timeout: float = 10.0,
+) -> list[dict[str, Any]]:
+    """Return available macOS video capture devices via the native Swift helper."""
+    bin_path = Path(binary_path) if binary_path is not None else ensure_eye_tracker_binary()
+    if bin_path is None or not bin_path.is_file():
+        return []
+    try:
+        res = subprocess.run(
+            [str(bin_path), "--list-cameras"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        if res.returncode != 0:
+            return []
+        data = json.loads((res.stdout or "").strip() or "[]")
+        return data if isinstance(data, list) else []
+    except Exception as exc:
+        log(f"list_cameras failed: {exc!r}")
+        return []
+
+
+def eye_config_path(session: str, base_dir: Path | str | None = None) -> Path:
+    """Return per-session eye-tracking configuration file path."""
+    root = Path(base_dir) if base_dir is not None else state_dir()
+    return root / "pet" / f"{_safe_segment(session)}.eye.json"
+
+
+def load_pet_eye_config(session: str, base_dir: Path | str | None = None) -> dict[str, Any]:
+    """Load persisted per-session eye-tracking settings merged with defaults."""
+    cfg = dict(DEFAULT_EYE_CONFIG)
+    path = eye_config_path(session, base_dir)
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                cfg.update(raw)
+        except Exception:
+            pass
+    if cfg.get("mode") not in EYE_MODES:
+        cfg["mode"] = "off"
+    cfg["record"] = bool(cfg.get("record", True))
+    cfg["camera"] = str(cfg.get("camera") or "")
+    cfg["fps"] = _clamp(float(cfg.get("fps", 15.0) or 15.0), 2.0, 60.0)
+    cfg["flip_x"] = bool(cfg.get("flip_x", False))
+    cfg["flip_y"] = bool(cfg.get("flip_y", False))
+    cfg["cal_x"] = _clamp(float(cfg.get("cal_x", 0.0) or 0.0), -1.0, 1.0)
+    cfg["cal_y"] = _clamp(float(cfg.get("cal_y", 0.0) or 0.0), -1.0, 1.0)
+    cfg["gain_x"] = _clamp(float(cfg.get("gain_x", 1.25) or 1.25), 0.2, 4.0)
+    cfg["gain_y"] = _clamp(float(cfg.get("gain_y", 1.25) or 1.25), 0.2, 4.0)
+    return cfg
+
+
+def save_pet_eye_config(
+    session: str,
+    cfg: dict[str, Any],
+    base_dir: Path | str | None = None,
+) -> Path:
+    """Atomically persist per-session eye-tracking configuration."""
+    merged = dict(DEFAULT_EYE_CONFIG)
+    merged.update(cfg)
+    if merged.get("mode") not in EYE_MODES:
+        merged["mode"] = "off"
+    merged["updated_at"] = round(time.time(), 3)
+    path = eye_config_path(session, base_dir)
+    _atomic_write_text(path, json.dumps(merged, indent=2, sort_keys=True) + "\n")
+    return path
+
+
+def apply_calibration(
+    raw_gaze_x: float,
+    raw_gaze_y: float,
+    cfg: dict[str, Any],
+) -> tuple[float, float, float, float]:
+    """Apply flip, zero-point offset, and sensitivity gain to raw gaze ``[-1, 1]``."""
+    rx = -float(raw_gaze_x) if cfg.get("flip_x") else float(raw_gaze_x)
+    ry = -float(raw_gaze_y) if cfg.get("flip_y") else float(raw_gaze_y)
+    cal_x = float(cfg.get("cal_x", 0.0) or 0.0)
+    cal_y = float(cfg.get("cal_y", 0.0) or 0.0)
+    gain_x = float(cfg.get("gain_x", 1.25) or 1.25)
+    gain_y = float(cfg.get("gain_y", 1.25) or 1.25)
+
+    gx = _clamp((rx - cal_x) * gain_x, -1.0, 1.0)
+    gy = _clamp((ry - cal_y) * gain_y, -1.0, 1.0)
+    nx = _clamp((gx + 1.0) * 0.5, 0.0, 1.0)
+    ny = _clamp((1.0 - gy) * 0.5, 0.0, 1.0)
+    return gx, gy, nx, ny
+
+
+def compute_calibration_offset(
+    samples: Sequence[dict[str, Any]],
+    *,
+    flip_x: bool = False,
+    flip_y: bool = False,
+) -> tuple[float, float]:
+    """Compute robust median calibration zero offset from detected raw samples."""
+    xs: list[float] = []
+    ys: list[float] = []
+    for sample in samples:
+        if not sample.get("detected"):
+            continue
+        x = float(sample.get("raw_gaze_x", sample.get("gaze_x", 0.0)) or 0.0)
+        y = float(sample.get("raw_gaze_y", sample.get("gaze_y", 0.0)) or 0.0)
+        xs.append(-x if flip_x else x)
+        ys.append(-y if flip_y else y)
+    if not xs:
+        return (0.0, 0.0)
+    return (
+        _clamp(statistics.median(xs), -0.9, 0.9),
+        _clamp(statistics.median(ys), -0.9, 0.9),
+    )
+
+
+def eye_tracks_dir(base_dir: Path | str | None = None) -> Path:
+    """Return directory storing recorded JSONL eye-tracking sessions."""
+    root = Path(base_dir) if base_dir is not None else state_dir()
+    return root / "pet" / "eye_tracks"
+
+
+class EyeTrackRecorder:
+    """Crash-safe JSONL session eye-track recorder with edge-triggered blink stats."""
+
+    def __init__(
+        self,
+        session: str,
+        *,
+        camera: str = "",
+        fps: float = 15.0,
+        base_dir: Path | str | None = None,
+        output_path: Path | str | None = None,
+        flush_every: int = 10,
+    ) -> None:
+        self.session = session
+        self.camera = camera
+        self.fps = float(fps)
+        self.flush_every = max(1, int(flush_every))
+
+        if output_path is not None:
+            self.path = Path(output_path)
+        else:
+            stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            fname = f"{stamp}_{_safe_segment(session)}_{os.getpid()}.jsonl"
+            self.path = eye_tracks_dir(base_dir) / fname
+
+        self.started_at = 0.0
+        self.last_ts = 0.0
+        self.sample_count = 0
+        self.detected_count = 0
+        self.blink_count = 0
+        self.wink_count = 0
+        self.left_wink_count = 0
+        self.right_wink_count = 0
+        self._prev_blink = False
+        self._prev_wink: str | None = None
+        self._fh: Any = None
+        self._closed = False
+
+    def start(self, started_at: float | None = None) -> Path:
+        """Open the JSONL file and write the session header immediately."""
+        if self._fh is not None:
+            return self.path
+        self.started_at = float(started_at if started_at is not None else time.time())
+        self.last_ts = self.started_at
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._fh = self.path.open("w", encoding="utf-8", buffering=1)
+        header = {
+            "type": "header",
+            "version": 1,
+            "session": self.session,
+            "camera": self.camera,
+            "fps": self.fps,
+            "started_at": round(self.started_at, 4),
+        }
+        self._fh.write(json.dumps(header) + "\n")
+        self._fh.flush()
+        return self.path
+
+    def record(self, sample: dict[str, Any]) -> dict[str, Any]:
+        """Write one eye sample, tracking rising edges for blink and wink counts."""
+        if self._closed:
+            raise RuntimeError("EyeTrackRecorder is already finished")
+        if self._fh is None:
+            self.start(sample.get("ts"))
+
+        ts = float(sample.get("ts") or time.time())
+        if ts < self.started_at:
+            self.started_at = ts
+        self.last_ts = max(self.last_ts, ts)
+        rel_t = round(max(0.0, ts - self.started_at), 4)
+
+        detected = bool(sample.get("detected", False))
+        blink = bool(sample.get("blink", False)) if detected else False
+        raw_wink = sample.get("wink") if detected else None
+        wink = str(raw_wink) if raw_wink in ("left", "right") else None
+
+        blink_edge = blink and not self._prev_blink
+        wink_edge = wink is not None and wink != self._prev_wink
+        self._prev_blink = blink
+        self._prev_wink = wink
+
+        self.sample_count += 1
+        if detected:
+            self.detected_count += 1
+        if blink_edge:
+            self.blink_count += 1
+        if wink_edge:
+            self.wink_count += 1
+            if wink == "left":
+                self.left_wink_count += 1
+            elif wink == "right":
+                self.right_wink_count += 1
+
+        row: dict[str, Any] = {
+            "type": "sample",
+            "t": rel_t,
+            "ts": round(ts, 4),
+            "detected": detected,
+            "gaze_x": round(float(sample.get("gaze_x", 0.0) or 0.0), 5),
+            "gaze_y": round(float(sample.get("gaze_y", 0.0) or 0.0), 5),
+            "nx": round(float(sample.get("nx", 0.5) or 0.5), 5),
+            "ny": round(float(sample.get("ny", 0.5) or 0.5), 5),
+            "head_yaw": round(float(sample.get("head_yaw", 0.0) or 0.0), 3),
+            "head_pitch": round(float(sample.get("head_pitch", 0.0) or 0.0), 3),
+            "head_roll": round(float(sample.get("head_roll", 0.0) or 0.0), 3),
+            "left_ear": round(float(sample.get("left_ear", 0.0) or 0.0), 4),
+            "right_ear": round(float(sample.get("right_ear", 0.0) or 0.0), 4),
+            "blink": blink,
+            "wink": wink,
+        }
+        self._fh.write(json.dumps(row) + "\n")
+        if self.sample_count % self.flush_every == 0:
+            self._fh.flush()
+        return row
+
+    def finish(self, ended_at: float | None = None) -> dict[str, Any]:
+        """Write summary footer line and close the recording handle cleanly."""
+        if self._closed:
+            return self.summary()
+        end_ts = float(ended_at if ended_at is not None else max(self.last_ts, time.time()))
+        if self._fh is None:
+            self.start(end_ts)
+        summary = self.summary(end_ts)
+        footer = {"type": "footer", **summary}
+        try:
+            self._fh.write(json.dumps(footer) + "\n")
+            self._fh.flush()
+        finally:
+            try:
+                self._fh.close()
+            finally:
+                self._fh = None
+                self._closed = True
+        return summary
+
+    def summary(self, ended_at: float | None = None) -> dict[str, Any]:
+        """Return summary statistics for this recording session."""
+        end_ts = float(ended_at if ended_at is not None else self.last_ts)
+        duration = round(max(0.0, end_ts - self.started_at), 3) if self.started_at else 0.0
+        return {
+            "session": self.session,
+            "camera": self.camera,
+            "started_at": round(self.started_at, 4),
+            "ended_at": round(end_ts, 4),
+            "duration": duration,
+            "sample_count": self.sample_count,
+            "detected_count": self.detected_count,
+            "blink_count": self.blink_count,
+            "wink_count": self.wink_count,
+            "left_wink_count": self.left_wink_count,
+            "right_wink_count": self.right_wink_count,
+        }
+
+
+def load_eye_track(path: Path | str) -> dict[str, Any]:
+    """Load a recorded eye-track JSONL file, gracefully handling partial/crash-truncated tails."""
+    track_path = Path(path)
+    header: dict[str, Any] = {}
+    footer: dict[str, Any] = {}
+    samples: list[dict[str, Any]] = []
+
+    prev_blink = False
+    prev_wink: str | None = None
+    blink_count = 0
+    wink_count = 0
+    left_winks = 0
+    right_winks = 0
+    detected_count = 0
+
+    with track_path.open("r", encoding="utf-8", errors="replace") as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            kind = obj.get("type")
+            if kind == "header":
+                header = obj
+            elif kind == "footer":
+                footer = obj
+            elif kind == "sample" or "gaze_x" in obj:
+                sample = dict(obj)
+                if "t" not in sample:
+                    start = float(header.get("started_at") or sample.get("ts") or 0.0)
+                    sample["t"] = round(max(0.0, float(sample.get("ts") or start) - start), 4)
+                detected = bool(sample.get("detected", False))
+                blink = bool(sample.get("blink", False)) if detected else False
+                wink = sample.get("wink") if detected and sample.get("wink") in ("left", "right") else None
+                if detected:
+                    detected_count += 1
+                if blink and not prev_blink:
+                    blink_count += 1
+                if wink is not None and wink != prev_wink:
+                    wink_count += 1
+                    if wink == "left":
+                        left_winks += 1
+                    else:
+                        right_winks += 1
+                prev_blink = blink
+                prev_wink = wink
+                samples.append(sample)
+
+    samples.sort(key=lambda s: float(s.get("t", 0.0) or 0.0))
+    duration = float(footer.get("duration") or (samples[-1].get("t", 0.0) if samples else 0.0))
+    summary = {
+        "session": footer.get("session") or header.get("session") or "",
+        "camera": footer.get("camera") or header.get("camera") or "",
+        "fps": float(header.get("fps") or 15.0),
+        "started_at": float(header.get("started_at") or (samples[0].get("ts", 0.0) if samples else 0.0)),
+        "ended_at": float(footer.get("ended_at") or (samples[-1].get("ts", 0.0) if samples else 0.0)),
+        "duration": round(duration, 3),
+        "sample_count": int(footer.get("sample_count") or len(samples)),
+        "detected_count": int(footer.get("detected_count") or detected_count),
+        "blink_count": int(footer.get("blink_count") if "blink_count" in footer else blink_count),
+        "wink_count": int(footer.get("wink_count") if "wink_count" in footer else wink_count),
+        "left_wink_count": int(footer.get("left_wink_count") if "left_wink_count" in footer else left_winks),
+        "right_wink_count": int(footer.get("right_wink_count") if "right_wink_count" in footer else right_winks),
+        "complete": bool(footer),
+    }
+    return {
+        "path": track_path,
+        "name": track_path.name,
+        "header": header,
+        "footer": footer,
+        "samples": samples,
+        "summary": summary,
+    }
+
+
+def list_eye_tracks(
+    base_dir: Path | str | None = None,
+    *,
+    session: str | None = None,
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    """List recorded eye-track files newest-first with parsed summaries."""
+    directory = eye_tracks_dir(base_dir)
+    if not directory.is_dir():
+        return []
+    files = sorted(directory.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+    out: list[dict[str, Any]] = []
+    for path in files:
+        try:
+            loaded = load_eye_track(path)
+        except Exception:
+            continue
+        summary = dict(loaded["summary"])
+        if session and summary.get("session") not in (session, _safe_segment(session)):
+            continue
+        summary["path"] = str(path)
+        summary["name"] = path.name
+        summary["size_bytes"] = path.stat().st_size
+        out.append(summary)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def resolve_eye_track_path(
+    target: str | None = None,
+    *,
+    base_dir: Path | str | None = None,
+    session: str | None = None,
+) -> Path | None:
+    """Resolve ``latest``, filename, stem, or explicit path to a recorded JSONL file."""
+    if not target or target == "latest":
+        tracks = list_eye_tracks(base_dir, session=session, limit=1)
+        if not tracks and session:
+            tracks = list_eye_tracks(base_dir, session=None, limit=1)
+        return Path(tracks[0]["path"]) if tracks else None
+
+    cand = Path(target).expanduser()
+    if cand.is_file():
+        return cand
+
+    directory = eye_tracks_dir(base_dir)
+    in_dir = directory / target
+    if in_dir.is_file():
+        return in_dir
+    if not target.endswith(".jsonl"):
+        with_ext = directory / f"{target}.jsonl"
+        if with_ext.is_file():
+            return with_ext
+
+    # Prefix / substring match
+    if directory.is_dir():
+        matches = sorted(
+            (p for p in directory.glob("*.jsonl") if target in p.name),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if matches:
+            return matches[0]
+    return None
+
+
+def resample_eye_samples(
+    samples: Sequence[dict[str, Any]],
+    fps: float = 30.0,
+) -> list[dict[str, Any]]:
+    """Resample recorded eye samples onto a uniform FPS timeline."""
+    if not samples:
+        return []
+    ordered = sorted(samples, key=lambda s: float(s.get("t", 0.0) or 0.0))
+    rate = _clamp(float(fps), 1.0, 240.0)
+    dt = 1.0 / rate
+
+    t0 = float(ordered[0].get("t", 0.0) or 0.0)
+    t1 = float(ordered[-1].get("t", 0.0) or 0.0)
+    ts0 = float(ordered[0].get("ts", t0) or 0.0)
+
+    if len(ordered) == 1 or t1 <= t0:
+        s0 = dict(ordered[0])
+        s0["t"] = 0.0
+        return [s0]
+
+    total_frames = max(2, int(math.floor((t1 - t0) * rate + 1e-6)) + 1)
+    times = [float(s.get("t", 0.0) or 0.0) for s in ordered]
+    cont_keys = (
+        "gaze_x",
+        "gaze_y",
+        "nx",
+        "ny",
+        "head_yaw",
+        "head_pitch",
+        "head_roll",
+        "left_ear",
+        "right_ear",
+    )
+
+    out: list[dict[str, Any]] = []
+    idx = 0
+    n = len(ordered)
+    for k in range(total_frames):
+        tk = t0 + k * dt
+        while idx + 1 < n and times[idx + 1] < tk:
+            idx += 1
+        a = ordered[idx]
+        b = ordered[min(idx + 1, n - 1)]
+        ta = times[idx]
+        tb = times[min(idx + 1, n - 1)]
+        alpha = (tk - ta) / (tb - ta) if tb > ta else 0.0
+        alpha = _clamp(alpha, 0.0, 1.0)
+
+        row: dict[str, Any] = {
+            "t": round(tk - t0, 4),
+            "ts": round(ts0 + (tk - t0), 4),
+        }
+        for key in cont_keys:
+            va = float(a.get(key, 0.0) or 0.0)
+            vb = float(b.get(key, 0.0) or 0.0)
+            prec = 5 if key in ("gaze_x", "gaze_y", "nx", "ny") else 4
+            row[key] = round(va + (vb - va) * alpha, prec)
+
+        # Preserve discrete events inside the half-frame bucket around tk
+        lo = tk - dt * 0.5
+        hi = tk + dt * 0.5
+        bucket = [s for s in ordered if lo <= float(s.get("t", 0.0) or 0.0) <= hi]
+        if not bucket:
+            nearest = a if alpha < 0.5 else b
+            bucket = [nearest]
+        row["detected"] = any(bool(s.get("detected", False)) for s in bucket)
+        row["blink"] = any(bool(s.get("blink", False)) for s in bucket)
+        winks = [s.get("wink") for s in bucket if s.get("wink") in ("left", "right")]
+        row["wink"] = winks[0] if winks else None
+        out.append(row)
+    return out
+
+
+def _render_svg(samples: Sequence[dict[str, Any]], summary: dict[str, Any], width: int, height: int) -> str:
+    pad = 56
+    plot_w = max(100, width - pad * 2)
+    plot_h = max(100, height - pad * 2)
+
+    pts: list[tuple[float, float, dict[str, Any]]] = []
+    for s in samples:
+        nx = _clamp(float(s.get("nx", 0.5) or 0.5), 0.0, 1.0)
+        ny = _clamp(float(s.get("ny", 0.5) or 0.5), 0.0, 1.0)
+        px = round(pad + nx * plot_w, 2)
+        py = round(pad + ny * plot_h, 2)
+        pts.append((px, py, s))
+
+    poly_points = " ".join(f"{px},{py}" for px, py, _ in pts)
+    grid_lines: list[str] = []
+    for frac in (0.25, 0.5, 0.75):
+        gx = round(pad + plot_w * frac, 1)
+        gy = round(pad + plot_h * frac, 1)
+        grid_lines.append(
+            f'<line x1="{gx}" y1="{pad}" x2="{gx}" y2="{pad + plot_h}" stroke="#1c2742" stroke-width="1" stroke-dasharray="4 6"/>'
+        )
+        grid_lines.append(
+            f'<line x1="{pad}" y1="{gy}" x2="{pad + plot_w}" y2="{gy}" stroke="#1c2742" stroke-width="1" stroke-dasharray="4 6"/>'
+        )
+
+    circles: list[str] = []
+    total = max(1, len(pts) - 1)
+    prev_blink = False
+    for i, (px, py, s) in enumerate(pts):
+        ratio = i / total
+        # Cyan -> Magenta gradient along session timeline
+        r = int(round(40 + 205 * ratio))
+        g = int(round(230 - 150 * ratio))
+        b = int(round(255 - 30 * ratio))
+        fill = f"rgb({r},{g},{b})"
+        if s.get("detected", True):
+            circles.append(f'<circle cx="{px}" cy="{py}" r="3.2" fill="{fill}" fill-opacity="0.72"/>')
+        is_blink = bool(s.get("blink"))
+        if is_blink and not prev_blink:
+            circles.append(
+                f'<circle cx="{px}" cy="{py}" r="11" fill="none" stroke="#ffdf5d" stroke-width="2" stroke-opacity="0.9"/>'
+            )
+        prev_blink = is_blink
+        if s.get("wink"):
+            circles.append(
+                f'<circle cx="{px}" cy="{py}" r="15" fill="none" stroke="#ff66c4" stroke-width="2.2" stroke-dasharray="3 3"/>'
+            )
+
+    markers = ""
+    if pts:
+        sx, sy, _ = pts[0]
+        ex, ey, _ = pts[-1]
+        markers = (
+            f'<circle cx="{sx}" cy="{sy}" r="7" fill="#00ff9c" stroke="#08101e" stroke-width="2"/>'
+            f'<circle cx="{ex}" cy="{ey}" r="7" fill="#ff3b81" stroke="#08101e" stroke-width="2"/>'
+        )
+
+    title = html.escape(
+        f"MOGMUX EYE TRACK  |  session={summary.get('session') or '-'}  "
+        f"duration={summary.get('duration', 0):.1f}s  "
+        f"samples={len(pts)}  blinks={summary.get('blink_count', 0)}  winks={summary.get('wink_count', 0)}"
+    )
+    polyline_el = (
+        f'<polyline fill="none" stroke="url(#gazeGrad)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="{poly_points}"/>'
+        if poly_points
+        else ""
+    )
+
+    return "\n".join(
+        [
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">',
+            "  <defs>",
+            '    <linearGradient id="gazeGrad" x1="0%" y1="0%" x2="100%" y2="0%">',
+            '      <stop offset="0%" stop-color="#28e6ff"/>',
+            '      <stop offset="100%" stop-color="#f550e1"/>',
+            "    </linearGradient>",
+            "  </defs>",
+            f'  <rect x="0" y="0" width="{width}" height="{height}" fill="#070b14"/>',
+            f'  <rect x="{pad}" y="{pad}" width="{plot_w}" height="{plot_h}" fill="#0c1222" stroke="#2c3e66" stroke-width="1.5" rx="8"/>',
+            "  " + "\n  ".join(grid_lines),
+            f"  {polyline_el}",
+            "  " + "\n  ".join(circles),
+            f"  {markers}",
+            f'  <text x="{pad}" y="34" fill="#a8d8ff" font-family="ui-monospace, Menlo, monospace" font-size="16">{title}</text>',
+            "</svg>",
+            "",
+        ]
+    )
+
+
+def _render_blender_py(
+    samples: Sequence[dict[str, Any]],
+    summary: dict[str, Any],
+    fps: float,
+) -> str:
+    frame_rows = []
+    for s in samples:
+        t = float(s.get("t", 0.0) or 0.0)
+        frame = int(round(t * fps)) + 1
+        gx = float(s.get("gaze_x", 0.0) or 0.0)
+        gy = float(s.get("gaze_y", 0.0) or 0.0)
+        yaw_r = round(math.radians(float(s.get("head_yaw", 0.0) or 0.0)), 5)
+        pitch_r = round(math.radians(float(s.get("head_pitch", 0.0) or 0.0)), 5)
+        roll_r = round(math.radians(float(s.get("head_roll", 0.0) or 0.0)), 5)
+        blink = 1 if s.get("blink") else 0
+        frame_rows.append((frame, round(gx, 4), round(gy, 4), pitch_r, roll_r, yaw_r, blink))
+
+    payload_json = json.dumps(frame_rows)
+    session_name = str(summary.get("session") or "mogmux")
+    return f'''"""Blender eye-track animation importer generated by mogmux ({session_name})."""
+
+import math
+import bpy
+
+FPS = {fps:.2f}
+FRAMES = {payload_json}
+
+
+def ensure_empty(name: str):
+    obj = bpy.data.objects.get(name)
+    if obj is None:
+        obj = bpy.data.objects.new(name, None)
+        obj.empty_display_type = "PLAIN_AXES"
+        bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def main():
+    scene = bpy.context.scene
+    scene.render.fps = int(round(FPS))
+    gaze = ensure_empty("MOGMUX_GazeTarget")
+    head = ensure_empty("MOGMUX_HeadPose")
+    gaze["blink"] = 0.0
+
+    last_frame = 1
+    for frame, gx, gy, pitch_r, roll_r, yaw_r, blink in FRAMES:
+        last_frame = max(last_frame, frame)
+        gaze.location = (gx * 2.0, 2.0, gy * 1.125)
+        gaze.keyframe_insert(data_path="location", frame=frame)
+        gaze["blink"] = float(blink)
+        gaze.keyframe_insert(data_path='["blink"]', frame=frame)
+
+        head.rotation_mode = "XYZ"
+        head.rotation_euler = (pitch_r, roll_r, yaw_r)
+        head.keyframe_insert(data_path="rotation_euler", frame=frame)
+
+    scene.frame_start = 1
+    scene.frame_end = last_frame
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
+def _render_ae_jsx(
+    samples: Sequence[dict[str, Any]],
+    summary: dict[str, Any],
+    fps: float,
+    width: int,
+    height: int,
+) -> str:
+    duration = max(1.0 / fps, float(summary.get("duration") or (samples[-1].get("t", 1.0) if samples else 1.0)))
+    key_rows = []
+    for s in samples:
+        t = round(float(s.get("t", 0.0) or 0.0), 4)
+        px = round(float(s.get("nx", 0.5) or 0.5) * width, 2)
+        py = round(float(s.get("ny", 0.5) or 0.5) * height, 2)
+        yaw = round(float(s.get("head_yaw", 0.0) or 0.0), 2)
+        pitch = round(float(s.get("head_pitch", 0.0) or 0.0), 2)
+        roll = round(float(s.get("head_roll", 0.0) or 0.0), 2)
+        blink = 1 if s.get("blink") else 0
+        key_rows.append([t, px, py, pitch, yaw, roll, blink])
+
+    rows_json = json.dumps(key_rows)
+    comp_name = json.dumps(f"MOGMUX Eye Track - {summary.get('session') or 'session'}")
+    return f"""// After Effects ExtendScript JSX generated by mogmux
+(function () {{
+    var width = {int(width)};
+    var height = {int(height)};
+    var fps = {fps:.3f};
+    var duration = {duration:.4f};
+    var keys = {rows_json};
+
+    app.beginUndoGroup("Import Mogmux Eye Track");
+    try {{
+        var comp = app.project.items.addComp({comp_name}, width, height, 1.0, duration, fps);
+        var gazeNull = comp.layers.addNull();
+        gazeNull.name = "MOGMUX Gaze Target";
+        var headNull = comp.layers.addNull();
+        headNull.name = "MOGMUX Head Pose";
+        headNull.threeDLayer = true;
+
+        var gazePos = gazeNull.property("Transform").property("Position");
+        var gazeOpacity = gazeNull.property("Transform").property("Opacity");
+        var headOrient = headNull.property("Transform").property("Orientation");
+
+        for (var i = 0; i < keys.length; i++) {{
+            var row = keys[i];
+            var t = row[0];
+            gazePos.setValueAtTime(t, [row[1], row[2]]);
+            gazeOpacity.setValueAtTime(t, row[6] ? 20.0 : 100.0);
+            headOrient.setValueAtTime(t, [row[3], row[4], row[5]]);
+        }}
+    }} finally {{
+        app.endUndoGroup();
+    }}
+}})();
+"""
+
+
+def export_eye_track(
+    track_path: Path | str,
+    *,
+    fmt: str = "all",
+    out_dir: Path | str | None = None,
+    fps: float | None = None,
+    width: int = 1920,
+    height: int = 1080,
+) -> list[Path]:
+    """Export a recorded eye-track JSONL file into one or more animation formats."""
+    if fmt not in EXPORT_FORMATS:
+        raise ValueError(f"Unsupported export format {fmt!r}; expected one of {EXPORT_FORMATS}")
+
+    loaded = load_eye_track(track_path)
+    src = Path(track_path)
+    target_dir = Path(out_dir) if out_dir is not None else src.parent
+    target_dir.mkdir(parents=True, exist_ok=True)
+    stem = src.stem
+
+    raw_samples = loaded["samples"]
+    summary = loaded["summary"]
+    anim_fps = float(fps if fps is not None else 30.0)
+    resampled_for_frame = resample_eye_samples(raw_samples, fps=anim_fps) if raw_samples else []
+    selected_samples = resample_eye_samples(raw_samples, fps=float(fps)) if (fps is not None and raw_samples) else raw_samples
+
+    targets = ("json", "csv", "svg", "blender", "ae") if fmt == "all" else (fmt,)
+    written: list[Path] = []
+
+    for kind in targets:
+        if kind == "json":
+            dest = target_dir / f"{stem}.json"
+            payload = {
+                "meta": {
+                    "format": "mogmux.eye_track.v1",
+                    "source": src.name,
+                    "fps": float(fps) if fps is not None else summary.get("fps", 15.0),
+                    "width": width,
+                    "height": height,
+                },
+                "summary": summary,
+                "frames": selected_samples,
+            }
+            _atomic_write_text(dest, json.dumps(payload, indent=2) + "\n")
+            written.append(dest)
+        elif kind == "csv":
+            dest = target_dir / f"{stem}.csv"
+            fd, tmp = tempfile.mkstemp(dir=target_dir, prefix=".tmp-eye-csv-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+                    writer = csv.writer(fh)
+                    writer.writerow(
+                        [
+                            "t",
+                            "ts",
+                            "detected",
+                            "gaze_x",
+                            "gaze_y",
+                            "nx",
+                            "ny",
+                            "head_yaw",
+                            "head_pitch",
+                            "head_roll",
+                            "left_ear",
+                            "right_ear",
+                            "blink",
+                            "wink",
+                        ]
+                    )
+                    for s in selected_samples:
+                        writer.writerow(
+                            [
+                                s.get("t", 0.0),
+                                s.get("ts", 0.0),
+                                1 if s.get("detected") else 0,
+                                s.get("gaze_x", 0.0),
+                                s.get("gaze_y", 0.0),
+                                s.get("nx", 0.5),
+                                s.get("ny", 0.5),
+                                s.get("head_yaw", 0.0),
+                                s.get("head_pitch", 0.0),
+                                s.get("head_roll", 0.0),
+                                s.get("left_ear", 0.0),
+                                s.get("right_ear", 0.0),
+                                1 if s.get("blink") else 0,
+                                s.get("wink") or "",
+                            ]
+                        )
+                os.replace(tmp, dest)
+            except Exception:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+            written.append(dest)
+        elif kind == "svg":
+            dest = target_dir / f"{stem}.svg"
+            _atomic_write_text(dest, _render_svg(selected_samples, summary, width, height))
+            written.append(dest)
+        elif kind == "blender":
+            dest = target_dir / f"{stem}.blender.py"
+            _atomic_write_text(dest, _render_blender_py(resampled_for_frame, summary, anim_fps))
+            written.append(dest)
+        elif kind == "ae":
+            dest = target_dir / f"{stem}.ae.jsx"
+            _atomic_write_text(dest, _render_ae_jsx(resampled_for_frame, summary, anim_fps, width, height))
+            written.append(dest)
+
+    return written

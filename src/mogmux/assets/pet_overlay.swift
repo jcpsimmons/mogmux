@@ -42,6 +42,12 @@ struct PetCommand: Decodable {
     let game: String?
     let gameHighScore: Int?
     let cities: [CityState]?
+    let eyeGazeX: Double?
+    let eyeGazeY: Double?
+    let eyeBlink: Bool?
+    let eyeWink: String?
+    let eyeMode: String?
+    let eyeRec: Bool?
 }
 
 struct TrailPoint {
@@ -705,6 +711,8 @@ final class PetCanvasView: NSView {
     var isStartled: Bool = false
     var overdrive: Bool = false
     var workingCount: Int = 0
+    var eyeMode: String = "off"
+    var eyeRec: Bool = false
     var gazeDX: Double = 0.0
     var gazeDY: Double = 0.0
     var squashX: CGFloat = 1.0
@@ -1056,7 +1064,8 @@ final class PetCanvasView: NSView {
     private func drawSprite(ctx: CGContext, frame: [String], spriteX: CGFloat, spriteY: CGFloat, px: CGFloat) {
         let shouldFlip = (currentAnim == .moonwalkGlide) ? !flipSprite : flipSprite
         let skinPal = activeSkin.palette
-        let canGazeShift = !isMoving && !isBlinking && !isPurring && !isStartled && currentAnim != .napCurl && currentAnim != .loafMode
+        let eyeCamActive = eyeMode != "off"
+        let canGazeShift = (!isMoving || eyeCamActive) && !isBlinking && !isPurring && !isStartled && (eyeCamActive || (currentAnim != .napCurl && currentAnim != .loafMode))
         let shiftCol = canGazeShift ? Int(round(gazeDX)) * (shouldFlip ? -1 : 1) : 0
         let shiftRow = canGazeShift ? Int(round(gazeDY)) : 0
         for (rowIdx, row) in frame.enumerated() {
@@ -1872,6 +1881,20 @@ final class PetCanvasView: NSView {
                     fontSize: 12.0
                 )
             }
+        }
+
+        if eyeMode != "off" {
+            let dotPulse = 0.55 + 0.45 * sin(phase * 5.0)
+            let dotColor = eyeRec
+                ? CGColor(srgbRed: 1.00, green: 0.18, blue: 0.34, alpha: CGFloat(dotPulse))
+                : CGColor(srgbRed: 0.00, green: 0.94, blue: 1.00, alpha: CGFloat(dotPulse))
+            let ringColor = CGColor(srgbRed: 0.05, green: 0.04, blue: 0.12, alpha: 0.9)
+            let dx = centerX + 20.0
+            let dy = topY + 26.0
+            ctx.setFillColor(ringColor)
+            ctx.fillEllipse(in: CGRect(x: dx - 4.0, y: dy - 4.0, width: 8.0, height: 8.0))
+            ctx.setFillColor(dotColor)
+            ctx.fillEllipse(in: CGRect(x: dx - 2.5, y: dy - 2.5, width: 5.0, height: 5.0))
         }
 
         if !whisperText.isEmpty && phase < whisperUntil {
@@ -3498,6 +3521,15 @@ final class PetOverlayController {
     private var toyHits: Int = 0
     private var nextLaserHopAt: Double = 0.0
 
+    // Camera eye tracking state
+    private var eyeMode: String = "off"
+    private var eyeGazeX: Double = 0.0
+    private var eyeGazeY: Double = 0.0
+    private var eyeActiveUntil: Double = -10.0
+    private var lastEyeBlinkAt: Double = -10.0
+    private var lastEyeWinkAt: Double = -10.0
+    private var prevEyeWink: String? = nil
+
     private static func makeAuxWindow(size: Double) -> OverlayWindow {
         let win = OverlayWindow(
             contentRect: NSRect(x: 0, y: 0, width: size, height: size),
@@ -3666,6 +3698,41 @@ final class PetOverlayController {
         }
         if let acc = cmd.accent {
             canvas.accent = acc
+        }
+        if let em = cmd.eyeMode {
+            eyeMode = em
+            canvas.eyeMode = em
+            if em == "off" {
+                eyeActiveUntil = -10.0
+                canvas.eyeRec = false
+                prevEyeWink = nil
+            }
+        }
+        if let er = cmd.eyeRec {
+            canvas.eyeRec = er
+        }
+        if let egx = cmd.eyeGazeX, let egy = cmd.eyeGazeY, egx.isFinite, egy.isFinite {
+            eyeGazeX = max(-1.0, min(1.0, egx))
+            eyeGazeY = max(-1.0, min(1.0, egy))
+            if eyeMode != "off" {
+                eyeActiveUntil = canvas.phase + 2.0
+            }
+        }
+        if let eblink = cmd.eyeBlink, eblink, canvas.phase - lastEyeBlinkAt >= 0.28 {
+            lastEyeBlinkAt = canvas.phase
+            blinkUntil = max(blinkUntil, canvas.phase + 0.16)
+        }
+        if let ewink = cmd.eyeWink, !ewink.isEmpty {
+            if ewink != prevEyeWink && canvas.phase - lastEyeWinkAt >= 0.85 {
+                lastEyeWinkAt = canvas.phase
+                blinkUntil = max(blinkUntil, canvas.phase + 0.12)
+                spawnBurst(x: currentX, y: currentY - 12.0, count: 5, kind: .heart, color: canvas.activeSkin.secondaryAccent)
+                canvas.squashX = 1.12
+                canvas.squashY = 0.88
+            }
+            prevEyeWink = ewink
+        } else if cmd.eyeMode != nil || cmd.eyeGazeX != nil {
+            prevEyeWink = nil
         }
         if let od = cmd.overdrive {
             canvas.overdrive = od
@@ -3939,8 +4006,13 @@ final class PetOverlayController {
         let distToPet = hypot(mx - currentX, my - currentY)
         let baseAnchorDist = hypot(mx - targetX, my - targetY)
 
-        // Eye gaze tracking when cursor is nearby
-        if distToPet < 220.0 && distToPet > 4.0 {
+        // Eye gaze tracking: camera gaze overrides cursor gaze while active
+        if eyeMode != "off" && nowPhase <= eyeActiveUntil {
+            let gx = max(-1.0, min(1.0, eyeGazeX * 1.15))
+            let gy = max(-1.0, min(1.0, -eyeGazeY * 1.15))
+            canvas.gazeDX += (gx - canvas.gazeDX) * 0.42
+            canvas.gazeDY += (gy - canvas.gazeDY) * 0.42
+        } else if distToPet < 220.0 && distToPet > 4.0 {
             let gx = max(-1.0, min(1.0, (mx - currentX) / 48.0))
             let gy = max(-1.0, min(1.0, (my - currentY) / 48.0))
             canvas.gazeDX += (gx - canvas.gazeDX) * 0.25

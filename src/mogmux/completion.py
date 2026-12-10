@@ -947,6 +947,7 @@ _mog() {
                 'mood:Switch CyberPet behavioral chapter'
                 'name:View or rename your CyberPet companion'
                 'journal:Display companion stats and collectibles'
+                'eye:Camera eye tracking and animation export'
               )
               _describe -t pet-actions 'pet action' pet_actions
               ;;
@@ -977,6 +978,9 @@ _mog() {
                   ;;
                 mood)
                   _values 'chapter' observer tinkerer explorer groover cozy
+                  ;;
+                eye)
+                  _values 'eye_action' status on eyes follow off toggle cameras tracks calibrate export
                   ;;
               esac
               ;;

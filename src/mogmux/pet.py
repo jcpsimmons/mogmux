@@ -54,6 +54,20 @@ from mogmux.pet_quips import (
     pick_quip,
     total_quip_count,
 )
+from mogmux.pet_eye import (
+    EYE_MODES,
+    EXPORT_FORMATS,
+    EyeTrackRecorder,
+    apply_calibration,
+    compute_calibration_offset,
+    ensure_eye_tracker_binary,
+    export_eye_track,
+    list_cameras,
+    list_eye_tracks,
+    load_pet_eye_config,
+    resolve_eye_track_path,
+    save_pet_eye_config,
+)
 from mogmux.state import (
     _safe_segment,
     list_pane_states,
@@ -82,6 +96,7 @@ _PET_ACTIONS = (
     "mood",
     "name",
     "journal",
+    "eye",
 )
 _DEFAULT_SWIFTC = "/usr/bin/swiftc"
 PET_BINARY_NAME = "mogmux-pet-overlay"
@@ -903,6 +918,7 @@ def pet_status(
         "breakout_high_score": mem.get("breakout_high_score", 0),
         "missile_high_score": mem.get("missile_high_score", 0),
         "active_game": load_pet_game_mode(session),
+        "eye": load_pet_eye_config(session),
         "collectibles": collectibles,
     }
 
@@ -919,16 +935,74 @@ def _spawn_overlay(binary_path: Path) -> subprocess.Popen[str]:
     )
 
 
+def _spawn_eye_tracker(binary_path: Path, eye_cfg: dict[str, Any]) -> subprocess.Popen[str]:
+    cmd = [str(binary_path), "--fps", str(float(eye_cfg.get("fps") or 15.0))]
+    cam = str(eye_cfg.get("camera") or "").strip()
+    if cam:
+        cmd.extend(["--camera", cam])
+    return subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        bufsize=1,
+    )
+
+
+def _close_eye_tracker(proc: Any) -> None:
+    if proc is None:
+        return
+    try:
+        if getattr(proc, "poll", lambda: None)() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=1.5)
+            except Exception:
+                proc.kill()
+                proc.wait(timeout=1.0)
+        else:
+            proc.wait(timeout=0.5)
+    except Exception:
+        pass
+    stdout = getattr(proc, "stdout", None)
+    if stdout is not None:
+        try:
+            stdout.close()
+        except Exception:
+            pass
+
+
 def _poll_overlay_events(proc: Any, buf_holder: list[str]) -> list[dict[str, Any]]:
-    """Non-blocking read of JSON event lines emitted by the Swift overlay."""
+    """Non-blocking read of JSON event lines emitted by a child process."""
     stdout = getattr(proc, "stdout", None)
     if stdout is None:
         return []
+    events: list[dict[str, Any]] = []
     try:
         fd = stdout.fileno()
     except (AttributeError, OSError, ValueError, io.UnsupportedOperation):
-        return []
-    events: list[dict[str, Any]] = []
+        try:
+            text = stdout.read()
+        except Exception:
+            return []
+        if not text:
+            return []
+        buf_holder[0] += text
+        while "\n" in buf_holder[0]:
+            line, rest = buf_holder[0].split("\n", 1)
+            buf_holder[0] = rest
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                parsed = json.loads(line)
+                if isinstance(parsed, dict):
+                    events.append(parsed)
+            except ValueError:
+                pass
+        return events
     try:
         while True:
             ready, _, _ = select.select([fd], [], [], 0.0)
@@ -1039,6 +1113,8 @@ def run_pet_daemon(
     session_check_interval: float = 5.0,
     spawn_overlay_fn: Callable[[Path], Any] | None = None,
     binary_path: Path | None = None,
+    spawn_eye_fn: Callable[[Path, dict[str, Any]], Any] | None = None,
+    eye_binary_path: Path | None = None,
 ) -> int:
     """Run the cyber-pet overlay coordinate feeder daemon loop."""
     lock_file = _acquire_pet_lock(session)
@@ -1090,6 +1166,21 @@ def run_pet_daemon(
     stdout_buf = [""]
     brain = PetBrain(session=session)
 
+    eye_spawner = spawn_eye_fn or _spawn_eye_tracker
+    eye_cfg: dict[str, Any] = load_pet_eye_config(session)
+    eye_proc: Any = None
+    eye_buf = [""]
+    eye_recorder: EyeTrackRecorder | None = None
+    eye_bin_cache: Path | None = eye_binary_path
+    last_eye_spawn_ts = -10.0
+    latest_eye: dict[str, Any] | None = None
+    recent_raw_eye: list[dict[str, Any]] = []
+    calibrating_until = -1.0
+    calibrating_samples: list[dict[str, Any]] = []
+    eye_error_whispered = False
+    eye_follow_x: float | None = None
+    eye_follow_y: float | None = None
+
     iterations = 0
     try:
         resolved_bin = binary_path if binary_path is not None else ensure_pet_binary()
@@ -1103,6 +1194,7 @@ def run_pet_daemon(
             if last_flags_ts < 0 or (now - last_flags_ts) >= 0.5:
                 if not load_pet_enabled(session, cfg):
                     break
+                eye_cfg = load_pet_eye_config(session)
                 last_flags_ts = now
 
             if iterations > 0 and (now - last_session_ts) >= session_check_interval:
@@ -1375,6 +1467,156 @@ def run_pet_daemon(
                     new_name = brain.set_name(str(act.get("name") or "MOG"))
                     payload["whisper"] = f"HI! {new_name}"
                     payload["whisper_ttl"] = 3.5
+                elif kind == "eye":
+                    eye_cfg = load_pet_eye_config(session)
+                    eye_error_whispered = False
+                    sub = str(act.get("sub") or "status").strip().lower()
+                    if sub == "calibrate":
+                        calibrating_until = now + 0.85
+                        calibrating_samples = []
+                        payload["whisper"] = "CALIBRATING..."
+                        payload["whisper_ttl"] = 2.0
+                    elif sub in ("on", "eyes", "follow", "off"):
+                        label_map = {
+                            "on": "EYE TRACK ON",
+                            "eyes": "EYE TRACK ON",
+                            "follow": "EYE FOLLOW ON",
+                            "off": "EYE TRACK OFF",
+                        }
+                        payload["whisper"] = label_map.get(sub, "EYE MODE")
+                        payload["whisper_ttl"] = 2.5
+
+            eye_mode = str(eye_cfg.get("mode") or "off")
+            need_eye_proc = (
+                (eye_mode != "off" and not target.get("hide"))
+                or calibrating_until > now
+            )
+            if not need_eye_proc:
+                if eye_recorder is not None:
+                    eye_recorder.finish()
+                    eye_recorder = None
+                if eye_proc is not None:
+                    _close_eye_tracker(eye_proc)
+                    eye_proc = None
+                    eye_buf = [""]
+                if eye_mode == "off":
+                    latest_eye = None
+                    eye_follow_x = None
+                    eye_follow_y = None
+            else:
+                if eye_proc is not None and getattr(eye_proc, "poll", lambda: None)() is not None:
+                    _close_eye_tracker(eye_proc)
+                    eye_proc = None
+                if eye_proc is None and (now - last_eye_spawn_ts) >= 2.0:
+                    last_eye_spawn_ts = now
+                    if eye_bin_cache is None and spawn_eye_fn is None:
+                        eye_bin_cache = ensure_eye_tracker_binary()
+                    if eye_bin_cache is not None or spawn_eye_fn is not None:
+                        try:
+                            eye_proc = eye_spawner(eye_bin_cache or Path("mogmux-eye-tracker"), eye_cfg)
+                            eye_buf = [""]
+                        except Exception as exc:
+                            log(f"eye tracker spawn failed: {exc!r}")
+                            eye_proc = None
+
+                if eye_mode != "off" and eye_cfg.get("record", True) and eye_recorder is None:
+                    eye_recorder = EyeTrackRecorder(
+                        session,
+                        camera=str(eye_cfg.get("camera") or ""),
+                        fps=float(eye_cfg.get("fps") or 15.0),
+                    )
+                    eye_recorder.start()
+                elif (eye_mode == "off" or not eye_cfg.get("record", True)) and eye_recorder is not None:
+                    eye_recorder.finish()
+                    eye_recorder = None
+
+            if eye_proc is not None:
+                for sample in _poll_overlay_events(eye_proc, eye_buf):
+                    if sample.get("error"):
+                        err_code = str(sample.get("error"))
+                        if not eye_error_whispered:
+                            payload["whisper"] = f"EYE ERR: {err_code[:24]}"
+                            payload["whisper_ttl"] = 4.5
+                            eye_error_whispered = True
+                        if err_code in ("camera_permission_denied", "no_camera_found"):
+                            eye_cfg["mode"] = "off"
+                            save_pet_eye_config(session, eye_cfg)
+                        continue
+                    if "gaze_x" not in sample:
+                        continue
+                    raw_gx = float(sample.get("gaze_x") or 0.0)
+                    raw_gy = float(sample.get("gaze_y") or 0.0)
+                    raw_rec = dict(sample)
+                    raw_rec["raw_gaze_x"] = raw_gx
+                    raw_rec["raw_gaze_y"] = raw_gy
+                    recent_raw_eye.append(raw_rec)
+                    if len(recent_raw_eye) > 20:
+                        del recent_raw_eye[:-20]
+                    if calibrating_until > 0 and now <= calibrating_until and sample.get("detected"):
+                        calibrating_samples.append(raw_rec)
+
+                    gx, gy, nx, ny = apply_calibration(raw_gx, raw_gy, eye_cfg)
+                    calibrated = dict(sample)
+                    calibrated["gaze_x"] = gx
+                    calibrated["gaze_y"] = gy
+                    calibrated["nx"] = nx
+                    calibrated["ny"] = ny
+                    if sample.get("detected"):
+                        latest_eye = calibrated
+                    if eye_recorder is not None and eye_mode != "off":
+                        eye_recorder.record(calibrated)
+
+            if calibrating_until > 0 and now >= calibrating_until:
+                cal_source = calibrating_samples or [s for s in recent_raw_eye if s.get("detected")]
+                cal_x, cal_y = compute_calibration_offset(
+                    cal_source,
+                    flip_x=bool(eye_cfg.get("flip_x")),
+                    flip_y=bool(eye_cfg.get("flip_y")),
+                )
+                eye_cfg["cal_x"] = cal_x
+                eye_cfg["cal_y"] = cal_y
+                save_pet_eye_config(session, eye_cfg)
+                payload["whisper"] = "EYE CALIBRATED ★"
+                payload["whisper_ttl"] = 3.0
+                calibrating_until = -1.0
+                calibrating_samples = []
+
+            if eye_mode != "off":
+                payload["eye_mode"] = eye_mode
+                payload["eye_rec"] = bool(eye_recorder is not None)
+                if latest_eye is not None:
+                    payload["eye_gaze_x"] = round(float(latest_eye.get("gaze_x", 0.0)), 4)
+                    payload["eye_gaze_y"] = round(float(latest_eye.get("gaze_y", 0.0)), 4)
+                    payload["eye_blink"] = bool(latest_eye.get("blink", False))
+                    if latest_eye.get("wink"):
+                        payload["eye_wink"] = str(latest_eye["wink"])
+                    if (
+                        eye_mode == "follow"
+                        and front_rect is not None
+                        and not payload.get("hide")
+                        and payload.get("mood") in ("idle", "working")
+                    ):
+                        wx, wy, ww, wh = (
+                            float(front_rect[0]),
+                            float(front_rect[1]),
+                            float(front_rect[2]),
+                            float(front_rect[3]),
+                        )
+                        raw_fx = wx + float(latest_eye.get("nx", 0.5)) * ww
+                        raw_fy = wy + float(latest_eye.get("ny", 0.5)) * wh
+                        target_fx, target_fy = _clamp_to_window(raw_fx, raw_fy, (wx, wy, ww, wh))
+                        if eye_follow_x is None or eye_follow_y is None:
+                            eye_follow_x, eye_follow_y = float(payload["x"]), float(payload["y"])
+                        prev_fx = eye_follow_x
+                        eye_follow_x = round(eye_follow_x + (target_fx - eye_follow_x) * 0.35, 1)
+                        eye_follow_y = round(eye_follow_y + (target_fy - eye_follow_y) * 0.35, 1)
+                        payload["x"] = eye_follow_x
+                        payload["y"] = eye_follow_y
+                        payload["flip"] = bool(eye_follow_x < prev_fx)
+                        last_x = eye_follow_x
+            else:
+                payload["eye_mode"] = "off"
+                payload["eye_rec"] = False
 
             has_oneshot = bool(
                 queued_trick is not None
@@ -1410,6 +1652,12 @@ def run_pet_daemon(
 
             time.sleep(0.1 if front_rect is not None else 0.3)
     finally:
+        if eye_recorder is not None:
+            try:
+                eye_recorder.finish()
+            except Exception:
+                pass
+        _close_eye_tracker(eye_proc)
         _close_overlay(overlay_proc)
         if installed_signals:
             try:
@@ -1469,6 +1717,10 @@ def _emit_pet_status(
         f"quips={payload.get('quips_spoken', 0)}/{payload.get('quip_corpus_size', 0)}"
     )
     print(f"  overlay: {bin_state} ({payload.get('binary_path')})")
+    eye = payload.get("eye")
+    if isinstance(eye, dict):
+        rec_flag = "rec" if eye.get("record", True) else "no-rec"
+        print(f"  eye: mode={eye.get('mode', 'off')} ({rec_flag}, fps={eye.get('fps', 15.0)})")
     if not payload.get("platform_supported"):
         print("  note: overlay requires macOS")
 
@@ -1481,6 +1733,177 @@ def _target_tokens(args: argparse.Namespace) -> list[str]:
         s = raw.strip()
         return [s] if s else []
     return [str(x) for x in raw if str(x).strip()]
+
+
+def _handle_pet_eye(
+    args: argparse.Namespace,
+    session: str,
+    cfg: dict[str, Any],
+    config_override: str | None,
+    use_json: bool,
+) -> int:
+    """Handle ``mog pet eye <subcommand>`` CLI operations."""
+    tokens = _target_tokens(args)
+    sub = (tokens[0] if tokens else "status").strip().lower()
+    eye_cfg = load_pet_eye_config(session)
+
+    if sub == "cameras":
+        cams = list_cameras()
+        if use_json:
+            print(json.dumps({"ok": True, "cameras": cams}, indent=2))
+        elif not cams:
+            print("No cameras found (or swiftc unavailable).")
+        else:
+            print(f"Cameras ({len(cams)}):")
+            for cam in cams:
+                mark = " [default]" if cam.get("default") else ""
+                print(f"  - {cam.get('name')} ({cam.get('device_type')}){mark} id={cam.get('id')}")
+        return 0
+
+    if sub == "tracks":
+        tracks = list_eye_tracks(session=None, limit=25)
+        if use_json:
+            print(json.dumps({"ok": True, "tracks": tracks}, indent=2))
+        elif not tracks:
+            print("No recorded eye tracks yet.")
+        else:
+            print(f"Recorded eye tracks ({len(tracks)}):")
+            for tr in tracks:
+                print(
+                    f"  - {tr.get('name')} session={tr.get('session') or '-'} "
+                    f"dur={tr.get('duration', 0):.1f}s samples={tr.get('sample_count', 0)} "
+                    f"blinks={tr.get('blink_count', 0)} winks={tr.get('wink_count', 0)}"
+                )
+        return 0
+
+    if sub == "export":
+        target_track = tokens[1] if len(tokens) >= 2 else "latest"
+        fmt = str(getattr(args, "format", None) or "all").strip().lower()
+        if fmt not in EXPORT_FORMATS:
+            msg = f"Unknown format {fmt!r}. Valid: {', '.join(EXPORT_FORMATS)}"
+            if use_json:
+                print(json.dumps({"ok": False, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        resolved = resolve_eye_track_path(target_track, session=session)
+        if resolved is None:
+            msg = f"No eye track found matching {target_track!r}"
+            if use_json:
+                print(json.dumps({"ok": False, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        out_dir_arg = getattr(args, "out", None)
+        fps_arg = getattr(args, "fps", None)
+        width = int(getattr(args, "width", 1920) or 1920)
+        height = int(getattr(args, "height", 1080) or 1080)
+        written = export_eye_track(
+            resolved,
+            fmt=fmt,
+            out_dir=out_dir_arg,
+            fps=fps_arg,
+            width=width,
+            height=height,
+        )
+        out_paths = [str(p) for p in written]
+        if use_json:
+            print(json.dumps({"ok": True, "track": str(resolved), "format": fmt, "files": out_paths}, indent=2))
+        else:
+            print(f"Exported {resolved.name} ({fmt}):")
+            for p in out_paths:
+                print(f"  {p}")
+        return 0
+
+    if sub == "calibrate":
+        opt = tokens[1].strip().lower() if len(tokens) >= 2 else ""
+        if opt == "reset":
+            eye_cfg["cal_x"] = 0.0
+            eye_cfg["cal_y"] = 0.0
+            save_pet_eye_config(session, eye_cfg)
+            queue_pet_action(session, {"action": "eye", "sub": "reload"})
+            msg = f"Reset eye calibration for {session!r}"
+        else:
+            queue_pet_action(session, {"action": "eye", "sub": "calibrate"})
+            msg = f"Queued eye calibration for {session!r} (look straight at screen)"
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "eye": eye_cfg, "message": msg}, indent=2))
+        else:
+            print(msg)
+        return 0
+
+    if sub == "status":
+        tracks = list_eye_tracks(session=session, limit=1)
+        payload = {
+            "ok": True,
+            "session": session,
+            "eye": eye_cfg,
+            "latest_track": tracks[0] if tracks else None,
+            "modes": list(EYE_MODES),
+        }
+        if use_json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(
+                f"Eye tracking ({session}): mode={eye_cfg['mode']} "
+                f"record={eye_cfg['record']} fps={eye_cfg['fps']} "
+                f"camera={eye_cfg['camera'] or 'auto'}"
+            )
+            if tracks:
+                t0 = tracks[0]
+                print(f"  latest: {t0['name']} ({t0['duration']:.1f}s, {t0['sample_count']} samples)")
+        return 0
+
+    if sub in ("on", "eyes", "start", "follow", "off", "stop", "toggle"):
+        if sub == "toggle":
+            new_mode = "off" if eye_cfg.get("mode") != "off" else "eyes"
+        elif sub in ("off", "stop"):
+            new_mode = "off"
+        elif sub == "follow":
+            new_mode = "follow"
+        else:
+            new_mode = "eyes"
+
+        eye_cfg["mode"] = new_mode
+        if new_mode != "off":
+            if bool(getattr(args, "no_rec", False)):
+                eye_cfg["record"] = False
+            elif len(tokens) >= 2 and tokens[1].lower() in ("no-rec", "norec"):
+                eye_cfg["record"] = False
+            else:
+                eye_cfg["record"] = True
+        if getattr(args, "camera", None):
+            eye_cfg["camera"] = str(args.camera).strip()
+        if getattr(args, "fps", None) is not None:
+            eye_cfg["fps"] = max(2.0, min(60.0, float(args.fps)))
+        if getattr(args, "flip_x", False):
+            eye_cfg["flip_x"] = not bool(eye_cfg.get("flip_x", False))
+        if getattr(args, "flip_y", False):
+            eye_cfg["flip_y"] = not bool(eye_cfg.get("flip_y", False))
+
+        save_pet_eye_config(session, eye_cfg)
+        queue_pet_action(session, {"action": "eye", "sub": new_mode})
+        started = False
+        if new_mode != "off" and not load_pet_enabled(session, cfg):
+            save_pet_enabled(session, True, cfg=cfg)
+            started = ensure_pet_daemon(session, config_path=config_override, cfg=cfg)
+
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "mode": new_mode, "eye": eye_cfg, "started_pet": started}, indent=2))
+        else:
+            rec_note = " + recording" if (new_mode != "off" and eye_cfg["record"]) else ""
+            print(f"CyberPet eye tracking ({session}) -> {new_mode}{rec_note}")
+        return 0
+
+    msg = (
+        f"Unknown eye subcommand {sub!r}. "
+        "Valid: status, on, eyes, follow, off, toggle, cameras, tracks, calibrate, export"
+    )
+    if use_json:
+        print(json.dumps({"ok": False, "error": msg}, indent=2))
+    else:
+        print(msg, file=sys.stderr)
+    return 2
 
 
 def cmd_pet(args: argparse.Namespace) -> int:
@@ -1892,6 +2315,9 @@ def cmd_pet(args: argparse.Namespace) -> int:
                 print(line)
         return 0
 
+    if action == "eye":
+        return _handle_pet_eye(args, session, cfg, config_override, use_json)
+
     if action == "toggle":
         current = pet_status(session, cfg)
         action = "off" if (current["running"] or current["enabled"]) else "on"
@@ -1955,7 +2381,7 @@ def configure_pet_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         "target",
         nargs="*",
         default=[],
-        help="Optional target argument (trick, snack, toy, skin, chapter, name, or message)",
+        help="Optional target argument (trick, snack, toy, skin, chapter, name, message, or eye subcommand)",
     )
     parser.add_argument(
         "-s",
@@ -1969,6 +2395,21 @@ def configure_pet_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         default=argparse.SUPPRESS,
         help="Path to config.toml",
     )
+    parser.add_argument("--camera", default=None, help="Camera name or ID for mog pet eye")
+    parser.add_argument("--fps", type=float, default=None, help="FPS for mog pet eye capture/export")
+    parser.add_argument(
+        "--format",
+        "--fmt",
+        dest="format",
+        default="all",
+        help="Export format for mog pet eye export (json, csv, svg, blender, ae, all)",
+    )
+    parser.add_argument("--out", default=None, help="Output directory for mog pet eye export")
+    parser.add_argument("--no-rec", action="store_true", help="Disable session eye-track recording")
+    parser.add_argument("--flip-x", action="store_true", help="Flip horizontal camera gaze axis")
+    parser.add_argument("--flip-y", action="store_true", help="Flip vertical camera gaze axis")
+    parser.add_argument("--width", type=int, default=1920, help="Export canvas width (default: 1920)")
+    parser.add_argument("--height", type=int, default=1080, help="Export canvas height (default: 1080)")
     return parser
 
 
