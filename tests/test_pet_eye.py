@@ -428,16 +428,19 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                     [{"pane_id": "2", "status": "waiting"}],  # alert overrides follow
                     [],
                 ]
-                # First monotonic() initializes last_session_ts; then iter 0 (10.0), iter 1 (11.0)
-                times = iter([9.0, 10.0, 11.0, 12.0])
+                clock = [10.0]
+
+                def _advance_sleep(_sec: float) -> None:
+                    clock[0] += 3.0
+
                 with (
                     mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
                     mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
                     mock.patch("mogmux.pet.list_panes", return_value=panes),
                     mock.patch("mogmux.pet.list_tabs", return_value=[]),
                     mock.patch("mogmux.pet.list_pane_states", side_effect=states_seq),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
-                    mock.patch("mogmux.pet.time.sleep"),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
+                    mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -453,8 +456,13 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                 sent = [json.loads(line) for line in fake_overlay.stdin.lines]
                 self.assertEqual(sent[0]["eye_mode"], "follow")
                 self.assertFalse(sent[0]["eye_rec"])
+                self.assertTrue(sent[0]["eye_calibrating"])
+                self.assertGreaterEqual(sent[0]["eye_cal_progress"], 0.0)
+                self.assertLessEqual(sent[0]["eye_cal_progress"], 1.0)
                 # Alert mood keeps pet on the alert pane instead of following gaze
                 self.assertEqual(sent[1]["mood"], "alert")
+                self.assertFalse(sent[1]["eye_calibrating"])
+                self.assertEqual(sent[1]["eye_cal_progress"], 1.0)
                 cal_cfg = load_pet_eye_config("demo")
                 self.assertAlmostEqual(cal_cfg["cal_x"], 0.5, places=3)
                 self.assertAlmostEqual(cal_cfg["cal_y"], 0.5, places=3)

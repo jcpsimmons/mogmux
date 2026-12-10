@@ -1175,7 +1175,10 @@ def run_pet_daemon(
     last_eye_spawn_ts = -10.0
     latest_eye: dict[str, Any] | None = None
     recent_raw_eye: list[dict[str, Any]] = []
+    calibrating_started_at = -1.0
     calibrating_until = -1.0
+    calibrating_duration = 2.2
+    calibrating_settle = 0.45
     calibrating_samples: list[dict[str, Any]] = []
     eye_error_whispered = False
     eye_follow_x: float | None = None
@@ -1472,7 +1475,8 @@ def run_pet_daemon(
                     eye_error_whispered = False
                     sub = str(act.get("sub") or "status").strip().lower()
                     if sub == "calibrate":
-                        calibrating_until = now + 0.85
+                        calibrating_started_at = now
+                        calibrating_until = now + calibrating_duration
                         calibrating_samples = []
                         payload["whisper"] = "CALIBRATING..."
                         payload["whisper_ttl"] = 2.0
@@ -1552,7 +1556,12 @@ def run_pet_daemon(
                     recent_raw_eye.append(raw_rec)
                     if len(recent_raw_eye) > 20:
                         del recent_raw_eye[:-20]
-                    if calibrating_until > 0 and now <= calibrating_until and sample.get("detected"):
+                    if (
+                        calibrating_until > 0
+                        and now <= calibrating_until
+                        and (now - calibrating_started_at) >= calibrating_settle
+                        and sample.get("detected")
+                    ):
                         calibrating_samples.append(raw_rec)
 
                     gx, gy, nx, ny = apply_calibration(raw_gx, raw_gy, eye_cfg)
@@ -1578,8 +1587,20 @@ def run_pet_daemon(
                 save_pet_eye_config(session, eye_cfg)
                 payload["whisper"] = "EYE CALIBRATED ★"
                 payload["whisper_ttl"] = 3.0
+                payload["eye_calibrating"] = False
+                payload["eye_cal_progress"] = 1.0
+                calibrating_started_at = -1.0
                 calibrating_until = -1.0
                 calibrating_samples = []
+            elif calibrating_until > 0:
+                payload["eye_calibrating"] = True
+                payload["eye_cal_progress"] = round(
+                    min(1.0, max(0.0, (now - calibrating_started_at) / calibrating_duration)),
+                    3,
+                )
+                payload["hide"] = False
+            else:
+                payload["eye_calibrating"] = False
 
             if eye_mode != "off":
                 payload["eye_mode"] = eye_mode
@@ -1650,7 +1671,10 @@ def run_pet_daemon(
             if stop_requested:
                 break
 
-            time.sleep(0.1 if front_rect is not None else 0.3)
+            if calibrating_until > now:
+                time.sleep(0.06)
+            else:
+                time.sleep(0.1 if front_rect is not None else 0.3)
     finally:
         if eye_recorder is not None:
             try:
