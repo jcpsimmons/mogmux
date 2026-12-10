@@ -338,12 +338,12 @@ class Camera3D:
         return (self.pan_x, self.pan_y, self.pan_z)
 
 _GLYPHS: dict[str, str] = {
-    "active": "●",
-    "waiting_split": "⚡",
-    "paused": "⏸",
-    "split": "◆",
-    "pruned": "✕",
-    "crowned": "★",
+    "active": "•",
+    "waiting_split": "»",
+    "paused": "■",
+    "split": "♦",
+    "pruned": "x",
+    "crowned": "*",
 }
 
 
@@ -710,36 +710,43 @@ def _build_node_card(
         return [top, mid, bot], [top_tags, mid_tags, bot_tags]
 
     # Tier 0: Full Teletext EGA block header + black interior + double border
+    # Geometry depends only on stable selection/crown state so hovering never shifts layout.
     tl, tr, bl, br, hz, vt = ("╔", "╗", "╚", "╝", "═", "║")
+    stable_focal = is_selected or is_crowned
     agent = str(node.get("agent") or "").strip()[:6]
-    hdr_txt = f"{glyph} [{nid}] · {agent}" if (is_focal and agent and len(nid) <= 4) else f"{glyph} [{nid}]"
-    bot_txt = ""
+    hdr_txt = f"{glyph} [{nid}] · {agent}" if (stable_focal and agent and len(nid) <= 4) else f"{glyph} [{nid}]"
+    base_bot_txt = ""
     lane = str(node.get("lane") or "").strip().lower()
     if is_crowned:
-        bot_txt = "★ CROWNED"
-    elif is_hovered:
-        bot_txt = "▸ HOVER"
+        base_bot_txt = "* CROWNED"
     elif is_selected:
-        bot_txt = "▸ FOCUS"
+        base_bot_txt = "► FOCUS"
     elif st == "waiting_split":
-        bot_txt = "⚡ SPLIT"
+        base_bot_txt = "» SPLIT"
     elif lane == "dead_end":
-        bot_txt = "⚠ DEAD END"
+        base_bot_txt = "! DEAD END"
     elif lane == "tangent":
-        bot_txt = "↳ TANGENT"
+        base_bot_txt = "→ TANGENT"
 
+    hover_bot_txt = "► HOVER"
     wrap_cap = 16
     wrapped = _wrap_card_lines(raw_title, wrap_cap, max_lines=2)
     max_line_len = max((len(line) for line in wrapped), default=4)
     bw = max(
         16,
         min(
-            22 if is_focal else 20,
-            max(max_line_len + 4, len(hdr_txt) + 6, (len(bot_txt) + 6) if bot_txt else 0),
+            22 if stable_focal else 20,
+            max(
+                max_line_len + 4,
+                len(hdr_txt) + 6,
+                (len(base_bot_txt) + 6) if base_bot_txt else 0,
+                len(hover_bot_txt) + 6,
+            ),
         ),
     )
     cw = bw - 4
     wrapped = _wrap_card_lines(raw_title, cw, max_lines=2) or [nid[:cw]]
+    bot_txt = hover_bot_txt if (is_hovered and not is_crowned) else base_bot_txt
 
     top_fill = max(0, bw - 5 - len(hdr_txt))
     top_str = f"{tl}{hz} {hdr_txt} {hz * top_fill}{tr}"[:bw]
@@ -836,11 +843,12 @@ def _build_inspector_spec(
     insp_w = 30 if width >= 112 else 28
     x0 = width - insp_w - 2
     y0 = 2
-    max_insp_h = max(7, height - 12)
+    fixed_insp_h = min(12, max(7, height - 12))
+    max_insp_h = fixed_insp_h
     cw = insp_w - 4
 
     st = str(node.get("status") or "active")
-    glyph = _GLYPHS.get(st, "●")
+    glyph = _GLYPHS.get(st, "•")
     agent = str(node.get("agent") or "agent")
     turns = int(node.get("turn_count") or 0)
     tab = str(node.get("tab_name") or "")
@@ -884,7 +892,7 @@ def _build_inspector_spec(
     for tl in title_lines:
         body.append((tl, "insp_title"))
     if lane_raw:
-        lane_badge = "↳ TANGENT" if lane_raw == "tangent" else ("⚠ DEAD END" if lane_raw == "dead_end" else "● MAIN")
+        lane_badge = "→ TANGENT" if lane_raw == "tangent" else ("! DEAD END" if lane_raw == "dead_end" else "• MAIN")
         lane_str = f"{lane_badge} · {topic}" if topic else lane_badge
         lane_tag = "magenta" if lane_raw == "tangent" else ("red" if lane_raw == "dead_end" else "green")
         body.append((_clamp_words(lane_str, cw), lane_tag))
@@ -896,8 +904,10 @@ def _build_inspector_spec(
     if len(body) + 3 <= max_insp_h:
         body.append((_clamp_words(kid_line, cw), "insp_dim"))
 
-    insp_h = min(max_insp_h, len(body) + 2)
-    body = body[: max(1, insp_h - 2)]
+    target_body = max(1, fixed_insp_h - 2)
+    body = body[:target_body]
+    while len(body) < target_body:
+        body.append(("", "insp_body"))
 
     hdr = f"INSPECTOR · [{focus_id}]"
     hdr = _clamp_words(hdr, insp_w - 5)
@@ -1040,6 +1050,7 @@ def render_3d_frame(
     focus_id = hovered_id if (hovered_id and hovered_id in nodes) else selected_id
     winning_spine = set(lineage_path(nodes, crowned_id)) if crowned_id and crowned_id in nodes else set()
     selected_spine = set(lineage_path(nodes, focus_id)) if focus_id and focus_id in nodes else set()
+    stable_spine = set(lineage_path(nodes, selected_id)) if selected_id and selected_id in nodes else set()
 
     req_cm = str(color_mode or "auto").lower()
     if req_cm in ("lane", "status"):
@@ -1083,7 +1094,7 @@ def render_3d_frame(
         if not show_pruned and str(node.get("status") or "") == "pruned":
             continue
         lane = str(node.get("lane") or "").lower()
-        if eff_tangent == "hide" and lane in ("tangent", "dead_end") and nid not in (focus_id, crowned_id, "root"):
+        if eff_tangent == "hide" and lane in ("tangent", "dead_end") and nid not in (selected_id, crowned_id, "root"):
             continue
         proj = project_3d_point(
             wx, wy, wz, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h
@@ -1170,9 +1181,10 @@ def render_3d_frame(
         else None
     )
 
-    # Priority decluttered placement: focal nodes first, then nearest z_cam first
+    # Priority decluttered placement: stable focal nodes first, then nearest z_cam first.
+    # Hover never changes placement order or occupied inspector height so layout never shifts.
     priority_front: list[str] = []
-    for special in (hovered_id, selected_id, crowned_id, "root"):
+    for special in (selected_id, crowned_id, "root"):
         if special and special in projected and special not in priority_front:
             priority_front.append(special)
     others = sorted(
@@ -1182,9 +1194,10 @@ def render_3d_frame(
     placement_order = priority_front + others
 
     occupied_boxes: list[tuple[int, int, int, int]] = []
-    if inspector_spec is not None:
-        ix, iy, iw, ih, _, _ = inspector_spec
-        occupied_boxes.append((ix, iy, iw, ih))
+    if show_inspector and w >= 104 and h >= 20:
+        insp_w = 30 if w >= 112 else 28
+        fixed_insp_h = min(12, max(7, h - 12))
+        occupied_boxes.append((w - insp_w - 2, 2, insp_w, fixed_insp_h))
     if w >= 64 and h >= 18:
         occupied_boxes.append((max(0, w - 16), max(2, h - 10), 16, 8))
 
@@ -1201,9 +1214,9 @@ def render_3d_frame(
         col_i = int(round(col_f))
         row_i = int(round(row_f))
         st = str(node.get("status") or "active")
-        glyph = _GLYPHS.get(st, "●")
+        glyph = _GLYPHS.get(st, "•")
         if st == "active" and pulse_tick == 1:
-            glyph = "◉"
+            glyph = "○"
 
         if nid in winning_spine or st == "crowned":
             base_tag = "gold"
@@ -1223,7 +1236,7 @@ def render_3d_frame(
         is_hovered = bool(hovered_id and nid == hovered_id)
         is_selected = bool(selected_id and nid == selected_id)
         is_crowned = bool(st == "crowned" or (crowned_id and nid == crowned_id))
-        is_focal = is_hovered or is_selected or is_crowned
+        is_focal = is_selected or is_crowned
         is_vip = nid in priority_front
         nlane = str(node.get("lane") or "").lower()
         if eff_color_mode == "lane":
@@ -1244,7 +1257,7 @@ def render_3d_frame(
         else:
             theme = _theme_for_base_tag(base_tag, is_crowned=is_crowned)
 
-        if is_vip or nid in selected_spine or z_cam <= near_thresh:
+        if is_vip or nid in stable_spine or z_cam <= near_thresh:
             tiers: tuple[int, ...] = (0, 1, 2)
         elif z_cam <= mid_thresh:
             tiers = (1, 2)
@@ -1298,7 +1311,7 @@ def render_3d_frame(
         ):
             inside_any = any(x0 <= col_i < x0 + w0 and y0 <= row_i < y0 + h0 for x0, y0, w0, h0 in occupied_boxes)
             if not inside_any:
-                char_grid[row_i][col_i] = "◆"
+                char_grid[row_i][col_i] = "♦"
                 tag_grid[row_i][col_i] = base_tag
         _blit_shadow_and_box(
             char_grid,
@@ -1412,7 +1425,7 @@ def render_3d_frame(
             cx_pos += 1
     for idx, cid in enumerate(crumb_chain):
         if idx > 0:
-            sep = " › "
+            sep = " » "
             for ch in sep:
                 if cx_pos < w - 2:
                     char_grid[1][cx_pos] = ch
@@ -1420,7 +1433,7 @@ def render_3d_frame(
                     cx_pos += 1
         cnode = nodes.get(cid) or {}
         c_title = " ".join(str(cnode.get("title") or cid).split())[:14]
-        seg = f"★{cid}" if cid == crowned_id else (f"{cid}:{c_title}" if idx == len(crumb_chain) - 1 and c_title else cid)
+        seg = f"*{cid}" if cid == crowned_id else (f"{cid}:{c_title}" if idx == len(crumb_chain) - 1 and c_title else cid)
         if cx_pos + len(seg) >= w - 28:
             break
         seg_start = cx_pos
@@ -1451,7 +1464,7 @@ def render_3d_frame(
         snip = " ".join(str(sel_node.get("snippet") or sel_node.get("prompt") or "").split())
         info = f" {role} [{focus_id}] ({sel_node.get('status', 'active')}): {sel_node.get('title', '')}"
         if snip:
-            info += f" — {snip}"
+            info += f" - {snip}"
         info_tag = "status_sel" if role == "HOVERED" else "status_gold"
     else:
         info = " Drag to orbit · MMB/Shift+Drag to pan · Wheel to zoom · Hover/Click card to open"

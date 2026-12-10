@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,6 +21,7 @@ from mogmux.divergence_zoom import (
     _write_active_3d_sentinel,
     build_card_grid_layout,
     build_tree_rows,
+    format_positioned_frame,
     hit_test,
     is_diverge_3d_active,
     parse_input_events,
@@ -298,6 +300,32 @@ class DivergenceZoomTests(unittest.TestCase):
         ctrl.handle_event({"type": "mouse", "cb": 32, "col": 18, "row": 12, "release": False}, run, rects, ordered, 28, now=2.05)
         ctrl.handle_event({"type": "mouse", "cb": 0, "col": 18, "row": 12, "release": True}, run, rects, ordered, 28, now=2.1)
         self.assertNotEqual(ctrl.cam.vel_yaw, 0.0)
+
+    def test_positioned_frame_no_autowrap_and_resize_clear(self) -> None:
+        frame = format_positioned_frame(["row1", "row2"], clear_screen=False)
+        self.assertTrue(frame.startswith("\x1b[?2026h\x1b[?7l"))
+        self.assertTrue(frame.endswith("\x1b[?2026l"))
+        self.assertIn("\x1b[1;1H\x1b[0m\x1b[2Krow1\x1b[0m", frame)
+        self.assertIn("\x1b[2;1H\x1b[0m\x1b[2Krow2\x1b[0m", frame)
+        self.assertNotIn("\r\n", frame)
+        self.assertNotIn("\x1b[2J", frame)
+        self.assertNotIn("row1\x1b[K", frame)
+        self.assertNotIn("row2\x1b[K", frame)
+
+        cleared = format_positioned_frame(["row1"], clear_screen=True)
+        self.assertIn("\x1b[2J", cleared)
+        self.assertIn("\x1b[1;1H\x1b[0m\x1b[2Krow1\x1b[0m", cleared)
+
+        run = _make_tree_run(16)
+        for lvl in (1, 2):
+            lines, _ = render_zoom_frame_lines(run, level=lvl, width=100, height=28, selected_id="A")
+            for line in lines:
+                for ch in line:
+                    self.assertNotIn(
+                        unicodedata.east_asian_width(ch),
+                        ("W", "F"),
+                        f"Wide glyph {ch!r} U+{ord(ch):04X} in L{lvl}",
+                    )
 
 
 if __name__ == "__main__":

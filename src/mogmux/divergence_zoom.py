@@ -7,6 +7,7 @@ import os
 import re
 import select
 import shutil
+import signal
 import sys
 import termios
 import time
@@ -47,12 +48,12 @@ from mogmux.state import state_dir
 from mogmux.zellij import go_to_tab_name
 
 STATUS_GLYPHS: dict[str, str] = {
-    "active": "●",
-    "waiting_split": "⚡",
-    "paused": "⏸",
-    "split": "◆",
-    "pruned": "✕",
-    "crowned": "★",
+    "active": "•",
+    "waiting_split": "»",
+    "paused": "■",
+    "split": "♦",
+    "pruned": "x",
+    "crowned": "*",
 }
 
 _FOOTER_TEXT = (
@@ -164,7 +165,7 @@ def build_tree_rows(
                 "has_children": bool(kids),
                 "collapsed": nid in folded,
                 "status": status,
-                "glyph": STATUS_GLYPHS.get(status, "●"),
+                "glyph": STATUS_GLYPHS.get(status, "•"),
                 "title": str(node.get("title") or nid),
                 "agent": str(node.get("agent") or ""),
                 "turn_count": int(node.get("turn_count") or 0),
@@ -326,7 +327,7 @@ def render_zoom_frame_lines(
             cid = card["node_id"]
             cx, cy, cw, ch = card["x"], card["y"], card["w"], card["h"]
             sel = cid == selected_id
-            glyph = STATUS_GLYPHS.get(card["status"], "●")
+            glyph = STATUS_GLYPHS.get(card["status"], "•")
             tl, tr, bl, br, hz, vt = ("╔", "╗", "╚", "╝", "═", "║") if sel else ("╭", "╮", "╰", "╯", "─", "│")
             top_label = f"[{cid}] {card['title']}"
             top_bar = tl + " " + _clamp_text(top_label, cw - 4) + " "
@@ -362,13 +363,13 @@ def render_zoom_frame_lines(
         for idx, row in enumerate(rows[eff_scroll : eff_scroll + body_h]):
             y = 2 + idx
             nid = row["node_id"]
-            sel_mark = "▸ " if nid == selected_id else "  "
+            sel_mark = "► " if nid == selected_id else "  "
             fold = f"({row['fold_marker']})" if row["has_children"] else "   "
             meta = f" [{row['agent']} t{row['turn_count']}]"
             if row["status"] == "pruned" and row["prune_reason"]:
                 meta += f" ({row['prune_reason']})"
             elif row["snippet"]:
-                meta += f" — {row['snippet']}"
+                meta += f" - {row['snippet']}"
             text = (
                 f"{sel_mark}{row['branch_prefix']}{row['glyph']} {fold} "
                 f"[{nid}] {row['title']}{meta}"
@@ -869,23 +870,42 @@ class ZoomController:
         return ""
 
 
-def _render_2d_ansi(lines: list[str]) -> str:
+def _render_2d_ansi_lines(lines: list[str]) -> list[str]:
     out: list[str] = []
     n = len(lines)
     for idx, line in enumerate(lines):
         if idx in (0, n - 1):
             out.append(f"\x1b[1;38;2;0;255;245m{line}\x1b[0m")
-        elif "★" in line or "⚡" in line:
+        elif "*" in line or "»" in line:
             out.append(f"\x1b[1;38;2;245;197;66m{line}\x1b[0m")
-        elif "✕" in line:
+        elif " x " in line or "(x)" in line:
             out.append(f"\x1b[38;2;217;75;90m{line}\x1b[0m")
-        elif "⏸" in line:
+        elif "■" in line:
             out.append(f"\x1b[38;2;183;140;255m{line}\x1b[0m")
-        elif "▸" in line or "╔" in line or "║" in line:
+        elif "►" in line or "╔" in line or "║" in line:
             out.append(f"\x1b[1;38;2;56;242;184m{line}\x1b[0m")
         else:
             out.append(line)
-    return "\r\n".join(out)
+    return out
+
+
+def _render_2d_ansi(lines: list[str]) -> str:
+    return "\r\n".join(_render_2d_ansi_lines(lines))
+
+
+def format_positioned_frame(
+    ansi_lines: Sequence[str],
+    *,
+    clear_screen: bool = False,
+) -> str:
+    """Render ANSI rows with DECAWM disabled and explicit row positioning (zero scrolling)."""
+    parts: list[str] = ["\x1b[?2026h\x1b[?7l"]
+    if clear_screen:
+        parts.append("\x1b[2J")
+    for idx, line in enumerate(ansi_lines, start=1):
+        parts.append(f"\x1b[{idx};1H\x1b[0m\x1b[2K{line}\x1b[0m")
+    parts.append("\x1b[?2026l")
+    return "".join(parts)
 
 
 def active_3d_sentinel_path() -> Path:
@@ -1048,7 +1068,21 @@ def run_zoom_tui(
     last_ipc_ts = 0.0
     buf = b""
     dirty = True
+    force_clear = True
     last_dims = (0, 0)
+    last_level = ctrl.level
+    winch_triggered = False
+    prev_winch: Any = None
+    has_winch = hasattr(signal, "SIGWINCH")
+    if has_winch:
+        def _on_winch(_signum: int, _frame: Any) -> None:
+            nonlocal winch_triggered
+            winch_triggered = True
+
+        try:
+            prev_winch = signal.signal(signal.SIGWINCH, _on_winch)
+        except ValueError:
+            has_winch = False
     mmb_held = False
     cam_moving = False
     anim_start = time.monotonic()
@@ -1071,7 +1105,7 @@ def run_zoom_tui(
     try:
         _write_active_3d_sentinel()
         tty.setraw(stdin_fd)
-        _write("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h")
+        _write("\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h")
 
         while True:
             now_t = time.monotonic()
@@ -1090,8 +1124,11 @@ def run_zoom_tui(
             term = shutil.get_terminal_size((100, 30))
             w = max(48, term.columns)
             h = max(14, term.lines)
-            if (w, h) != last_dims:
+            if (w, h) != last_dims or winch_triggered or ctrl.level != last_level:
                 last_dims = (w, h)
+                last_level = ctrl.level
+                winch_triggered = False
+                force_clear = True
                 dirty = True
 
             is_moving = bool(mmb_held or ctrl.drag_mode or ctrl.auto_orbit)
@@ -1114,9 +1151,18 @@ def run_zoom_tui(
             if not run:
                 if dirty:
                     _clear_gfx_if_needed(clear_screen=False)
-                    _write(f"\x1b[?2026h\x1b[H\x1b[2JWaiting for active Divergence run in '{session}'...\x1b[?2026l")
+                    _write(
+                        format_positioned_frame(
+                            [f"Waiting for active Divergence run in '{session}'..."],
+                            clear_screen=force_clear,
+                        )
+                    )
+                    force_clear = False
                     dirty = False
-                r, _, _ = select.select([stdin_fd], [], [], 0.25)
+                try:
+                    r, _, _ = select.select([stdin_fd], [], [], 0.25)
+                except InterruptedError:
+                    continue
                 if r:
                     chunk = os.read(stdin_fd, 4096)
                     evs, buf = parse_input_events(buf + chunk)
@@ -1178,8 +1224,9 @@ def run_zoom_tui(
 
                     if hd_seq_res is not None:
                         seq, hit_rects = hd_seq_res
-                        clear_prefix = "" if kgp_active else "\x1b[2J"
+                        clear_prefix = "\x1b[2J" if (force_clear or not kgp_active) else ""
                         kgp_active = True
+                        force_clear = False
                         _write(f"\x1b[?2026h{clear_prefix}\x1b[H{seq}\x1b[?2026l")
                         dirty = False
                     else:
@@ -1209,7 +1256,7 @@ def run_zoom_tui(
                             color_mode=ctrl.color_mode,
                             tangent_mode=ctrl.tangent_mode,
                         )
-                        frame_str = format_ansi_frame(lines, tag_grid, color=True).replace("\n", "\r\n")
+                        ansi_rows = format_ansi_frame(lines, tag_grid, color=True).split("\n")
                     else:
                         lines, hit_rects = render_zoom_frame_lines(
                             run,
@@ -1224,13 +1271,17 @@ def run_zoom_tui(
                             filter_mode=ctrl.filter_mode,
                             status_banner=ctrl.status_banner,
                         )
-                        frame_str = _render_2d_ansi(lines)
+                        ansi_rows = _render_2d_ansi_lines(lines)
 
-                    _write(f"\x1b[?2026h\x1b[H{frame_str}\x1b[?2026l")
+                    _write(format_positioned_frame(ansi_rows, clear_screen=force_clear))
+                    force_clear = False
                     dirty = False
 
             wait_s = 0.016 if (mmb_held or ctrl.drag_mode or cam_moving) else (0.035 if ctrl.level == 3 else 0.18)
-            ready, _, _ = select.select([stdin_fd], [], [], wait_s)
+            try:
+                ready, _, _ = select.select([stdin_fd], [], [], wait_s)
+            except InterruptedError:
+                continue
 
             if ctrl.level == 3:
                 mmb_held, mdx, mdy = mmb.poll()
@@ -1332,12 +1383,17 @@ def run_zoom_tui(
     except KeyboardInterrupt:
         return 0
     finally:
+        if has_winch and prev_winch is not None:
+            try:
+                signal.signal(signal.SIGWINCH, prev_winch)
+            except Exception:
+                pass
         _clear_active_3d_sentinel()
         if hd_client is not None:
             hd_client.close()
         try:
             _clear_gfx_if_needed(clear_screen=False)
-            _write("\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l")
+            _write("\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?7h\x1b[?1049l")
         except Exception:
             pass
         termios.tcsetattr(stdin_fd, termios.TCSADRAIN, old_attrs)

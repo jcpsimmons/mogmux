@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import sys
+import unicodedata
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -14,6 +15,7 @@ from mogmux.cli import main
 from mogmux.divergence_3d import (
     BrailleCanvas,
     Camera3D,
+    _build_inspector_spec,
     _wrap_card_lines,
     base_tree_target,
     compute_3d_tree_coords,
@@ -92,6 +94,7 @@ class Divergence3DTests(unittest.TestCase):
         )
         body = "\n".join(lines_no_pruned[1:-2])
         self.assertNotIn("✕[", body)
+        self.assertNotIn("x [", body)
 
         ansi = render_3d_ansi(run, width=84, height=22, color=True)
         self.assertIn("\x1b[38;2;", ansi)
@@ -279,6 +282,45 @@ class Divergence3DTests(unittest.TestCase):
         hidden_body_nids = {nid for r, nid in rects_hide.items() if r[1] >= 2}
         self.assertNotIn("B", hidden_body_nids)
         self.assertLessEqual(len(rects_hide), len(rects_all))
+
+    def test_hover_zero_layout_shift_and_single_width_glyphs(self) -> None:
+        run = make_demo_run(31)
+        base_lines, _, base_rects = render_3d_frame(
+            run, width=120, height=32, selected_id="AB", hovered_id=""
+        )
+        base_body_rects = {r: nid for r, nid in base_rects.items() if r[1] >= 2}
+        self.assertGreater(len(base_body_rects), 0)
+        for line in base_lines:
+            for ch in line:
+                self.assertNotIn(
+                    unicodedata.east_asian_width(ch),
+                    ("W", "F"),
+                    f"Wide glyph {ch!r} U+{ord(ch):04X} breaks terminal cell alignment",
+                )
+
+        insp_heights: set[int] = set()
+        for nid in base_body_rects.values():
+            hover_lines, _, hover_rects = render_3d_frame(
+                run, width=120, height=32, selected_id="AB", hovered_id=nid
+            )
+            hover_body_rects = {r: n for r, n in hover_rects.items() if r[1] >= 2}
+            self.assertEqual(
+                hover_body_rects,
+                base_body_rects,
+                f"Hovering {nid} shifted body card layout",
+            )
+            for line in hover_lines:
+                for ch in line:
+                    self.assertNotIn(
+                        unicodedata.east_asian_width(ch),
+                        ("W", "F"),
+                        f"Wide glyph {ch!r} U+{ord(ch):04X} while hovering {nid}",
+                    )
+            spec = _build_inspector_spec(nid, run["nodes"], width=120, height=32)
+            self.assertIsNotNone(spec)
+            assert spec is not None
+            insp_heights.add(spec[3])
+        self.assertEqual(len(insp_heights), 1)
 
 
 if __name__ == "__main__":
