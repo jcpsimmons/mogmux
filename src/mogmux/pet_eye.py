@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,14 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
 from mogmux.state import _safe_segment, log, state_dir
 
 EYE_TRACKER_SOURCE_PATH = Path(__file__).resolve().parent / "assets" / "pet_eye_tracker.swift"
+SOTA_TRACKER_SOURCE_PATH = Path(__file__).resolve().parent / "assets" / "pet_eye_sota.py"
+SOTA_FACE_LANDMARKER_URL = (
+    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task"
+)
+SOTA_GAZE_ONNX_URL = (
+    "https://github.com/yakhyo/gaze-estimation/releases/download/weights/resnet34_gaze.onnx"
+)
+EYE_ENGINES: tuple[str, ...] = ("auto", "sota", "vision")
 EYE_MODES: tuple[str, ...] = ("off", "eyes", "follow", "focus")
 EXPORT_FORMATS: tuple[str, ...] = ("json", "csv", "svg", "blender", "ae", "all")
 EYE_CALIBRATION_DISCLAIMER = (
@@ -38,6 +47,7 @@ EYE_CALIBRATION_DISCLAIMER = (
 
 DEFAULT_EYE_CONFIG: dict[str, Any] = {
     "mode": "off",
+    "engine": "auto",
     "record": True,
     "camera": "",
     "fps": 24.0,
@@ -73,13 +83,204 @@ def _atomic_write_text(path: Path, text: str, prefix: str = ".tmp-eye-") -> None
         raise
 
 
+def _eye_cache_base(cache_dir: Path | str | None = None) -> Path:
+    if cache_dir is not None:
+        return Path(cache_dir)
+    return Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "mogmux"
+
+
 def eye_tracker_binary_path(cache_dir: Path | str | None = None) -> Path:
     """Return the cached path of the compiled native Swift eye tracker."""
-    if cache_dir is not None:
-        base = Path(cache_dir)
-    else:
-        base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "mogmux"
-    return base / "bin" / "mogmux-eye-tracker"
+    return _eye_cache_base(cache_dir) / "bin" / "mogmux-eye-tracker"
+
+
+def sota_venv_dir(cache_dir: Path | str | None = None) -> Path:
+    """Return the isolated uv virtualenv path for the SOTA neural eye tracker."""
+    return _eye_cache_base(cache_dir) / "eye-venv"
+
+
+def sota_models_dir(cache_dir: Path | str | None = None) -> Path:
+    """Return the cached models directory for SOTA MediaPipe/ONNX weights."""
+    return _eye_cache_base(cache_dir) / "eye-models"
+
+
+def sota_runtime_status(cache_dir: Path | str | None = None) -> dict[str, Any]:
+    """Check whether the SOTA neural eye-tracker venv, script, and model weights exist."""
+    venv_dir = sota_venv_dir(cache_dir)
+    venv_py = venv_dir / "bin" / "python"
+    models_dir = sota_models_dir(cache_dir)
+    landmarker_path = models_dir / "face_landmarker.task"
+    gaze_onnx_path = models_dir / "resnet34_gaze.onnx"
+    venv_ok = venv_py.is_file() and os.access(venv_py, os.X_OK)
+    script_ok = SOTA_TRACKER_SOURCE_PATH.is_file()
+    landmarker_ok = landmarker_path.is_file() and landmarker_path.stat().st_size > 100_000
+    gaze_onnx_ok = gaze_onnx_path.is_file() and gaze_onnx_path.stat().st_size > 1_000_000
+    return {
+        "ready": bool(venv_ok and script_ok and landmarker_ok and gaze_onnx_ok),
+        "venv_python": str(venv_py),
+        "venv_ok": venv_ok,
+        "script_path": str(SOTA_TRACKER_SOURCE_PATH),
+        "script_ok": script_ok,
+        "models_dir": str(models_dir),
+        "landmarker_ok": landmarker_ok,
+        "gaze_onnx_ok": gaze_onnx_ok,
+    }
+
+
+def _find_uv() -> str | None:
+    found = shutil.which("uv")
+    if found:
+        return found
+    for cand in (Path.home() / ".local" / "bin" / "uv", Path("/opt/homebrew/bin/uv")):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return None
+
+
+def _download_file(url: str, dest: Path, timeout: float = 180.0) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=dest.parent, prefix=".tmp-dl-")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "mogmux/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp, os.fdopen(fd, "wb") as out:
+            while True:
+                chunk = resp.read(262144)
+                if not chunk:
+                    break
+                out.write(chunk)
+        os.replace(tmp_path, dest)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def setup_sota_eye_runtime(
+    cache_dir: Path | str | None = None,
+    *,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Provision the Python 3.12 SOTA eye-tracking runtime, download weights, and self-test."""
+    uv_bin = _find_uv()
+    if not uv_bin:
+        return {"ok": False, "error": "uv_not_found"}
+    if not SOTA_TRACKER_SOURCE_PATH.is_file():
+        return {"ok": False, "error": f"missing_script:{SOTA_TRACKER_SOURCE_PATH}"}
+
+    venv_dir = sota_venv_dir(cache_dir)
+    venv_py = venv_dir / "bin" / "python"
+    models_dir = sota_models_dir(cache_dir)
+    landmarker_path = models_dir / "face_landmarker.task"
+    gaze_onnx_path = models_dir / "resnet34_gaze.onnx"
+
+    if force or not (venv_py.is_file() and os.access(venv_py, os.X_OK)):
+        venv_args = [uv_bin, "venv", "--python", "3.12", str(venv_dir)]
+        if force:
+            venv_args.insert(2, "--clear")
+        res = subprocess.run(venv_args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            return {"ok": False, "error": f"uv_venv_failed:{(res.stderr or res.stdout).strip()[:300]}"}
+
+    imp_check_code = (
+        "import mediapipe, onnxruntime, cv2, numpy, AVFoundation"
+        if sys.platform == "darwin"
+        else "import mediapipe, onnxruntime, cv2, numpy"
+    )
+    check_imp = subprocess.run(
+        [str(venv_py), "-c", imp_check_code],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if force or check_imp.returncode != 0:
+        pkgs = [
+            "mediapipe",
+            "onnxruntime",
+            "opencv-python-headless",
+            "numpy",
+        ]
+        if sys.platform == "darwin":
+            pkgs.append("pyobjc-framework-AVFoundation")
+        res = subprocess.run(
+            [
+                uv_bin,
+                "pip",
+                "install",
+                "--python",
+                str(venv_py),
+                *pkgs,
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if res.returncode != 0:
+            return {"ok": False, "error": f"uv_pip_failed:{(res.stderr or res.stdout).strip()[:300]}"}
+
+    if force or not (landmarker_path.is_file() and landmarker_path.stat().st_size > 100_000):
+        _download_file(SOTA_FACE_LANDMARKER_URL, landmarker_path)
+    if force or not (gaze_onnx_path.is_file() and gaze_onnx_path.stat().st_size > 1_000_000):
+        _download_file(SOTA_GAZE_ONNX_URL, gaze_onnx_path)
+
+    test_res = subprocess.run(
+        [
+            str(venv_py),
+            str(SOTA_TRACKER_SOURCE_PATH),
+            "--self-test",
+            "--models-dir",
+            str(models_dir),
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    if test_res.returncode != 0:
+        err = (test_res.stderr or test_res.stdout or "").strip()[:300]
+        return {"ok": False, "error": f"self_test_failed:{err}"}
+    try:
+        parsed = json.loads((test_res.stdout or "").strip().splitlines()[-1])
+    except Exception:
+        parsed = {"ok": True}
+    parsed["venv_python"] = str(venv_py)
+    parsed["models_dir"] = str(models_dir)
+    return parsed
+
+
+def resolve_eye_tracker_cmd(
+    eye_cfg: dict[str, Any],
+    cache_dir: Path | str | None = None,
+    *,
+    binary_path: Path | str | None = None,
+) -> tuple[list[str], str]:
+    """Resolve the argv prefix and effective engine (``sota`` or ``vision``)."""
+    requested = str(eye_cfg.get("engine") or "auto").strip().lower()
+    if requested not in EYE_ENGINES:
+        requested = "auto"
+
+    if binary_path is None and requested in ("auto", "sota"):
+        status = sota_runtime_status(cache_dir)
+        if status["ready"]:
+            return (
+                [
+                    status["venv_python"],
+                    status["script_path"],
+                    "--models-dir",
+                    status["models_dir"],
+                ],
+                "sota",
+            )
+        if requested == "sota":
+            return ([], "sota")
+
+    bin_p = Path(binary_path) if binary_path is not None else ensure_eye_tracker_binary(cache_dir)
+    if bin_p is not None:
+        return ([str(bin_p)], "vision")
+    return ([], requested)
 
 
 def _find_swiftc() -> str | None:
@@ -215,6 +416,8 @@ def load_pet_eye_config(session: str, base_dir: Path | str | None = None) -> dic
             pass
     if cfg.get("mode") not in EYE_MODES:
         cfg["mode"] = "off"
+    eng = str(cfg.get("engine") or "auto").strip().lower()
+    cfg["engine"] = eng if eng in EYE_ENGINES else "auto"
     cfg["record"] = bool(cfg.get("record", True))
     cfg["camera"] = str(cfg.get("camera") or "")
     cfg["fps"] = _clamp(float(cfg.get("fps", 15.0) or 15.0), 2.0, 60.0)
@@ -285,6 +488,8 @@ def save_pet_eye_config(
     merged.update(cfg)
     if merged.get("mode") not in EYE_MODES:
         merged["mode"] = "off"
+    if str(merged.get("engine") or "").strip().lower() not in EYE_ENGINES:
+        merged["engine"] = "auto"
     merged["updated_at"] = round(time.time(), 3)
     path = eye_config_path(session, base_dir)
     _atomic_write_text(path, json.dumps(merged, indent=2, sort_keys=True) + "\n")
@@ -534,7 +739,16 @@ def expand_eye_features(
     flip_x: bool = False,
     flip_y: bool = False,
 ) -> list[float]:
-    """Flip raw features and append Z-depth parallax interactions ``[yaw*z, pitch*z]`` for 8-D input."""
+    """Flip raw features and normalize SOTA 10-D or Vision 6-D/8-D->10-D vectors."""
+    if len(features) >= 10:
+        f = [float(v) for v in features[:10]]
+        if flip_x:
+            for idx in (0, 2, 4, 6, 8):
+                f[idx] = -f[idx]
+        if flip_y:
+            for idx in (1, 3, 5, 7, 9):
+                f[idx] = -f[idx]
+        return f
     f = _apply_feature_flips(features, flip_x, flip_y)
     if len(f) >= 8:
         f.append(f[2] * f[6])
@@ -657,12 +871,12 @@ def fit_feature_calibration(
         if j in (0, 1):
             stds[j] = max(0.10, raw_std)
             penalties[j] = r_val
-        elif j in (2, 3):
-            stds[j] = max(0.14, raw_std)
-            penalties[j] = r_val * (1.2 if raw_std >= 0.05 else 6.0)
+        elif raw_std >= 0.06:
+            stds[j] = max(0.08, raw_std)
+            penalties[j] = r_val
         else:
             stds[j] = max(0.25, raw_std)
-            penalties[j] = r_val * (1.0 if raw_std >= 0.08 else 25.0)
+            penalties[j] = r_val * 25.0
 
     dim = d + 1
     ztz = [[0.0] * dim for _ in range(dim)]

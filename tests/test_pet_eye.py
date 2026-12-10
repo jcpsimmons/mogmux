@@ -50,8 +50,12 @@ from mogmux.pet_eye import (
     render_calibration_frame,
     resample_eye_samples,
     resolve_eye_track_path,
+    resolve_eye_tracker_cmd,
     run_eye_calibration_tui,
     save_pet_eye_config,
+    sota_models_dir,
+    sota_runtime_status,
+    sota_venv_dir,
 )
 from mogmux.zellij import build_new_pane_cmd
 
@@ -1206,6 +1210,132 @@ class TestPetEyeCLI(unittest.TestCase):
                     rc2 = pet_main(["eye", "calibrate", "--if-active", "-s", "demo"])
                 self.assertEqual(rc2, 0)
                 m_pane.assert_called_once()
+
+    def test_sota_10d_features_calibration_and_runtime_resolution(self) -> None:
+        # 1. SOTA 10-D feature flips (no Z-depth quadratic re-expansion)
+        sota10 = [0.2, -0.3, 0.15, -0.05, 0.1, -0.2, 0.25, -0.1, 0.08, -0.04]
+        self.assertEqual(expand_eye_features(sota10), sota10)
+        fx = expand_eye_features(sota10, flip_x=True, flip_y=False)
+        self.assertEqual(fx, [-0.2, -0.3, -0.15, -0.05, -0.1, -0.2, -0.25, -0.1, -0.08, -0.04])
+        fy = expand_eye_features(sota10, flip_x=False, flip_y=True)
+        self.assertEqual(fy, [0.2, 0.3, 0.15, 0.05, 0.1, 0.2, 0.25, 0.1, 0.08, 0.04])
+
+        # 2. Multi-modal 10-D SOTA fusion regression fits curved 3D+iris+blendshape data
+        sota_pairs = []
+        for idx in range(12):
+            a = -0.5 + idx * (1.0 / 11.0)
+            b = -0.4 + ((idx * 5) % 9) * 0.1
+            f = [
+                a * 0.8,
+                b * 0.7,
+                -a * 0.4,
+                -b * 0.3,
+                a * 0.3,
+                -b * 0.25,
+                a * 0.35,
+                -b * 0.2,
+                a * 0.15,
+                b * 0.12,
+            ]
+            tnx = max(0.05, min(0.95, 0.5 + 0.45 * f[0] + 0.15 * f[4] + 0.10 * f[6]))
+            tny = max(0.05, min(0.95, 0.5 + 0.40 * f[1] - 0.15 * f[5] - 0.10 * f[7]))
+            sota_pairs.append((f, tnx, tny))
+        sota_model, sota_err = fit_feature_calibration(sota_pairs, ridge=1e-4)
+        self.assertEqual(len(sota_model["wx"]), 11)
+        self.assertLess(sota_err, 0.02)
+
+        # 3. Runtime readiness + engine resolution (auto, sota, vision)
+        with tempfile.TemporaryDirectory() as tmp:
+            st_empty = sota_runtime_status(cache_dir=tmp)
+            self.assertFalse(st_empty["ready"])
+            with mock.patch("mogmux.pet_eye.ensure_eye_tracker_binary", return_value=Path("/fake/vision-bin")):
+                cmd_auto_fallback, eng1 = resolve_eye_tracker_cmd({"engine": "auto"}, cache_dir=tmp)
+                self.assertEqual((cmd_auto_fallback, eng1), (["/fake/vision-bin"], "vision"))
+                cmd_sota_missing, eng2 = resolve_eye_tracker_cmd({"engine": "sota"}, cache_dir=tmp)
+                self.assertEqual((cmd_sota_missing, eng2), ([], "sota"))
+
+            venv_py = sota_venv_dir(tmp) / "bin" / "python"
+            venv_py.parent.mkdir(parents=True, exist_ok=True)
+            venv_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            venv_py.chmod(0o755)
+            models = sota_models_dir(tmp)
+            models.mkdir(parents=True, exist_ok=True)
+            with (models / "face_landmarker.task").open("wb") as f:
+                f.truncate(150_000)
+            with (models / "resnet34_gaze.onnx").open("wb") as f:
+                f.truncate(1_200_000)
+
+            st_ready = sota_runtime_status(cache_dir=tmp)
+            self.assertTrue(st_ready["ready"])
+            cmd_auto, eng_auto = resolve_eye_tracker_cmd({"engine": "auto"}, cache_dir=tmp)
+            self.assertEqual(eng_auto, "sota")
+            self.assertEqual(cmd_auto[0], str(venv_py))
+            with mock.patch("mogmux.pet_eye.ensure_eye_tracker_binary", return_value=Path("/fake/vision-bin")):
+                cmd_vis, eng_vis = resolve_eye_tracker_cmd({"engine": "vision"}, cache_dir=tmp)
+                self.assertEqual((cmd_vis, eng_vis), (["/fake/vision-bin"], "vision"))
+
+    def test_pet_eye_setup_and_engine_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                # Pre-seed stale calibration that must clear on setup / engine switch
+                save_pet_eye_config(
+                    "demo",
+                    {"mode": "off", "cal_model": {"wx": [0.5] + [0.0] * 10, "wy": [0.5] + [0.0] * 10}},
+                )
+                with (
+                    mock.patch(
+                        "mogmux.pet.setup_sota_eye_runtime",
+                        return_value={
+                            "ok": True,
+                            "engine": "sota",
+                            "providers": ["CoreMLExecutionProvider"],
+                            "infer_ms": 2.9,
+                            "models_dir": "/tmp/m",
+                        },
+                    ),
+                    mock.patch("mogmux.pet.queue_pet_action") as m_queue,
+                ):
+                    out = io.StringIO()
+                    with redirect_stdout(out):
+                        rc = pet_main(["eye", "setup", "-s", "demo", "--json"])
+                self.assertEqual(rc, 0)
+                self.assertTrue(json.loads(out.getvalue())["ok"])
+                m_queue.assert_called_with("demo", {"action": "eye", "sub": "reload"})
+                self.assertIsNone(load_pet_eye_config("demo")["cal_model"])
+
+                # Switching engine to vision saves config & resets calibration
+                out_eng = io.StringIO()
+                with (
+                    mock.patch("mogmux.pet.sota_runtime_status", return_value={"ready": True}),
+                    mock.patch("mogmux.pet.queue_pet_action"),
+                    redirect_stdout(out_eng),
+                ):
+                    rc_e = pet_main(["eye", "engine", "vision", "-s", "demo", "--json"])
+                self.assertEqual(rc_e, 0)
+                self.assertEqual(load_pet_eye_config("demo")["engine"], "vision")
+
+                # Requiring sota when uninstalled fails cleanly
+                with (
+                    mock.patch("mogmux.pet.sota_runtime_status", return_value={"ready": False}),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    rc_bad = pet_main(["eye", "engine", "sota", "-s", "demo", "--json"])
+                self.assertEqual(rc_bad, 2)
+
+    @unittest.skipUnless(sota_runtime_status()["ready"], "SOTA eye-tracking runtime not installed")
+    def test_sota_tracker_self_test_when_installed(self) -> None:
+        st = sota_runtime_status()
+        res = subprocess.run(
+            [st["venv_python"], st["script_path"], "--self-test", "--models-dir", st["models_dir"]],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(res.returncode, 0)
+        payload = json.loads(res.stdout.strip().splitlines()[-1])
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["engine"], "sota")
 
 
 if __name__ == "__main__":

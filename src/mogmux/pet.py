@@ -62,6 +62,7 @@ from mogmux.pet_quips import (
 )
 from mogmux.pet_eye import (
     EYE_CALIBRATION_DISCLAIMER,
+    EYE_ENGINES,
     EYE_MODES,
     EXPORT_FORMATS,
     EyeTrackRecorder,
@@ -72,15 +73,17 @@ from mogmux.pet_eye import (
     apply_calibration,
     build_layout_calibration_targets,
     compute_calibration_offset,
-    ensure_eye_tracker_binary,
     export_eye_track,
     list_cameras,
     list_eye_tracks,
     load_pet_eye_config,
     locate_gaze_pane,
     resolve_eye_track_path,
+    resolve_eye_tracker_cmd,
     run_eye_calibration_tui,
     save_pet_eye_config,
+    setup_sota_eye_runtime,
+    sota_runtime_status,
 )
 from mogmux.state import (
     _safe_segment,
@@ -958,8 +961,12 @@ def _spawn_overlay(binary_path: Path) -> subprocess.Popen[str]:
     )
 
 
-def _spawn_eye_tracker(binary_path: Path, eye_cfg: dict[str, Any]) -> subprocess.Popen[str]:
-    cmd = [str(binary_path), "--fps", str(float(eye_cfg.get("fps") or 15.0))]
+def _spawn_eye_tracker(cmd_or_bin: Path | Sequence[str], eye_cfg: dict[str, Any]) -> subprocess.Popen[str]:
+    if isinstance(cmd_or_bin, (list, tuple)):
+        cmd = [str(x) for x in cmd_or_bin]
+    else:
+        cmd = [str(cmd_or_bin)]
+    cmd.extend(["--fps", str(float(eye_cfg.get("fps") or 15.0))])
     cam = str(eye_cfg.get("camera") or "").strip()
     if cam:
         cmd.extend(["--camera", cam])
@@ -1205,7 +1212,7 @@ def run_pet_daemon(
     eye_proc: Any = None
     eye_buf = [""]
     eye_recorder: EyeTrackRecorder | None = None
-    eye_bin_cache: Path | None = eye_binary_path
+    eye_bin_cache: list[str] | Path | None = eye_binary_path
     last_eye_spawn_ts = -10.0
     latest_eye: dict[str, Any] | None = None
     recent_raw_eye: list[dict[str, Any]] = []
@@ -1567,6 +1574,13 @@ def run_pet_daemon(
                         click_calibrator.seed_anchors(eye_cfg.get("cal_anchors"))
                         gaze_stabilizer.reset()
                         gaze_focus_tracker.reset()
+                        if spawn_eye_fn is None:
+                            eye_bin_cache = None
+                            if eye_proc is not None:
+                                _close_eye_tracker(eye_proc)
+                                eye_proc = None
+                                eye_spawned_fps = None
+                                eye_buf = [""]
                     elif sub in ("on", "eyes", "follow", "focus", "reticle", "off"):
                         label_map = {
                             "on": "EYE TRACK ON",
@@ -1619,10 +1633,14 @@ def run_pet_daemon(
                 if eye_proc is None and (now - last_eye_spawn_ts) >= 2.0:
                     last_eye_spawn_ts = now
                     if eye_bin_cache is None and spawn_eye_fn is None:
-                        eye_bin_cache = ensure_eye_tracker_binary()
+                        cmd_prefix, eff_eng = resolve_eye_tracker_cmd(eye_cfg)
+                        if cmd_prefix:
+                            eye_bin_cache = cmd_prefix
+                            log(f"[{session}] resolved eye tracker engine={eff_eng}")
                     if eye_bin_cache is not None or spawn_eye_fn is not None:
                         try:
-                            eye_proc = eye_spawner(eye_bin_cache or Path("mogmux-eye-tracker"), eye_cfg)
+                            target_spawn = eye_bin_cache if eye_bin_cache is not None else Path("mogmux-eye-tracker")
+                            eye_proc = eye_spawner(target_spawn, eye_cfg)
                             eye_spawned_fps = target_fps
                             eye_buf = [""]
                         except Exception as exc:
@@ -2007,6 +2025,84 @@ def _handle_pet_eye(
     sub = (tokens[0] if tokens else "status").strip().lower()
     eye_cfg = load_pet_eye_config(session)
 
+    if sub == "setup":
+        force_setup = any(t.lower() in ("force", "--force") for t in tokens[1:])
+        res = setup_sota_eye_runtime(force=force_setup)
+        if res.get("ok"):
+            eye_cfg["engine"] = "auto"
+            eye_cfg["cal_x"] = 0.0
+            eye_cfg["cal_y"] = 0.0
+            eye_cfg["cal_affine"] = None
+            eye_cfg["cal_model"] = None
+            eye_cfg["cal_anchors"] = []
+            save_pet_eye_config(session, eye_cfg)
+            queue_pet_action(session, {"action": "eye", "sub": "reload"})
+        if use_json:
+            print(json.dumps(res, indent=2))
+        elif res.get("ok"):
+            provs = ", ".join(str(x) for x in (res.get("providers") or []))
+            print(
+                f"SOTA eye tracker ready (infer={res.get('infer_ms', '?')}ms, "
+                f"providers=[{provs}]) -> {res.get('models_dir')}"
+            )
+            print("Calibration reset for SOTA geometry — run `mog pet eye focus` + `Cmd+R` to personalize.")
+        else:
+            print(f"SOTA eye setup failed: {res.get('error', 'unknown')}", file=sys.stderr)
+        return 0 if res.get("ok") else 1
+
+    if sub == "engine":
+        req_eng = tokens[1].strip().lower() if len(tokens) >= 2 else ""
+        sota_st = sota_runtime_status()
+        if not req_eng:
+            eff = "sota" if (eye_cfg["engine"] in ("auto", "sota") and sota_st["ready"]) else "vision"
+            if use_json:
+                print(
+                    json.dumps(
+                        {
+                            "ok": True,
+                            "session": session,
+                            "engine": eye_cfg["engine"],
+                            "effective_engine": eff,
+                            "sota": sota_st,
+                            "choices": list(EYE_ENGINES),
+                        },
+                        indent=2,
+                    )
+                )
+            else:
+                print(
+                    f"Eye engine ({session}): effective={eff} configured={eye_cfg['engine']} "
+                    f"(sota_ready={sota_st['ready']}, choices: {', '.join(EYE_ENGINES)})"
+                )
+            return 0
+        if req_eng not in EYE_ENGINES:
+            msg = f"Unknown engine {req_eng!r}. Valid: {', '.join(EYE_ENGINES)}"
+            if use_json:
+                print(json.dumps({"ok": False, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        if req_eng == "sota" and not sota_st["ready"]:
+            msg = "SOTA runtime not installed yet. Run `mog pet eye setup` first."
+            if use_json:
+                print(json.dumps({"ok": False, "error": msg}, indent=2))
+            else:
+                print(msg, file=sys.stderr)
+            return 2
+        eye_cfg["engine"] = req_eng
+        eye_cfg["cal_x"] = 0.0
+        eye_cfg["cal_y"] = 0.0
+        eye_cfg["cal_affine"] = None
+        eye_cfg["cal_model"] = None
+        eye_cfg["cal_anchors"] = []
+        save_pet_eye_config(session, eye_cfg)
+        queue_pet_action(session, {"action": "eye", "sub": "reload"})
+        if use_json:
+            print(json.dumps({"ok": True, "session": session, "engine": req_eng}, indent=2))
+        else:
+            print(f"CyberPet eye engine ({session}) -> {req_eng} (calibration reset; use Cmd+R to calibrate)")
+        return 0
+
     if sub == "cameras":
         cams = list_cameras()
         if use_json:
@@ -2218,10 +2314,14 @@ def _handle_pet_eye(
 
     if sub == "status":
         tracks = list_eye_tracks(session=session, limit=1)
+        sota_st = sota_runtime_status()
+        eff_engine = "sota" if (eye_cfg["engine"] in ("auto", "sota") and sota_st["ready"]) else "vision"
         payload = {
             "ok": True,
             "session": session,
             "eye": eye_cfg,
+            "effective_engine": eff_engine,
+            "sota": sota_st,
             "latest_track": tracks[0] if tracks else None,
             "modes": list(EYE_MODES),
         }
@@ -2230,6 +2330,7 @@ def _handle_pet_eye(
         else:
             print(
                 f"Eye tracking [experimental] ({session}): mode={eye_cfg['mode']} "
+                f"engine={eff_engine} ({eye_cfg['engine']}) "
                 f"record={eye_cfg['record']} fps={eye_cfg['fps']} "
                 f"camera={eye_cfg['camera'] or 'auto'}"
             )
@@ -2288,7 +2389,7 @@ def _handle_pet_eye(
 
     msg = (
         f"Unknown eye subcommand {sub!r}. "
-        "Valid: status, on, eyes, follow, focus, reticle, off, toggle, cameras, tracks, calibrate, export"
+        "Valid: status, on, eyes, follow, focus, reticle, off, toggle, cameras, tracks, calibrate, export, setup, engine"
     )
     if use_json:
         print(json.dumps({"ok": False, "error": msg}, indent=2))
