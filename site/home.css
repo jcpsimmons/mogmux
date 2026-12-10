@@ -90,6 +90,15 @@ code { font-family: var(--mono); font-size: 0.92em; color: #fff; white-space: no
 .notes .n3 { left: 0; top: 82%; transform: translateY(-1.1em); }
 .fig figcaption { padding: 1.25rem 17% 0; }
 
+/* divergence */
+.diverge { max-width: 112rem; margin: 9rem auto 0; display: grid; grid-template-columns: minmax(18rem, 26rem) 1fr; gap: 3rem; align-items: center; }
+.diverge h2 { font-family: var(--serif); font-style: italic; font-weight: 400; font-variation-settings: "opsz" 96; font-size: clamp(3rem, 7vw, 5.5rem); line-height: 0.95; letter-spacing: -0.025em; margin: 0.25rem 0 1.25rem; text-shadow: var(--glow); }
+.diverge-text > p:not(.micro) { color: var(--ink-dim); margin: 0 0 1.75rem; }
+.diverge .oneliner code { padding: 0.7rem 1rem; }
+.diverge-fig { margin: 0; }
+.diverge-fig figcaption { margin-top: 1rem; }
+.diverge-fig .fig-canvas { box-shadow: 0 0 0 1px var(--ink-faint), 0 0 120px -30px rgb(255 190 60 / 0.25); }
+
 /* sheets */
 .sheet { max-width: 46rem; margin: 8rem auto 0; }
 .sheet h2 { font-family: var(--serif); font-style: italic; font-weight: 400; font-variation-settings: "opsz" 96; font-size: clamp(2.6rem, 6vw, 4.5rem); line-height: 1; letter-spacing: -0.02em; margin: 0 0 2rem; text-shadow: var(--glow); }
@@ -126,6 +135,7 @@ code { font-family: var(--mono); font-size: 0.92em; color: #fff; white-space: no
   .notes li { position: static; width: auto; transform: none; text-align: left !important; font-size: 13px; }
   .fig figcaption { padding: 1rem 0 0; }
   .sheet { margin-top: 5rem; }
+  .diverge { grid-template-columns: 1fr; gap: 1.5rem; margin-top: 5rem; }
   .spec .row { grid-template-columns: 1fr; gap: 0.25rem; }
   .steps > li { grid-template-columns: 2.75rem 1fr; column-gap: 1rem; }
   .steps > li::before { font-size: 2.6rem; }
