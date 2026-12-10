@@ -28,6 +28,7 @@ from mogmux.pet import (
 from mogmux.pet_eye import (
     EYE_CALIBRATION_DISCLAIMER,
     EyeTrackRecorder,
+    _poll_tui_key,
     apply_calibration,
     compute_calibration_offset,
     ensure_eye_tracker_binary,
@@ -657,6 +658,35 @@ class TestPetEyeCLI(unittest.TestCase):
                 mock_np_json.assert_not_called()
                 j_payload = json.loads(out.getvalue())
                 self.assertEqual(j_payload["disclaimer"], EYE_CALIBRATION_DISCLAIMER)
+
+                # 6. _poll_tui_key ignores focus/mouse CSI sequences, cancels on bare Esc/Ctrl-C/q
+                r_fd, w_fd = os.pipe()
+                try:
+                    os.write(w_fd, b"\x1b[I")
+                    self.assertIsNone(_poll_tui_key(r_fd, 0.05))
+                    os.write(w_fd, b"\x1b[<35;10;10M")
+                    self.assertIsNone(_poll_tui_key(r_fd, 0.05))
+                    os.write(w_fd, b"\x1b")
+                    self.assertEqual(_poll_tui_key(r_fd, 0.05), "cancel")
+                    os.write(w_fd, b"q")
+                    self.assertEqual(_poll_tui_key(r_fd, 0.05), "cancel")
+                    os.write(w_fd, b"\x03")
+                    self.assertEqual(_poll_tui_key(r_fd, 0.05), "cancel")
+                    os.write(w_fd, b"\n")
+                    self.assertEqual(_poll_tui_key(r_fd, 0.05), "skip")
+                finally:
+                    os.close(r_fd)
+                    os.close(w_fd)
+
+                # 7. --tui closes its own floating pane on exit even when cancelled
+                with (
+                    mock.patch.dict(os.environ, {"ZELLIJ_PANE_ID": "25"}, clear=False),
+                    mock.patch("mogmux.pet.run_eye_calibration_tui", return_value=1),
+                    mock.patch("mogmux.pet.close_pane") as mock_close,
+                ):
+                    rc = cmd_pet(parser.parse_args(["eye", "calibrate", "--tui", "-s", "demo"]))
+                self.assertEqual(rc, 0)
+                mock_close.assert_called_once_with("demo", "terminal_25")
 
     @unittest.skipUnless(sys.platform == "darwin" and bool(shutil.which("swiftc")), "macOS swiftc required")
     def test_native_swift_binary_self_test_and_cameras(self) -> None:

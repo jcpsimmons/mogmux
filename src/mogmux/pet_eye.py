@@ -1066,15 +1066,19 @@ def _poll_tui_key(stdin_fd: int | None, timeout: float) -> str | None:
     if not ready:
         return None
     try:
-        ch = os.read(stdin_fd, 8).decode("utf-8", errors="ignore")
+        ch = os.read(stdin_fd, 64).decode("utf-8", errors="ignore")
     except OSError:
         return None
     if not ch:
         return None
-    if "\x1b" in ch or "\x03" in ch or "q" in ch.lower():
+    # Ignore CSI/focus/mouse escape sequences (e.g. \x1b[I, \x1b[<...)
+    if ch == "\x1b" or "\x03" in ch:
         return "cancel"
-    if "\r" in ch or "\n" in ch or " " in ch:
-        return "skip"
+    if not ch.startswith("\x1b"):
+        if "q" in ch.lower():
+            return "cancel"
+        if "\r" in ch or "\n" in ch or " " in ch:
+            return "skip"
     return None
 
 

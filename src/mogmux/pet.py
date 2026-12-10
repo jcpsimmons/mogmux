@@ -77,7 +77,7 @@ from mogmux.state import (
     normalize_pane_id,
     state_dir,
 )
-from mogmux.zellij import list_panes, list_sessions, list_tabs, new_pane
+from mogmux.zellij import close_pane, list_panes, list_sessions, list_tabs, new_pane
 
 _PET_ACTIONS = (
     "status",
@@ -1851,11 +1851,23 @@ def _handle_pet_eye(
             return bool(_probe_pet_lock(target_session)[0])
 
         if getattr(args, "tui", False):
-            return run_eye_calibration_tui(
-                session,
-                queue_calibrate_fn=_queue_cal,
-                is_daemon_running_fn=_daemon_up,
-            )
+            try:
+                run_eye_calibration_tui(
+                    session,
+                    queue_calibrate_fn=_queue_cal,
+                    is_daemon_running_fn=_daemon_up,
+                )
+            finally:
+                raw_pane = os.environ.get("ZELLIJ_PANE_ID", "").strip()
+                if raw_pane:
+                    norm_id = normalize_pane_id(raw_pane)
+                    term_id = (
+                        raw_pane
+                        if raw_pane.startswith("plugin_")
+                        else f"terminal_{norm_id or raw_pane}"
+                    )
+                    close_pane(session, term_id)
+            return 0
 
         if not use_json and not getattr(args, "no_tui", False):
             mog_bin = shutil.which("mog")
