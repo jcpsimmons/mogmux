@@ -19,67 +19,87 @@
 <meta property="og:image:alt" content="mogmux 6-up Zellij grid showing three cyan agy panes and three terracotta claude panes with 1-3 word task labels">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='3' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='12.5' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='22' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='3' y='18' width='7' height='10' fill='%23ffa700'/%3E%3Crect x='12.5' y='18' width='7' height='10' fill='%23ffff00'/%3E%3Crect x='22' y='18' width='7' height='10' fill='%23ffa700'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="home.css">
+<link rel="preload" as="font" type="font/woff2" href="/fonts/BodoniModa-italic-400_700.woff2" crossorigin>
 <link rel="preload" as="image" href="/media/grid.webp">
 <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
 <script defer src="/_vercel/insights/script.js"></script>
-<script defer src="atari-audio.js"></script>
 <script defer src="site.js"></script>
 </head>
-<body class="simple">
+<body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="topbar">
-  <a class="brand" href="/">mogmux</a>
-  <nav aria-label="Main">
-    <a href="/#install">Install</a>
-    <a href="/play">Simulator</a>
-    <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">GitHub</a>
+<div class="page">
+<span class="reg tl" aria-hidden="true"></span><span class="reg tr" aria-hidden="true"></span>
+<header class="mast">
+  <div class="mast-l micro">
+    <a class="brand" href="/">mogmux</a><br>
+    <span class="dim">Plausible Deniability Labs</span><br>
+    <span class="dim">Department of too many agents</span>
+  </div>
+  <nav class="mast-c micro" aria-label="Main">
+    <a href="#install">install</a>
+    <a href="/play">simulator</a>
+    <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">github</a>
   </nav>
+  <dl class="mast-r micro spec-mini">
+    <div><dt>version</dt><dd>0.5.0</dd></div>
+    <div><dt>agents</dt><dd>claude, codex, agy</dd></div>
+    <div><dt>grid</dt><dd>3&times;2 default</dd></div>
+    <div><dt>dependencies</dt><dd>0</dd></div>
+    <div><dt>license</dt><dd>MIT</dd></div>
+  </dl>
 </header>
+
 <main id="main">
-  <div class="hero">
-    <h1 class="wordmark">mogmux<span class="stripe" aria-hidden="true"><i></i><i></i><i></i></span></h1>
-    <p class="pitch">Run every coding agent you've got in one terminal, and keep your own setup.</p>
-    <p class="sub">Every few weeks somebody ships another agent app that wants you to move in, learn its workflow and do things its way. mogmux does less on purpose. It tiles the real Claude Code, Codex and agy CLIs into a Zellij grid, titles each pane with what its agent is doing, and lights the pane up when the agent finishes or needs an answer. Your shell and your dotfiles don't change.</p>
+  <h1 class="display" data-text="mogmux">mogmux</h1>
+
+  <div class="lede">
+    <p class="hook">One of your agents has been waiting on you for ten minutes.</p>
+    <p class="pitch">mogmux runs every coding agent you've got in one terminal and lights up the one that needs you.</p>
+    <p class="sub">It finished, or it's stuck on a y/n prompt, in a tab called "claude" next to five other tabs called "claude". mogmux puts Claude Code, Codex and agy in one Zellij grid, names every pane after its task, and flashes the one that needs you. <code>mog next</code> takes you straight there. There's no new app to move into. It's the CLIs you already run, arranged so you can actually run six at once.</p>
     <div class="oneliner">
-      <code id="oneliner-cmd">brew install jcpsimmons/tap/mogmux</code>
+      <code id="oneliner-cmd"><span class="dim">$</span> brew install jcpsimmons/tap/mogmux</code>
       <button type="button" class="copybtn" data-copy="oneliner-cmd">copy</button>
     </div>
   </div>
 
-  <figure class="shot" aria-labelledby="shot-cap">
-    <div class="shot-frame" tabindex="0" aria-label="Screenshot, scrolls sideways on small screens">
-      <div class="shot-canvas">
-      <video autoplay muted loop playsinline poster="/media/grid.webp" width="1720" height="736" aria-label="A mogmux grid of six agents. Two panes are lit: one finished, one waiting for approval.">
-        <source src="/media/grid.mp4" type="video/mp4">
-      </video>
-      <span class="pin" style="left:9%;top:6.4%">1</span>
-      <span class="pin pin-done" style="left:63.5%;top:44%">2</span>
-      <span class="pin pin-wait" style="left:63.5%;top:86%">3</span>
+  <figure class="fig" aria-labelledby="fig-cap">
+    <div class="fig-stage">
+      <div class="fig-frame" tabindex="0" aria-label="Screenshot, scrolls sideways on small screens">
+        <div class="fig-canvas">
+          <video autoplay muted loop playsinline poster="/media/grid.webp" width="1720" height="736" aria-label="A mogmux grid of six agents. Two panes are lit: one finished, one waiting for approval.">
+            <source src="/media/grid.mp4" type="video/mp4">
+          </video>
+          <span class="dot" style="left:11%;top:6.5%"><b>1</b></span>
+          <span class="dot" style="left:60%;top:45%"><b>2</b></span>
+          <span class="dot" style="left:36%;top:86%"><b>3</b></span>
+        </div>
       </div>
-    </div>
-    <p class="swipe-hint">Swipe sideways to see the whole grid.</p>
-    <figcaption id="shot-cap">
-      <ol class="legend">
-        <li><b>1</b> <span><strong>Every pane says what it's on.</strong> mogmux writes the title from the agent's task, so you never squint at six tabs called "claude".</span></li>
-        <li><b class="k-done">2</b> <span><strong>Finished.</strong> The pane goes light and its title flashes <code>READY</code> until you look at it.</span></li>
-        <li><b class="k-wait">3</b> <span><strong>Waiting on you.</strong> This one wants permission to run a command. It flashes <code>WAIT</code> until you answer. Type <code>mog next</code> to jump straight there.</span></li>
+      <svg class="leaders" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M15 14 H19 L24.3 6.5"/>
+        <path d="M85 44 H80 L56.6 45"/>
+        <path d="M15 82 H25 L40.8 86"/>
+      </svg>
+      <ol class="notes micro">
+        <li class="n1"><span class="fig-no">fig. 1</span> <strong>Every pane says what it's on.</strong> mogmux writes the title from the agent's task, so you never squint at six tabs called "claude".</li>
+        <li class="n2"><span class="fig-no">fig. 2</span> <strong>Finished.</strong> The pane goes light and its title flashes <code>READY</code> until you look at it.</li>
+        <li class="n3"><span class="fig-no">fig. 3</span> <strong>Waiting on you.</strong> It wants permission to run a command and flashes <code>WAIT</code> until you answer. <code>mog next</code> jumps straight there.</li>
       </ol>
-      <p class="shot-note">A real capture of mogmux 0.5 in Zellij, with staged agent output. Want to poke at it? <a href="/play">Try the simulator</a>.</p>
-    </figcaption>
+    </div>
+    <figcaption id="fig-cap" class="micro dim">Specimen. mogmux 0.5 in Zellij, captured live, agent output staged. Want to poke at it? <a href="/play">Open the simulator</a>.</figcaption>
   </figure>
 
-  <section class="prose" id="why" aria-labelledby="why-h">
-    <h2 id="why-h">What it leaves alone</h2>
-    <ul class="leaves">
-      <li><strong>Your agents.</strong> Claude Code, Codex and agy run as themselves, with their own flags, logins and updates. mogmux doesn't wrap them or swap in its own chat box.</li>
-      <li><strong>Your workflow.</strong> Any mix of agents in any grid. Run <code>mog --agents claude:4,codex:2</code> or write the rows into your config. It has no opinion about how you prompt, branch or review.</li>
-      <li><strong>Your config.</strong> One TOML file at <code>~/.config/mogmux/config.toml</code>. Every action is a plain <code>mog</code> command, so you can bind it, script it or pipe it.</li>
-      <li><strong>Your machine.</strong> No account to make. Nothing past the Python standard library. MIT licensed, so fork it when you disagree with me.</li>
-    </ul>
+  <section class="sheet" id="why" aria-labelledby="why-h">
+    <h2 id="why-h">Small on purpose</h2>
+    <dl class="spec">
+      <div class="row"><dt>Your agents stay stock.</dt><dd>These are the real Claude Code, Codex and agy CLIs with their own flags, logins and updates. When they ship a feature, you have it that day.</dd></div>
+      <div class="row"><dt>Any grid you want.</dt><dd><code>mog --agents claude:4,codex:2</code> gives you four Claudes and two Codexes. Put the rows in your config and that's your default. How you prompt, branch and review is your business.</dd></div>
+      <div class="row"><dt>Everything is a command.</dt><dd><code>mog next</code>, <code>mog balance</code>, <code>mog top</code>. Bind them to keys, call them from scripts, add <code>--json</code> and pipe them somewhere.</dd></div>
+      <div class="row"><dt>Fork it.</dt><dd>MIT licensed, standard-library Python, no account. If you hate a choice I made, change it.</dd></div>
+    </dl>
   </section>
 
-  <section class="prose" id="install" aria-labelledby="start-h">
+  <section class="sheet" id="install" aria-labelledby="start-h">
     <h2 id="start-h">Get started</h2>
     <ol class="steps">
       <li>
@@ -101,8 +121,11 @@ mog init &amp;&amp; mog install</code></pre></figure>
   </section>
 </main>
 
-<footer>
-  <p>Made by <a href="https://drjoshcsimmons.com" rel="noopener">Josh Simmons</a> at <a href="https://pdl.wtf" rel="noopener">Plausible Deniability Labs</a>. MIT licensed. Splash ponies from ponysay (GPL-3.0).</p>
+<footer class="foot micro">
+  <span>Made by <a href="https://drjoshcsimmons.com" rel="noopener">Josh Simmons</a> at <a href="https://pdl.wtf" rel="noopener">Plausible Deniability Labs</a>. MIT licensed. Splash ponies from ponysay (GPL-3.0).</span>
+  <span class="signal">mogmux 0.5.0 now in circulation</span>
 </footer>
+<span class="reg bl" aria-hidden="true"></span><span class="reg br" aria-hidden="true"></span>
+</div>
 </body>
 </html>

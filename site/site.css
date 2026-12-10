@@ -724,6 +724,9 @@ body.simple .wordmark { font-size: clamp(3.25rem, 9vw, 6.5rem); line-height: 0.9
   .pin { width: 1.5rem; height: 1.5rem; font-size: 0.85rem; }
 }
 
+.hook { font-size: clamp(1.75rem, 4vw, 2.75rem); line-height: 1.12; font-weight: 700; letter-spacing: -0.02em; color: #fff; max-width: 22ch; margin: 0 0 1rem; }
+.hero .sub code { font-family: var(--code); font-size: 0.9em; color: var(--text); background: #1a1a1a; padding: 0.05em 0.35em; }
+body.simple .hook + .pitch { font-size: 1.25rem; font-weight: 500; color: var(--text); max-width: 40ch; }
 .leaves { list-style: none; padding: 0; margin: 0; }
 .leaves li { padding: 1rem 0 1rem 1.25rem; border-top: 1px solid var(--rule); position: relative; color: var(--dim); }
 .leaves li::before { content: ""; position: absolute; left: 0; top: 1.45rem; width: 0.5rem; height: 0.5rem; background: var(--claude); }
