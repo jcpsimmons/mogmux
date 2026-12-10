@@ -74,6 +74,7 @@ _mog() {
     'serve:Start localhost/Tailscale companion web cockpit'
     'context-inject:Inspect or toggle automatic zero-bloat agent context injection'
     'help:Show CLI help or compact AI cheat sheet (--agent)'
+    'fun:Toys and easter eggs (pet, vibe, scores, konami, cart)'
     'scores:Show retro arcade high-score cabinet and leaderboard'
     'pet:Toggle click-through pixel cyber-pet overlay'
     'vibe:Toggle ambient Synthworld hum loop daemon'
@@ -990,6 +991,9 @@ _mog() {
             '--duration[Tunnel duration in seconds]:seconds:' \
             '--static[Print single frame and exit]' \
             '--no-color[Disable ANSI colors]'
+          ;;
+        fun)
+          _arguments '1:toy:(pet vibe scores konami cart)' '*::arg:_default'
           ;;
         cart)
           _arguments \

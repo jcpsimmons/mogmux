@@ -16,7 +16,6 @@ import importlib.resources
 import json
 import math
 import os
-import re
 import shutil
 import struct
 import subprocess
@@ -24,7 +23,7 @@ import sys
 import tempfile
 import time
 import zlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 

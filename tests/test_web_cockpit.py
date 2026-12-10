@@ -11,8 +11,6 @@ import subprocess
 import tempfile
 import threading
 import unittest
-import urllib.error
-import urllib.request
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from http.client import HTTPMessage
 from pathlib import Path

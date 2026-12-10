@@ -12,7 +12,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux import atari_sfx
 from mogmux.atari_sfx import (
     SFX_DIR,
     SFX_VARIANTS_DIR,

@@ -21,7 +21,7 @@
         let
           mogmux = pkgs.python3Packages.buildPythonApplication {
             pname = "mogmux";
-            version = "0.4.0";
+            version = "0.5.0";
             pyproject = true;
 
             src = self;

@@ -22,7 +22,6 @@ from mogmux.scores import (
     SCORE_EVENTS,
     cmd_scores,
     configure_scores_parser,
-    default_arcade_rivals,
     format_arcade_score,
     load_scores,
     rank_for_points,

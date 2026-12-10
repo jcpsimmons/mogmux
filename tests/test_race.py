@@ -27,7 +27,7 @@ from mogmux.race import (
     race_status,
     start_race,
 )
-from mogmux.state import load_pane_state, save_pane_state
+from mogmux.state import save_pane_state
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:

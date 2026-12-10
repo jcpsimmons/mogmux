@@ -891,7 +891,7 @@ def default_actions(
         except curses.error:
             pass
         try:
-            rc = run_inbox(session, cfg)
+            rc = run_inbox(session, load_config(config_override))
             return "Returned from inbox" if rc == 0 else f"Inbox failed (exit {rc})"
         finally:
             try:
