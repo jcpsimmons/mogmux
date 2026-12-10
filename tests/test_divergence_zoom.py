@@ -198,7 +198,7 @@ class DivergenceZoomTests(unittest.TestCase):
         # R resets full 3D camera (yaw, pitch, cam_dist, and pan)
         ctrl.handle_event({"type": "key", "key": "R"}, run, rects, ordered, 28, now=4.0)
         self.assertEqual(ctrl.cam.pan_tuple, (0.0, 0.0, 0.0))
-        self.assertEqual((ctrl.cam.yaw, ctrl.cam.pitch, ctrl.cam.cam_dist), (0.55, 0.32, 9.8))
+        self.assertEqual((ctrl.cam.yaw, ctrl.cam.pitch, ctrl.cam.cam_dist), (0.55, 0.32, 13.8))
 
     def test_macos_middle_button_tracker_and_sentinel(self) -> None:
         samples = iter([

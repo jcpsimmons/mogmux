@@ -134,7 +134,7 @@ class Divergence3DTests(unittest.TestCase):
 
         cam.orbit(4.0, -2.0)
         cam.reset()
-        self.assertEqual((cam.yaw, cam.pitch, cam.cam_dist, cam.pan_x, cam.pan_y, cam.pan_z), (0.55, 0.32, 9.8, 0.0, 0.0, 0.0))
+        self.assertEqual((cam.yaw, cam.pitch, cam.cam_dist, cam.pan_x, cam.pan_y, cam.pan_z), (0.55, 0.32, 13.8, 0.0, 0.0, 0.0))
 
         # Blender F fly-to converges smoothly onto target & clears fly_goal
         run = make_demo_run(12)
@@ -183,7 +183,7 @@ class Divergence3DTests(unittest.TestCase):
             for j in range(i + 1, len(body_rects)):
                 x1, y1, w1, _ = body_rects[j]
                 if y0 == y1:
-                    self.assertTrue(x0 + w0 <= x1 or x1 + w1 <= x0, f"Chip overlap on row {y0}")
+                    self.assertTrue(x0 + w0 + 2 <= x1 or x1 + w1 + 2 <= x0, f"Chip gap <2 cols on row {y0}")
 
         flat_tags = {t for row in tags for t in row if t}
         self.assertTrue({"axis_x", "axis_y", "axis_z"} <= flat_tags)

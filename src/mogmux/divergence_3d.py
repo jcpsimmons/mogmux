@@ -97,6 +97,9 @@ def _depth_tag(base_tag: str, z_cam: float, min_z: float, max_z: float) -> str:
     return far if far in _ANSI_RGB else base_tag
 
 
+DEFAULT_CAM_DIST = 13.8
+
+
 def base_tree_target(coords: Mapping[str, tuple[float, float, float]]) -> tuple[float, float, float]:
     """Return default 3D look-at pivot centered vertically on ``coords``."""
     if not coords:
@@ -111,7 +114,7 @@ class Camera3D:
 
     yaw: float = 0.55
     pitch: float = 0.32
-    cam_dist: float = 9.8
+    cam_dist: float = DEFAULT_CAM_DIST
     pan_x: float = 0.0
     pan_y: float = 0.0
     pan_z: float = 0.0
@@ -123,7 +126,7 @@ class Camera3D:
     def reset(self) -> None:
         self.yaw = 0.55
         self.pitch = 0.32
-        self.cam_dist = 9.8
+        self.cam_dist = DEFAULT_CAM_DIST
         self.pan_x = 0.0
         self.pan_y = 0.0
         self.pan_z = 0.0
@@ -143,7 +146,7 @@ class Camera3D:
         self.cam_dist = max(2.2, self.cam_dist * (0.88 ** max(1, steps)))
 
     def zoom_out(self, steps: int = 1) -> None:
-        self.cam_dist = min(28.0, self.cam_dist / (0.88 ** max(1, steps)))
+        self.cam_dist = min(44.0, self.cam_dist / (0.88 ** max(1, steps)))
 
     def pan(self, dx: float, dy: float) -> None:
         cy, sy = math.cos(self.yaw), math.sin(self.yaw)
@@ -161,7 +164,7 @@ class Camera3D:
         world_pos: tuple[float, float, float],
         base_target: tuple[float, float, float],
         *,
-        dist: float = 6.2,
+        dist: float = 7.8,
     ) -> None:
         """Smoothly glide camera pivot & zoom onto ``world_pos`` (Blender F)."""
         self.vel_yaw = 0.0
@@ -171,7 +174,7 @@ class Camera3D:
             world_pos[0] - base_target[0],
             world_pos[1] - base_target[1],
             world_pos[2] - base_target[2],
-            max(2.2, min(28.0, float(dist))),
+            max(2.2, min(44.0, float(dist))),
         )
 
     def add_orbit_inertia(self, dx: float, dy: float) -> None:
@@ -291,15 +294,15 @@ def compute_3d_tree_coords(run: Mapping[str, Any]) -> dict[str, tuple[float, flo
     if "root" not in nodes:
         return {}
 
-    coords: dict[str, tuple[float, float, float]] = {"root": (0.0, -2.4, 0.0)}
+    coords: dict[str, tuple[float, float, float]] = {"root": (0.0, -3.4, 0.0)}
     seen: set[str] = {"root"}
 
     def _walk(pid: str, px: float, py: float, pz: float, depth: int) -> None:
         kids = [c for c in children_of(nodes, pid) if c in nodes]
         if not kids:
             return
-        spread = max(0.38, 2.6 * (0.66 ** depth))
-        twist = 0.42 * depth
+        spread = max(0.95, 4.4 * (0.72 ** depth))
+        twist = 0.48 * depth
         if depth % 2 == 0:
             dx_base, dz_base = math.cos(twist) * spread, math.sin(twist) * spread
         else:
@@ -312,18 +315,18 @@ def compute_3d_tree_coords(run: Mapping[str, Any]) -> dict[str, tuple[float, flo
             slot = str(nodes[cid].get("choice_slot") or ("A" if idx == 0 else "B")).upper()
             sign = -1.0 if slot == "A" or idx == 0 else 1.0
             nx = px + sign * dx_base
-            ny = py + 1.15
+            ny = py + 1.65
             nz = pz + sign * dz_base
             coords[cid] = (nx, ny, nz)
             _walk(cid, nx, ny, nz, depth + 1)
 
-    _walk("root", 0.0, -2.4, 0.0, 0)
+    _walk("root", 0.0, -3.4, 0.0, 0)
     # Include any orphan nodes deterministically below root.
     orphan_idx = 0
     for nid in sorted(nodes):
         if nid not in coords:
             angle = orphan_idx * 1.1
-            coords[nid] = (math.cos(angle) * 2.0, -2.4 + 1.15 * node_depth(nid), math.sin(angle) * 2.0)
+            coords[nid] = (math.cos(angle) * 3.0, -3.4 + 1.65 * node_depth(nid), math.sin(angle) * 3.0)
             orphan_idx += 1
     return coords
 
@@ -469,18 +472,19 @@ def _try_place_chip(
     min_row: int,
     max_row: int,
     allow_nudge: bool = True,
+    pad: int = 2,
 ) -> tuple[int, int] | None:
     if text_len <= 0:
         return None
     start_x = max(0, min(width - text_len, col - text_len // 2))
     end_x = start_x + text_len
-    offsets = (0, -1, 1) if allow_nudge else (0,)
+    offsets = (0, -1, 1, -2, 2) if allow_nudge else (0,)
     for dy in offsets:
         cand_r = row + dy
         if cand_r < min_row or cand_r > max_row:
             continue
         conflict = any(
-            orow == cand_r and not (end_x <= ox0 or start_x >= ox1)
+            orow == cand_r and not (end_x + pad <= ox0 or start_x >= ox1 + pad)
             for orow, ox0, ox1 in occupied
         )
         if not conflict:
@@ -549,7 +553,7 @@ def render_3d_frame(
     height: int = 30,
     yaw: float = 0.55,
     pitch: float = 0.32,
-    cam_dist: float = 9.8,
+    cam_dist: float = DEFAULT_CAM_DIST,
     pan: tuple[float, float, float] = (0.0, 0.0, 0.0),
     selected_id: str = "",
     hovered_id: str = "",
@@ -573,7 +577,7 @@ def render_3d_frame(
     if coords:
         ys = [c[1] for c in coords.values()]
         base_target = base_tree_target(coords)
-        floor_y = max(ys) + 0.85
+        floor_y = max(ys) + 1.25
     else:
         base_target = (0.0, 0.0, 0.0)
         floor_y = 2.0
@@ -582,15 +586,15 @@ def render_3d_frame(
     canvas = BrailleCanvas(w, h)
 
     # Synthworld 3D perspective floor grid
-    grid_vals = [-5.0, -2.5, 0.0, 2.5, 5.0]
+    grid_vals = [-8.0, -4.0, 0.0, 4.0, 8.0]
     for gx in grid_vals:
-        p0 = project_3d_point(gx, floor_y, -5.0, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h)
-        p1 = project_3d_point(gx, floor_y, 5.0, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h)
+        p0 = project_3d_point(gx, floor_y, -8.0, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h)
+        p1 = project_3d_point(gx, floor_y, 8.0, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h)
         if p0 and p1:
             canvas.draw_line(int(p0[0] * 2), int(p0[1] * 4), int(p1[0] * 2), int(p1[1] * 4), "grid")
     for gz in grid_vals:
-        p0 = project_3d_point(-5.0, floor_y, gz, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h)
-        p1 = project_3d_point(5.0, floor_y, gz, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h)
+        p0 = project_3d_point(-8.0, floor_y, gz, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h)
+        p1 = project_3d_point(8.0, floor_y, gz, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h)
         if p0 and p1:
             canvas.draw_line(int(p0[0] * 2), int(p0[1] * 4), int(p1[0] * 2), int(p1[1] * 4), "grid")
 
@@ -714,8 +718,13 @@ def render_3d_frame(
             short = raw_title[:20]
             candidates.append(f"╔{glyph}[{nid}] {short}╗" if short else f"╔{glyph}[{nid}]╗")
             candidates.append(f"╔{glyph}[{nid}]╗")
-        elif nid in (crowned_id, "root") or z_cam < 9.5:
+        elif nid in (crowned_id, "root"):
             short = raw_title[:14]
+            if short:
+                candidates.append(f"{glyph}[{nid}] {short}")
+            candidates.append(f"{glyph}[{nid}]")
+        elif z_cam < 11.5:
+            short = raw_title[:10]
             if short:
                 candidates.append(f"{glyph}[{nid}] {short}")
             candidates.append(f"{glyph}[{nid}]")
@@ -880,7 +889,7 @@ def render_3d_ansi(
     height: int = 28,
     yaw: float = 0.55,
     pitch: float = 0.32,
-    cam_dist: float = 9.8,
+    cam_dist: float = DEFAULT_CAM_DIST,
     pan: tuple[float, float, float] = (0.0, 0.0, 0.0),
     selected_id: str = "",
     hovered_id: str = "",
