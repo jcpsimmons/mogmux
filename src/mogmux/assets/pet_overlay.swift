@@ -3534,9 +3534,9 @@ final class EyeHudCanvasView: NSView {
         let modeSz = measure(modeTitle(), font: mainFont)
         let recSz = measure("REC", font: recFont)
         let recCapW = eyeRec ? (8.0 + recSz.width + 12.0) : 0.0
-        let cap1KeyW = measure("CMD+SHIFT+C", font: keyFont).width + 16.0
+        let cap1KeyW = measure("CMD+R", font: keyFont).width + 16.0
         let cap1LblW = measure("RECALIBRATE", font: mainFont).width
-        let cap2KeyW = measure("CMD+SHIFT+E", font: keyFont).width + 16.0
+        let cap2KeyW = measure("CMD+ESC", font: keyFont).width + 16.0
         let cap2LblW = measure("STOP", font: mainFont).width
 
         let totalW = 14.0
@@ -3609,12 +3609,12 @@ final class EyeHudCanvasView: NSView {
         ctx.fill(CGRect(x: x, y: midY - 11.0, width: 1.5, height: 22.0))
         x += 13.5
 
-        // Keycap 1: CMD+SHIFT+C RECALIBRATE
+        // Keycap 1: CMD+R RECALIBRATE
         x = drawKeycapAction(
             ctx: ctx,
             x: x,
             midY: midY,
-            keyText: "CMD+SHIFT+C",
+            keyText: "CMD+R",
             actionText: "RECALIBRATE",
             keyFont: keyFont,
             actionFont: mainFont,
@@ -3625,12 +3625,12 @@ final class EyeHudCanvasView: NSView {
 
         x += 14.0
 
-        // Keycap 2: CMD+SHIFT+E STOP
+        // Keycap 2: CMD+ESC STOP
         _ = drawKeycapAction(
             ctx: ctx,
             x: x,
             midY: midY,
-            keyText: "CMD+SHIFT+E",
+            keyText: "CMD+ESC",
             actionText: "STOP",
             keyFont: keyFont,
             actionFont: mainFont,

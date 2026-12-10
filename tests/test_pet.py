@@ -101,9 +101,9 @@ class PetOverlaySwiftTests(unittest.TestCase):
         self.assertIn(".fullScreenAuxiliary", src)
         self.assertIn("EyeHudCanvasView", src)
         self.assertIn("eyeHudWindow", src)
-        self.assertIn("CMD+SHIFT+C", src)
+        self.assertIn("CMD+R", src)
         self.assertIn("RECALIBRATE", src)
-        self.assertIn("CMD+SHIFT+E", src)
+        self.assertIn("CMD+ESC", src)
         self.assertIn("STOP", src)
 
     def test_swiftc_compiles_cleanly_and_exits_on_eof(self) -> None:

@@ -2220,7 +2220,7 @@ def _handle_pet_eye(
                 t0 = tracks[0]
                 print(f"  latest: {t0['name']} ({t0['duration']:.1f}s, {t0['sample_count']} samples)")
             if eye_cfg["mode"] != "off":
-                print("  hotkeys: Cmd+Shift+C (recalibrate) | Cmd+Shift+E (stop)")
+                print("  hotkeys: Cmd+R (recalibrate) | Cmd+Esc (stop)")
         return 0
 
     if sub in ("on", "eyes", "start", "follow", "focus", "reticle", "off", "stop", "toggle"):
@@ -2265,7 +2265,7 @@ def _handle_pet_eye(
             print(json.dumps({"ok": True, "session": session, "mode": new_mode, "eye": eye_cfg, "started_pet": started}, indent=2))
         else:
             rec_note = " + recording" if (new_mode != "off" and eye_cfg["record"]) else ""
-            hint_note = " (Cmd+Shift+C recalibrate, Cmd+Shift+E stop)" if new_mode != "off" else ""
+            hint_note = " (Cmd+R recalibrate, Cmd+Esc stop)" if new_mode != "off" else ""
             print(f"CyberPet eye tracking ({session}) -> {new_mode}{rec_note}{hint_note}")
         return 0
 
