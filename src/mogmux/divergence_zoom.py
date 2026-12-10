@@ -1,11 +1,16 @@
-"""Interactive 3-level Semantic Zoom TUI for Divergence mode (Cards <-> 128-Node Tree)."""
+"""Interactive 3-level Semantic Zoom TUI for Divergence mode (Raw-TTY SGR 1006 Mouse + 3D/2D/Cards)."""
 
 from __future__ import annotations
 
-import curses
 import os
+import re
+import select
+import shutil
+import sys
+import termios
 import time
-from collections.abc import Mapping, Sequence
+import tty
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from mogmux.divergence import (
@@ -21,6 +26,7 @@ from mogmux.divergence import (
     toggle_pause_branch,
     zoom_ipc_path,
 )
+from mogmux.divergence_3d import Camera3D, format_ansi_frame, render_3d_frame
 from mogmux.zellij import go_to_tab_name
 
 STATUS_GLYPHS: dict[str, str] = {
@@ -33,8 +39,21 @@ STATUS_GLYPHS: dict[str, str] = {
 }
 
 _FOOTER_TEXT = (
-    "[Wheel/+-] Zoom  [Enter/DblClick] Dive  [x/X] Prune  "
+    "[Wheel] Zoom/Scroll  [Click] Open  [1/2/3] Cards/Tree/3D  [x/X] Prune  "
     "[w] Crown  [y] Split  [l] Lock  [Space] Fold  [p] Pruned  [/] Filter  [g] PNG  [q] Back"
+)
+
+_SGR_MOUSE_RE = re.compile(rb"^\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+_SEQ_KEYS: tuple[tuple[bytes, str], ...] = (
+    (b"\x1b[A", "UP"),
+    (b"\x1b[B", "DOWN"),
+    (b"\x1b[C", "RIGHT"),
+    (b"\x1b[D", "LEFT"),
+    (b"\x1b[Z", "BTAB"),
+    (b"\x1bOA", "UP"),
+    (b"\x1bOB", "DOWN"),
+    (b"\x1bOC", "RIGHT"),
+    (b"\x1bOD", "LEFT"),
 )
 
 
@@ -159,7 +178,7 @@ def build_card_grid_layout(
     """Compute responsive Level-1 summary cards layout for active Divergence panes."""
     eff_w = max(40, width)
     eff_h = max(12, height)
-    usable_h = max(6, eff_h - 4)  # header + footer
+    usable_h = max(6, eff_h - 4)
 
     cols = 4 if eff_w >= 144 else (3 if eff_w >= 96 else (2 if eff_w >= 56 else 1))
     gap_x = 1
@@ -254,6 +273,8 @@ def render_zoom_frame_lines(
     show_pruned: bool = True,
     collapsed: set[str] | None = None,
     filter_query: str = "",
+    filter_mode: bool = False,
+    status_banner: str = "",
 ) -> tuple[list[str], dict[tuple[int, int, int, int], str]]:
     """Render Level 1 (Card Grid) or Level 2 (128-Node Decision Tree) lines & click hit rects."""
     w = max(40, width)
@@ -283,7 +304,7 @@ def render_zoom_frame_lines(
         layout = build_card_grid_layout(source, w, h, scroll_row=scroll_y)
         cards = layout["cards"]
         if not cards:
-            _overlay_str(buf, 2, 3, _clamp_text("No active branch cards match filter. Press [2] for full tree.", w - 4))
+            _overlay_str(buf, 2, 3, _clamp_text("No active branch cards match filter. Press [2] or [3].", w - 4))
         for card in cards:
             cid = card["node_id"]
             cx, cy, cw, ch = card["x"], card["y"], card["w"], card["h"]
@@ -305,7 +326,7 @@ def render_zoom_frame_lines(
             line2 = f"{vt} " + _clamp_text(snip, cw - 4).ljust(cw - 4) + f" {vt}"
             _overlay_str(buf, cx, cy + 2, line2[:cw])
 
-            qhint = "Cmd+Click/Enter: Dive  x: Prune" if sel else ""
+            qhint = "Click/Enter: Dive  x: Prune" if sel else ""
             line3 = f"{vt} " + _clamp_text(qhint, cw - 4).ljust(cw - 4) + f" {vt}"
             _overlay_str(buf, cx, cy + 3, line3[:cw])
 
@@ -338,72 +359,446 @@ def render_zoom_frame_lines(
             _overlay_str(buf, 0, y, _clamp_text(text, w - 1))
             hit_rects[(0, y, w, 1)] = nid
 
-    _overlay_str(buf, 0, h - 2, "─" * w)
+    banner_line = f"/{filter_query}▌" if filter_mode else (status_banner or "─" * w)
+    _overlay_str(buf, 0, h - 2, _clamp_text(banner_line, w).ljust(w))
     _overlay_str(buf, 0, h - 1, _clamp_text(_FOOTER_TEXT, w).ljust(w))
     return ["".join(r) for r in buf], hit_rects
 
 
-def _init_colors() -> None:
-    if not curses.has_colors():
-        return
-    curses.start_color()
-    curses.use_default_colors()
-    curses.init_pair(1, curses.COLOR_CYAN, -1)     # header / borders
-    curses.init_pair(2, curses.COLOR_GREEN, -1)    # active / selected
-    curses.init_pair(3, curses.COLOR_YELLOW, -1)   # waiting_split / crowned
-    curses.init_pair(4, curses.COLOR_RED, -1)      # pruned
-    curses.init_pair(5, curses.COLOR_MAGENTA, -1)  # paused
+def _is_incomplete_csi(buf: bytes) -> bool:
+    if not buf.startswith(b"\x1b"):
+        return False
+    if len(buf) == 1:
+        return True
+    if buf[1:2] in (b"[", b"O"):
+        for b in buf[2:]:
+            if 0x40 <= b <= 0x7E:
+                return False
+        return len(buf) < 32
+    return False
 
 
-def _color_for_line(line: str, row_idx: int, total_rows: int) -> int:
-    if row_idx in (0, total_rows - 1):
-        return curses.color_pair(1) | curses.A_BOLD
-    if "★" in line or "⚡" in line:
-        return curses.color_pair(3) | curses.A_BOLD
-    if "✕" in line:
-        return curses.color_pair(4)
-    if "⏸" in line:
-        return curses.color_pair(5)
-    if "▸" in line or "╔" in line or "║" in line:
-        return curses.color_pair(2) | curses.A_BOLD
-    return curses.color_pair(1) if row_idx in (1, total_rows - 2) else 0
+def parse_input_events(data: bytes) -> tuple[list[dict[str, Any]], bytes]:
+    """Decode raw TTY input into structured SGR 1006 mouse & key events + leftover bytes."""
+    events: list[dict[str, Any]] = []
+    idx = 0
+    n = len(data)
+    while idx < n:
+        ch = data[idx]
+        if ch == 0x1B:
+            rem = data[idx:]
+            m = _SGR_MOUSE_RE.match(rem)
+            if m:
+                cb = int(m.group(1))
+                cx = int(m.group(2))
+                cy = int(m.group(3))
+                rel = m.group(4) == b"m"
+                events.append(
+                    {
+                        "type": "mouse",
+                        "cb": cb,
+                        "col": max(0, cx - 1),
+                        "row": max(0, cy - 1),
+                        "release": rel,
+                    }
+                )
+                idx += m.end()
+                continue
+            matched_seq = False
+            for seq, name in _SEQ_KEYS:
+                if rem.startswith(seq):
+                    events.append({"type": "key", "key": name})
+                    idx += len(seq)
+                    matched_seq = True
+                    break
+            if matched_seq:
+                continue
+            if _is_incomplete_csi(rem):
+                return events, rem
+            if rem.startswith(b"\x1b["):
+                end_i = 2
+                while end_i < len(rem) and not (0x40 <= rem[end_i] <= 0x7E):
+                    end_i += 1
+                if end_i < len(rem):
+                    idx += end_i + 1
+                    continue
+            events.append({"type": "key", "key": "ESC"})
+            idx += 1
+            continue
 
+        if ch in (10, 13):
+            events.append({"type": "key", "key": "ENTER"})
+            idx += 1
+            continue
+        if ch == 9:
+            events.append({"type": "key", "key": "TAB"})
+            idx += 1
+            continue
+        if ch == 3:
+            events.append({"type": "key", "key": "CTRL_C"})
+            idx += 1
+            continue
+        if ch in (127, 8):
+            events.append({"type": "key", "key": "BACKSPACE"})
+            idx += 1
+            continue
 
-def _tag_curses_attr(tag: str) -> int:
-    if tag == "gold":
-        return curses.color_pair(3) | curses.A_BOLD
-    if tag in ("cyan", "hud"):
-        return curses.color_pair(1) | curses.A_BOLD
-    if tag == "green":
-        return curses.color_pair(2) | curses.A_BOLD
-    if tag == "amber":
-        return curses.color_pair(3)
-    if tag == "red":
-        return curses.color_pair(4)
-    if tag == "magenta":
-        return curses.color_pair(5)
-    if tag == "grid":
-        return curses.color_pair(1) | curses.A_DIM
-    if tag == "split":
-        return curses.color_pair(2)
-    return 0
-
-
-def _draw_3d_rows(stdscr: Any, lines: list[str], tag_grid: list[list[str]], h: int, w: int) -> None:
-    limit_w = max(1, w - 1)
-    for r_idx, (line, row_tags) in enumerate(zip(lines[:h], tag_grid[:h])):
-        col = 0
-        max_c = min(len(line), limit_w)
-        while col < max_c:
-            tag = row_tags[col] if col < len(row_tags) else ""
-            end = col + 1
-            while end < max_c and (row_tags[end] if end < len(row_tags) else "") == tag:
-                end += 1
+        if ch < 0x80:
+            events.append({"type": "key", "key": chr(ch)})
+            idx += 1
+        else:
+            seq_len = 2 if (ch & 0xE0) == 0xC0 else (3 if (ch & 0xF0) == 0xE0 else 4)
+            if idx + seq_len > n:
+                return events, data[idx:]
             try:
-                stdscr.addnstr(r_idx, col, line[col:end], end - col, _tag_curses_attr(tag))
-            except curses.error:
+                decoded = data[idx : idx + seq_len].decode("utf-8")
+                events.append({"type": "key", "key": decoded})
+            except UnicodeDecodeError:
                 pass
-            col = end
+            idx += seq_len
+    return events, b""
+
+
+class ZoomController:
+    """Testable state & Blender-style 3D input controller for Divergence Semantic Zoom."""
+
+    def __init__(self, *, initial_level: int = 3) -> None:
+        self.level: int = initial_level if initial_level in (1, 2, 3) else 3
+        self.cam: Camera3D = Camera3D()
+        self.auto_orbit: bool = False
+        self.show_pruned: bool = True
+        self.collapsed: set[str] = set()
+        self.filter_query: str = ""
+        self.filter_mode: bool = False
+        self.selected_id: str = ""
+        self.scroll_y: int = 0
+        self.status_banner: str = ""
+        self.drag_mode: str = ""  # "", "orbit", "pan"
+        self.drag_last: tuple[int, int] = (0, 0)
+        self.drag_total: int = 0
+        self.drag_down_node: str = ""
+        self.drag_last_ts: float = 0.0
+
+    def apply_ipc(self, ipc: Mapping[str, Any]) -> None:
+        req = int(ipc.get("zoom_level") or self.level)
+        self.level = req if req in (1, 2, 3) else 3
+        self.scroll_y = 0
+        if ipc.get("selected_node"):
+            self.selected_id = str(ipc["selected_node"])
+
+    def ordered_ids(self, run: Mapping[str, Any]) -> list[str]:
+        if self.level == 1:
+            return [c["node_id"] for c in _card_source_nodes(run, filter_query=self.filter_query)]
+        return [
+            r["node_id"]
+            for r in build_tree_rows(
+                run,
+                show_pruned=self.show_pruned,
+                collapsed=self.collapsed,
+                filter_query=self.filter_query,
+            )
+        ]
+
+    def ensure_selected(self, ordered: Sequence[str]) -> None:
+        if ordered and self.selected_id not in ordered:
+            self.selected_id = ordered[0]
+
+    def _cycle_selected(self, ordered: Sequence[str], delta: int) -> None:
+        if not ordered:
+            return
+        idx = ordered.index(self.selected_id) if self.selected_id in ordered else 0
+        self.selected_id = ordered[(idx + delta) % len(ordered)]
+
+    def handle_event(
+        self,
+        ev: Mapping[str, Any],
+        run: Mapping[str, Any],
+        hit_rects: Mapping[tuple[int, int, int, int], str],
+        ordered: Sequence[str],
+        height: int,
+        *,
+        now: float | None = None,
+    ) -> str:
+        """Process one decoded input event; return action string or empty string."""
+        t = time.monotonic() if now is None else now
+        if ev.get("type") == "mouse":
+            return self._handle_mouse(ev, hit_rects, ordered, height, t)
+        if ev.get("type") == "key":
+            return self._handle_key(str(ev.get("key") or ""), ordered, height)
+        return ""
+
+    def _handle_mouse(
+        self,
+        ev: Mapping[str, Any],
+        hit_rects: Mapping[tuple[int, int, int, int], str],
+        ordered: Sequence[str],
+        height: int,
+        now: float,
+    ) -> str:
+        cb = int(ev.get("cb") or 0)
+        col = int(ev.get("col") or 0)
+        row = int(ev.get("row") or 0)
+        release = bool(ev.get("release"))
+
+        is_wheel = bool(cb & 64)
+        base_btn = cb & 3
+        is_motion = bool(cb & 32)
+        shift = bool(cb & 4)
+        clicked_id = hit_test(hit_rects, col, row)
+
+        if is_wheel:
+            wheel_down = base_btn == 1
+            if self.level == 3:
+                self.status_banner = ""
+                if wheel_down:
+                    self.cam.zoom_out(1)
+                else:
+                    self.cam.zoom_in(1)
+                return ""
+            if wheel_down:
+                max_scr = max(0, len(ordered) - max(1, height - 4))
+                self.scroll_y = min(max_scr, self.scroll_y + 2)
+            else:
+                self.scroll_y = max(0, self.scroll_y - 2)
+            return ""
+
+        if self.level != 3:
+            if not release and not is_motion and base_btn == 0 and clicked_id:
+                was_same = clicked_id == self.selected_id
+                self.selected_id = clicked_id
+                return "dive" if was_same else ""
+            return ""
+
+        # Level 3 (3D Hologram) Blender-style controls:
+        if not release and not is_motion and base_btn == 0:
+            self.drag_mode = "pan" if shift else "orbit"
+            self.drag_last = (col, row)
+            self.drag_total = 0
+            self.drag_last_ts = now
+            self.drag_down_node = clicked_id or ""
+            self.status_banner = ""
+            if clicked_id:
+                self.selected_id = clicked_id
+            return ""
+
+        if not release and not is_motion and base_btn == 1:
+            self.drag_mode = "pan"
+            self.drag_last = (col, row)
+            self.drag_total = 0
+            self.drag_last_ts = now
+            self.drag_down_node = ""
+            self.status_banner = ""
+            return ""
+
+        if not release and is_motion:
+            if base_btn == 1:
+                if self.drag_mode != "pan" or (now - self.drag_last_ts) > 0.35:
+                    self.drag_mode = "pan"
+                    self.drag_last = (col, row)
+                    self.drag_total = 0
+                    self.drag_last_ts = now
+                    return ""
+                dx = col - self.drag_last[0]
+                dy = row - self.drag_last[1]
+                self.drag_last = (col, row)
+                self.drag_total += abs(dx) + abs(dy)
+                self.drag_last_ts = now
+                if dx or dy:
+                    self.auto_orbit = False
+                    self.cam.pan(dx, dy)
+                return ""
+
+            if base_btn == 0:
+                if self.drag_mode not in ("orbit", "pan"):
+                    self.drag_mode = "pan" if shift else "orbit"
+                    self.drag_last = (col, row)
+                    self.drag_total = 0
+                    self.drag_last_ts = now
+                    return ""
+                dx = col - self.drag_last[0]
+                dy = row - self.drag_last[1]
+                self.drag_last = (col, row)
+                self.drag_total += abs(dx) + abs(dy)
+                self.drag_last_ts = now
+                if dx or dy:
+                    self.auto_orbit = False
+                    if shift or self.drag_mode == "pan":
+                        self.cam.pan(dx, dy)
+                    else:
+                        self.cam.orbit(dx, dy)
+                return ""
+            return ""
+
+        if release:
+            was_click = self.drag_total <= 1
+            mode = self.drag_mode
+            down_node = self.drag_down_node
+            self.drag_mode = ""
+            self.drag_down_node = ""
+            if base_btn == 0 and mode in ("orbit", "pan", "") and was_click:
+                target = down_node or clicked_id
+                if target:
+                    self.selected_id = target
+                    return "dive"
+            return ""
+
+        return ""
+
+    def _handle_key(self, key: str, ordered: Sequence[str], height: int) -> str:
+        if self.filter_mode:
+            if key == "ENTER":
+                self.filter_mode = False
+                return ""
+            if key == "ESC":
+                self.filter_query = ""
+                self.filter_mode = False
+                return ""
+            if key == "BACKSPACE":
+                self.filter_query = self.filter_query[:-1]
+                return ""
+            if len(key) == 1 and key.isprintable():
+                self.filter_query += key
+            return ""
+
+        if key == "CTRL_C":
+            return "quit"
+        if key in ("q", "ESC"):
+            if self.filter_query:
+                self.filter_query = ""
+                return ""
+            return "back"
+
+        if key == "1":
+            self.level = 1
+            self.scroll_y = 0
+            self.status_banner = ""
+            return ""
+        if key == "2":
+            self.level = 2
+            self.scroll_y = 0
+            self.status_banner = ""
+            return ""
+        if key == "3":
+            self.level = 3
+            self.scroll_y = 0
+            self.status_banner = ""
+            return ""
+
+        if key in ("r", "R") and self.level == 3:
+            self.cam.reset()
+            self.auto_orbit = False
+            self.status_banner = "Camera reset"
+            return ""
+
+        if self.level == 3:
+            if key in ("LEFT", "a", "A"):
+                self.auto_orbit = False
+                self.cam.orbit(-2.5, 0.0)
+                return ""
+            if key in ("RIGHT", "d", "D"):
+                self.auto_orbit = False
+                self.cam.orbit(2.5, 0.0)
+                return ""
+            if key in ("UP", "e", "E"):
+                self.auto_orbit = False
+                self.cam.orbit(0.0, -2.5)
+                return ""
+            if key in ("DOWN", "c", "C"):
+                self.auto_orbit = False
+                self.cam.orbit(0.0, 2.5)
+                return ""
+            if key in ("+", "="):
+                self.cam.zoom_in(1)
+                return ""
+            if key in ("-", "_"):
+                self.cam.zoom_out(1)
+                return ""
+            if key == "o":
+                self.auto_orbit = not self.auto_orbit
+                return ""
+
+        if key in ("TAB", "n"):
+            self._cycle_selected(ordered, 1)
+            return ""
+        if key in ("BTAB", "N"):
+            self._cycle_selected(ordered, -1)
+            return ""
+
+        if key in ("DOWN", "j") and self.level != 3 and ordered:
+            idx = ordered.index(self.selected_id) if self.selected_id in ordered else 0
+            idx = min(len(ordered) - 1, idx + 1)
+            self.selected_id = ordered[idx]
+            if self.level == 2 and idx >= self.scroll_y + max(1, height - 4):
+                self.scroll_y = idx - max(1, height - 5)
+            return ""
+        if key in ("UP", "k") and self.level != 3 and ordered and key != "k":
+            idx = ordered.index(self.selected_id) if self.selected_id in ordered else 0
+            idx = max(0, idx - 1)
+            self.selected_id = ordered[idx]
+            if self.level == 2 and idx < self.scroll_y:
+                self.scroll_y = idx
+            return ""
+        if key == "LEFT" and self.level != 3:
+            self._cycle_selected(ordered, -1)
+            return ""
+        if key == "RIGHT" and self.level != 3:
+            self._cycle_selected(ordered, 1)
+            return ""
+        if key in ("+", "=") and self.level == 2:
+            self.level = 1
+            self.scroll_y = 0
+            return ""
+        if key == "-" and self.level == 1:
+            self.level = 2
+            self.scroll_y = 0
+            return ""
+
+        if key == "ENTER" and self.selected_id:
+            return "dive"
+        if key == "x" and self.selected_id:
+            return "prune"
+        if key == "X" and self.selected_id:
+            return "prune_subtree"
+        if key == "y" and self.selected_id:
+            return "split"
+        if key == "w" and self.selected_id:
+            return "crown"
+        if key == "l" and self.selected_id:
+            return "pause"
+        if key == " " and self.selected_id and self.level == 2:
+            if self.selected_id in self.collapsed:
+                self.collapsed.remove(self.selected_id)
+            else:
+                self.collapsed.add(self.selected_id)
+            return ""
+        if key == "p":
+            self.show_pruned = not self.show_pruned
+            return ""
+        if key == "g":
+            return "graph"
+        if key == "/":
+            self.filter_mode = True
+            return ""
+        return ""
+
+
+def _render_2d_ansi(lines: list[str]) -> str:
+    out: list[str] = []
+    n = len(lines)
+    for idx, line in enumerate(lines):
+        if idx in (0, n - 1):
+            out.append(f"\x1b[1;38;2;0;255;245m{line}\x1b[0m")
+        elif "★" in line or "⚡" in line:
+            out.append(f"\x1b[1;38;2;245;197;66m{line}\x1b[0m")
+        elif "✕" in line:
+            out.append(f"\x1b[38;2;217;75;90m{line}\x1b[0m")
+        elif "⏸" in line:
+            out.append(f"\x1b[38;2;183;140;255m{line}\x1b[0m")
+        elif "▸" in line or "╔" in line or "║" in line:
+            out.append(f"\x1b[1;38;2;56;242;184m{line}\x1b[0m")
+        else:
+            out.append(line)
+    return "\r\n".join(out)
 
 
 def run_zoom_tui(
@@ -414,303 +809,154 @@ def run_zoom_tui(
     mogmux_bin: str = "mog",
     demo_run: Mapping[str, Any] | None = None,
 ) -> int:
-    """Launch interactive curses Semantic Zoom TUI (L1 Cards / L2 Tree / L3 3D Hologram)."""
-    from mogmux.divergence_3d import render_3d_frame
+    """Launch the raw-TTY SGR-1006 Mouse + 24-bit Truecolor Semantic Zoom TUI."""
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        return 0
 
-    wheel_up = getattr(curses, "BUTTON4_PRESSED", 0)
-    wheel_down = getattr(curses, "BUTTON5_PRESSED", 0)
-    dbl_click = getattr(curses, "BUTTON1_DOUBLE_CLICKED", 0)
-    click_mask = getattr(curses, "BUTTON1_CLICKED", 0) | getattr(curses, "BUTTON1_PRESSED", 0)
+    stdin_fd = sys.stdin.fileno()
+    old_attrs = termios.tcgetattr(stdin_fd)
+    local_demo = dict(demo_run) if demo_run is not None else None
+    ctrl = ZoomController(initial_level=initial_level)
+    ipc_path = zoom_ipc_path(session)
+    last_ipc_ts = 0.0
+    buf = b""
 
-    def _main(stdscr: Any) -> int:
-        curses.curs_set(0)
-        stdscr.keypad(True)
-        _init_colors()
-        try:
-            curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
-        except Exception:
-            pass
+    def _write(s: str) -> None:
+        sys.stdout.write(s)
+        sys.stdout.flush()
 
-        level = initial_level if initial_level in (1, 2, 3) else 3
-        yaw = 0.55
-        pitch = 0.32
-        cam_dist = 9.8
-        auto_orbit = False
-        scroll_y = 0
-        show_pruned = True
-        collapsed: set[str] = set()
-        filter_query = ""
-        selected_id = ""
-        last_ipc_ts = 0.0
-        ipc_path = zoom_ipc_path(session)
-        local_demo = dict(demo_run) if demo_run is not None else None
+    try:
+        tty.setraw(stdin_fd)
+        _write("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1006h")
 
         while True:
-            stdscr.timeout(75 if (level == 3 and auto_orbit) else 250)
-            ipc = _read_json_safe(ipc_path) if local_demo is None else {}
-            ipc_ts = float(ipc.get("ts") or 0.0)
-            if ipc_ts > last_ipc_ts:
-                last_ipc_ts = ipc_ts
-                req_level = int(ipc.get("zoom_level") or level)
-                level = req_level if req_level in (1, 2, 3) else 3
-                scroll_y = 0
-                if ipc.get("selected_node"):
-                    selected_id = str(ipc["selected_node"])
+            if local_demo is None:
+                ipc = _read_json_safe(ipc_path)
+                ipc_ts = float(ipc.get("ts") or 0.0)
+                if ipc_ts > last_ipc_ts:
+                    last_ipc_ts = ipc_ts
+                    ctrl.apply_ipc(ipc)
 
             run = local_demo if local_demo is not None else load_session_run(session)
+            term = shutil.get_terminal_size((100, 30))
+            w = max(48, term.columns)
+            h = max(14, term.lines)
+
             if not run:
-                stdscr.erase()
-                stdscr.addstr(1, 2, f"Waiting for active Divergence run in session '{session}'...")
-                stdscr.refresh()
-                ch = stdscr.getch()
-                if ch in (ord("q"), 27) and not persistent:
-                    return 0
-                time.sleep(0.1)
+                _write(f"\x1b[?2026h\x1b[H\x1b[2JWaiting for active Divergence run in '{session}'...\x1b[?2026l")
+                r, _, _ = select.select([stdin_fd], [], [], 0.25)
+                if r:
+                    chunk = os.read(stdin_fd, 4096)
+                    evs, buf = parse_input_events(buf + chunk)
+                    for ev in evs:
+                        if ev.get("key") in ("q", "ESC", "CTRL_C") and not persistent:
+                            return 0
                 continue
 
-            h, w = stdscr.getmaxyx()
-            if level == 1:
-                ordered_ids = [c["node_id"] for c in _card_source_nodes(run, filter_query=filter_query)]
-            else:
-                ordered_ids = [
-                    r["node_id"]
-                    for r in build_tree_rows(
-                        run,
-                        show_pruned=show_pruned,
-                        collapsed=collapsed,
-                        filter_query=filter_query,
-                    )
-                ]
-            if ordered_ids and selected_id not in ordered_ids:
-                selected_id = ordered_ids[0]
+            ordered = ctrl.ordered_ids(run)
+            ctrl.ensure_selected(ordered)
 
-            stdscr.erase()
-            if level == 3:
+            if ctrl.level == 3:
                 lines, tag_grid, hit_rects = render_3d_frame(
                     run,
                     width=w,
                     height=h,
-                    yaw=yaw,
-                    pitch=pitch,
-                    cam_dist=cam_dist,
-                    selected_id=selected_id,
-                    show_pruned=show_pruned,
-                    auto_orbit=auto_orbit,
-                    filter_query=filter_query,
+                    yaw=ctrl.cam.yaw,
+                    pitch=ctrl.cam.pitch,
+                    cam_dist=ctrl.cam.cam_dist,
+                    pan=ctrl.cam.pan_tuple,
+                    selected_id=ctrl.selected_id,
+                    show_pruned=ctrl.show_pruned,
+                    auto_orbit=ctrl.auto_orbit,
+                    filter_query=ctrl.filter_query,
+                    status_banner=(f"Filter: /{ctrl.filter_query}▌" if ctrl.filter_mode else ctrl.status_banner),
                 )
-                _draw_3d_rows(stdscr, lines, tag_grid, h, w)
+                frame_str = format_ansi_frame(lines, tag_grid, color=True).replace("\n", "\r\n")
             else:
                 lines, hit_rects = render_zoom_frame_lines(
                     run,
-                    level=level,
+                    level=ctrl.level,
                     width=w,
                     height=h,
-                    selected_id=selected_id,
-                    scroll_y=scroll_y,
-                    show_pruned=show_pruned,
-                    collapsed=collapsed,
-                    filter_query=filter_query,
+                    selected_id=ctrl.selected_id,
+                    scroll_y=ctrl.scroll_y,
+                    show_pruned=ctrl.show_pruned,
+                    collapsed=ctrl.collapsed,
+                    filter_query=ctrl.filter_query,
+                    filter_mode=ctrl.filter_mode,
+                    status_banner=ctrl.status_banner,
                 )
-                for r_idx, line in enumerate(lines[:h]):
-                    attr = _color_for_line(line, r_idx, len(lines))
-                    try:
-                        stdscr.addnstr(r_idx, 0, line, max(1, w - 1), attr)
-                    except curses.error:
-                        pass
-            stdscr.refresh()
+                frame_str = _render_2d_ansi(lines)
 
-            ch = stdscr.getch()
-            if ch == -1:
-                if level == 3 and auto_orbit:
-                    yaw = (yaw + 0.055) % 6.2831853
+            _write(f"\x1b[?2026h\x1b[H{frame_str}\x1b[?2026l")
+
+            wait_s = 0.045 if (ctrl.level == 3 and (ctrl.auto_orbit or ctrl.drag_mode)) else 0.18
+            ready, _, _ = select.select([stdin_fd], [], [], wait_s)
+            if not ready:
+                if ctrl.level == 3 and ctrl.auto_orbit:
+                    ctrl.cam.orbit(1.1, 0.0)
                 continue
 
-            if ch == curses.KEY_MOUSE:
-                try:
-                    _, mx, my, _, bstate = curses.getmouse()
-                except curses.error:
-                    continue
-                clicked_id = hit_test(hit_rects, mx, my)
-                if wheel_down and (bstate & wheel_down):
-                    if level == 3:
-                        cam_dist = min(24.0, cam_dist + 0.9)
-                    elif level == 1:
-                        level = 2
-                        scroll_y = 0
-                    else:
-                        scroll_y = min(max(0, len(ordered_ids) - max(1, h - 4)), scroll_y + 3)
-                    continue
-                if wheel_up and (bstate & wheel_up):
-                    if level == 3:
-                        if cam_dist <= 4.6:
-                            if clicked_id:
-                                selected_id = clicked_id
-                            if selected_id and local_demo is None:
-                                focus_branch_node(run, selected_id)
-                                if not persistent:
-                                    return 0
-                        else:
-                            cam_dist = max(4.2, cam_dist - 0.9)
-                    elif level == 2 and scroll_y > 0:
-                        scroll_y = max(0, scroll_y - 3)
-                    elif level == 2:
-                        level = 1
-                        scroll_y = 0
-                    else:
-                        if clicked_id:
-                            selected_id = clicked_id
-                        if selected_id and local_demo is None:
-                            focus_branch_node(run, selected_id)
-                            if not persistent:
-                                return 0
-                    continue
-                if clicked_id:
-                    was_selected = clicked_id == selected_id
-                    selected_id = clicked_id
-                    is_dbl = bool(dbl_click and (bstate & dbl_click))
-                    is_click = bool(click_mask and (bstate & click_mask))
-                    if is_dbl or (level == 3 and was_selected and is_click):
-                        if local_demo is None:
-                            focus_branch_node(run, selected_id)
-                            if not persistent:
-                                return 0
+            chunk = os.read(stdin_fd, 4096)
+            if not chunk:
                 continue
-
-            if ch in (ord("+"), ord("=")):
-                if level == 3:
-                    if cam_dist <= 4.6 and selected_id and local_demo is None:
-                        focus_branch_node(run, selected_id)
+            evs, buf = parse_input_events(buf + chunk)
+            for ev in evs:
+                action = ctrl.handle_event(ev, run, hit_rects, ordered, h)
+                if action == "quit":
+                    return 0
+                if action == "back":
+                    if persistent and local_demo is None:
+                        target_tab = str(
+                            (run.get("nodes") or {}).get(ctrl.selected_id, {}).get("tab_name") or "live-1"
+                        )
+                        go_to_tab_name(session, target_tab)
+                    else:
+                        return 0
+                elif action == "dive" and ctrl.selected_id:
+                    if local_demo is None:
+                        focus_branch_node(run, ctrl.selected_id)
                         if not persistent:
                             return 0
                     else:
-                        cam_dist = max(4.2, cam_dist - 0.9)
-                elif level == 2:
-                    level = 1
-                    scroll_y = 0
-                elif selected_id and local_demo is None:
-                    focus_branch_node(run, selected_id)
-                    if not persistent:
-                        return 0
-            elif ch == ord("-"):
-                if level == 3:
-                    cam_dist = min(24.0, cam_dist + 0.9)
-                elif level == 1:
-                    level = 2
-                    scroll_y = 0
-                elif level == 2:
-                    level = 3
-            elif ch == ord("1"):
-                level = 1
-                scroll_y = 0
-            elif ch == ord("2"):
-                level = 2
-                scroll_y = 0
-            elif ch == ord("3"):
-                level = 3
-                scroll_y = 0
-            elif level == 3 and ch in (curses.KEY_LEFT, ord("a")):
-                yaw -= 0.14
-            elif level == 3 and ch in (curses.KEY_RIGHT, ord("d")):
-                yaw += 0.14
-            elif level == 3 and ch in (curses.KEY_UP, ord("e")):
-                pitch = max(-1.25, pitch - 0.10)
-            elif level == 3 and ch in (curses.KEY_DOWN, ord("c")):
-                pitch = min(1.25, pitch + 0.10)
-            elif ch in (9, ord("n")) and ordered_ids:  # Tab or n -> next node
-                idx = ordered_ids.index(selected_id) if selected_id in ordered_ids else 0
-                selected_id = ordered_ids[(idx + 1) % len(ordered_ids)]
-            elif ch in (getattr(curses, "KEY_BTAB", -2), ord("N")) and ordered_ids:
-                idx = ordered_ids.index(selected_id) if selected_id in ordered_ids else 0
-                selected_id = ordered_ids[(idx - 1) % len(ordered_ids)]
-            elif level == 3 and ch == ord("o"):
-                auto_orbit = not auto_orbit
-            elif level == 3 and ch == ord("r"):
-                yaw, pitch, cam_dist = 0.55, 0.32, 9.8
-            elif ch in (curses.KEY_DOWN, ord("j")) and ordered_ids:
-                idx = ordered_ids.index(selected_id) if selected_id in ordered_ids else 0
-                idx = min(len(ordered_ids) - 1, idx + 1)
-                selected_id = ordered_ids[idx]
-                if level == 2 and idx >= scroll_y + max(1, h - 4):
-                    scroll_y = idx - max(1, h - 5)
-            elif ch in (curses.KEY_UP, ord("k")) and ordered_ids and ch != ord("k"):
-                idx = ordered_ids.index(selected_id) if selected_id in ordered_ids else 0
-                idx = max(0, idx - 1)
-                selected_id = ordered_ids[idx]
-                if level == 2 and idx < scroll_y:
-                    scroll_y = idx
-            elif ch == curses.KEY_LEFT and ordered_ids:
-                idx = ordered_ids.index(selected_id) if selected_id in ordered_ids else 0
-                selected_id = ordered_ids[max(0, idx - 1)]
-            elif ch == curses.KEY_RIGHT and ordered_ids:
-                idx = ordered_ids.index(selected_id) if selected_id in ordered_ids else 0
-                selected_id = ordered_ids[min(len(ordered_ids) - 1, idx + 1)]
-            elif ch in (curses.KEY_ENTER, 10, 13) and selected_id:
-                if local_demo is None:
-                    focus_branch_node(run, selected_id)
-                if not persistent:
-                    return 0
-            elif ch == ord("x") and selected_id:
-                if local_demo is not None:
-                    local_demo["nodes"][selected_id]["status"] = "pruned"
-                else:
-                    prune_branch(run["run_id"], selected_id, subtree=False)
-            elif ch == ord("X") and selected_id:
-                if local_demo is not None:
-                    local_demo["nodes"][selected_id]["status"] = "pruned"
-                else:
-                    prune_branch(run["run_id"], selected_id, subtree=True)
-            elif ch == ord("y") and selected_id and local_demo is None:
-                execute_split(run["run_id"], selected_id, mogmux_bin=mogmux_bin)
-            elif ch == ord("w") and selected_id:
-                if local_demo is not None:
-                    for nid, n in local_demo["nodes"].items():
-                        if n.get("status") == "crowned":
-                            n["status"] = "active"
-                    local_demo["nodes"][selected_id]["status"] = "crowned"
-                    local_demo["crowned_node_id"] = selected_id
-                else:
-                    crown_branch(run["run_id"], selected_id, close_losers=True, open_graphic=True)
-            elif ch == ord("l") and selected_id and local_demo is None:
-                toggle_pause_branch(run["run_id"], selected_id)
-            elif ch == ord(" ") and selected_id and level == 2:
-                if selected_id in collapsed:
-                    collapsed.remove(selected_id)
-                else:
-                    collapsed.add(selected_id)
-            elif ch == ord("p"):
-                show_pruned = not show_pruned
-            elif ch == ord("g"):
-                from mogmux.divergence_render import render_and_save_run
+                        ninfo = (local_demo.get("nodes") or {}).get(ctrl.selected_id) or {}
+                        ctrl.status_banner = (
+                            f"▶ Opened [{ctrl.selected_id}] {ninfo.get('title', '')} "
+                            f"(live mode jumps to {ninfo.get('tab_name', 'live-1')} · {ninfo.get('pane_id', '')})"
+                        )
+                elif action == "prune" and ctrl.selected_id:
+                    if local_demo is not None:
+                        local_demo["nodes"][ctrl.selected_id]["status"] = "pruned"
+                    else:
+                        prune_branch(run["run_id"], ctrl.selected_id, subtree=False)
+                elif action == "prune_subtree" and ctrl.selected_id:
+                    if local_demo is not None:
+                        local_demo["nodes"][ctrl.selected_id]["status"] = "pruned"
+                    else:
+                        prune_branch(run["run_id"], ctrl.selected_id, subtree=True)
+                elif action == "split" and ctrl.selected_id and local_demo is None:
+                    execute_split(run["run_id"], ctrl.selected_id, mogmux_bin=mogmux_bin)
+                elif action == "crown" and ctrl.selected_id:
+                    if local_demo is not None:
+                        for n in local_demo["nodes"].values():
+                            if n.get("status") == "crowned":
+                                n["status"] = "active"
+                        local_demo["nodes"][ctrl.selected_id]["status"] = "crowned"
+                        local_demo["crowned_node_id"] = ctrl.selected_id
+                    else:
+                        crown_branch(run["run_id"], ctrl.selected_id, close_losers=True, open_graphic=True)
+                elif action == "pause" and ctrl.selected_id and local_demo is None:
+                    toggle_pause_branch(run["run_id"], ctrl.selected_id)
+                elif action == "graph":
+                    from mogmux.divergence_render import render_and_save_run
 
-                render_and_save_run(run, fmt="all", open_png=True)
-            elif ch == ord("/"):
-                curses.echo()
-                stdscr.timeout(-1)
-                try:
-                    stdscr.addnstr(h - 1, 0, "Filter (/): ".ljust(w - 1), max(1, w - 1))
-                    stdscr.move(h - 1, 12)
-                    raw_q = stdscr.getstr(h - 1, 12, 40)
-                    filter_query = raw_q.decode("utf-8", errors="ignore").strip()
-                except Exception:
-                    pass
-                finally:
-                    curses.noecho()
-                    stdscr.timeout(250)
-            elif ch in (ord("q"), 27):
-                if filter_query:
-                    filter_query = ""
-                    continue
-                if persistent and local_demo is None:
-                    target_tab = str(
-                        (run.get("nodes") or {}).get(selected_id, {}).get("tab_name") or "live-1"
-                    )
-                    go_to_tab_name(session, target_tab)
-                else:
-                    return 0
-
-    try:
-        return int(curses.wrapper(_main))
-    except curses.error:
-        return 0
+                    res = render_and_save_run(run, fmt="all", open_png=True)
+                    ctrl.status_banner = f"Saved PNG -> {res.get('png_path', '')}"
     except KeyboardInterrupt:
         return 0
+    finally:
+        try:
+            _write("\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l")
+        except Exception:
+            pass
+        termios.tcsetattr(stdin_fd, termios.TCSADRAIN, old_attrs)

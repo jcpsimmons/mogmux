@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from mogmux.divergence import children_of, lineage_path, live_pane_nodes, node_depth
@@ -42,6 +43,51 @@ _ANSI_RGB: dict[str, tuple[int, int, int]] = {
     "grid": (26, 68, 46),
     "hud": (160, 224, 196),
 }
+
+
+@dataclass
+class Camera3D:
+    """Interactive 3D Blender-style orbit + pan + exponential zoom camera state."""
+
+    yaw: float = 0.55
+    pitch: float = 0.32
+    cam_dist: float = 9.8
+    pan_x: float = 0.0
+    pan_y: float = 0.0
+    pan_z: float = 0.0
+
+    def reset(self) -> None:
+        self.yaw = 0.55
+        self.pitch = 0.32
+        self.cam_dist = 9.8
+        self.pan_x = 0.0
+        self.pan_y = 0.0
+        self.pan_z = 0.0
+
+    def orbit(self, dx: float, dy: float) -> None:
+        self.yaw = (self.yaw + dx * 0.045) % math.tau
+        self.pitch = max(-1.48, min(1.48, self.pitch + dy * 0.035))
+
+    def zoom_in(self, steps: int = 1) -> None:
+        self.cam_dist = max(2.2, self.cam_dist * (0.88 ** max(1, steps)))
+
+    def zoom_out(self, steps: int = 1) -> None:
+        self.cam_dist = min(28.0, self.cam_dist / (0.88 ** max(1, steps)))
+
+    def pan(self, dx: float, dy: float) -> None:
+        cy, sy = math.cos(self.yaw), math.sin(self.yaw)
+        cp, sp = math.cos(self.pitch), math.sin(self.pitch)
+        right = (cy, 0.0, -sy)
+        down = (-sy * sp, cp, -cy * sp)
+        step_x = self.cam_dist * 0.018 * dx
+        step_y = self.cam_dist * 0.036 * dy
+        self.pan_x -= right[0] * step_x + down[0] * step_y
+        self.pan_y -= right[1] * step_x + down[1] * step_y
+        self.pan_z -= right[2] * step_x + down[2] * step_y
+
+    @property
+    def pan_tuple(self) -> tuple[float, float, float]:
+        return (self.pan_x, self.pan_y, self.pan_z)
 
 _GLYPHS: dict[str, str] = {
     "active": "●",
@@ -256,10 +302,12 @@ def render_3d_frame(
     yaw: float = 0.55,
     pitch: float = 0.32,
     cam_dist: float = 9.8,
+    pan: tuple[float, float, float] = (0.0, 0.0, 0.0),
     selected_id: str = "",
     show_pruned: bool = True,
     auto_orbit: bool = False,
     filter_query: str = "",
+    status_banner: str = "",
 ) -> tuple[list[str], list[list[str]], dict[tuple[int, int, int, int], str]]:
     """Render an interactive 3D Braille wireframe + floating chip frame and hit rects."""
     w = max(48, int(width))
@@ -273,11 +321,12 @@ def render_3d_frame(
 
     if coords:
         ys = [c[1] for c in coords.values()]
-        target = (0.0, (min(ys) + max(ys)) * 0.5, 0.0)
+        base_target = (0.0, (min(ys) + max(ys)) * 0.5, 0.0)
         floor_y = max(ys) + 0.85
     else:
-        target = (0.0, 0.0, 0.0)
+        base_target = (0.0, 0.0, 0.0)
         floor_y = 2.0
+    target = (base_target[0] + pan[0], base_target[1] + pan[1], base_target[2] + pan[2])
 
     canvas = BrailleCanvas(w, h)
 
@@ -377,20 +426,25 @@ def render_3d_frame(
         tag_grid[0][x] = "cyan"
 
     sel_node = nodes.get(selected_id) if selected_id in nodes else None
-    if sel_node:
+    if status_banner.strip():
+        info = f" {status_banner.strip()}"
+        info_tag = "cyan"
+    elif sel_node:
         snip = " ".join(str(sel_node.get("snippet") or sel_node.get("prompt") or "").split())
         info = f" SELECTED [{selected_id}] ({sel_node.get('status', 'active')}): {sel_node.get('title', '')}"
         if snip:
             info += f" — {snip}"
+        info_tag = "gold" if sel_node.get("status") == "crowned" else "hud"
     else:
-        info = " Click any 3D node to select · Double-click or Enter to jump straight into its pane"
+        info = " Drag to orbit · Button3/Shift+Drag to pan · Wheel to zoom · Click any node to open"
+        info_tag = "hud"
     for x, ch in enumerate(info[:w].ljust(w)):
         char_grid[h - 2][x] = ch
-        tag_grid[h - 2][x] = "gold" if (sel_node and sel_node.get("status") == "crowned") else "hud"
+        tag_grid[h - 2][x] = info_tag
 
     footer = (
-        " [Arrows/a,d,e,c] Orbit  [Wheel/+-] Zoom/Dive  [Click/Enter] Focus  "
-        "[o] Auto-Orbit  [x/X] Prune  [w] Crown  [1/2/3] Cards/Tree/3D  [q] Back"
+        " [Drag] Orbit  [MMB/Shift+Drag] Pan  [Wheel/+-] Zoom  [Click Node] Open  "
+        "[R] Reset  [o] Auto  [1/2/3] View  [q] Quit"
     )
     for x, ch in enumerate(footer[:w].ljust(w)):
         char_grid[h - 1][x] = ch
@@ -399,34 +453,17 @@ def render_3d_frame(
     return ["".join(r) for r in char_grid], tag_grid, hit_rects
 
 
-def render_3d_ansi(
-    run: Mapping[str, Any],
+def format_ansi_frame(
+    lines: list[str],
+    tag_grid: list[list[str]],
     *,
-    width: int = 100,
-    height: int = 28,
-    yaw: float = 0.55,
-    pitch: float = 0.32,
-    cam_dist: float = 9.8,
-    selected_id: str = "",
     color: bool = True,
 ) -> str:
-    """Render a single static 3D Braille Hologram frame (optionally 24-bit ANSI colored)."""
-    if not selected_id and (run.get("nodes") or {}):
-        selected_id = str(run.get("crowned_node_id") or "root")
-    lines, tags, _ = render_3d_frame(
-        run,
-        width=width,
-        height=height,
-        yaw=yaw,
-        pitch=pitch,
-        cam_dist=cam_dist,
-        selected_id=selected_id,
-    )
+    """Convert ``(lines, tag_grid)`` into a 24-bit ANSI string cleanly."""
     if not color:
         return "\n".join(lines)
-
     out_lines: list[str] = []
-    for row_chars, row_tags in zip(lines, tags):
+    for row_chars, row_tags in zip(lines, tag_grid):
         parts: list[str] = []
         cur_tag = ""
         for ch, tag in zip(row_chars, row_tags):
@@ -443,6 +480,42 @@ def render_3d_ansi(
             parts.append("\x1b[0m")
         out_lines.append("".join(parts))
     return "\n".join(out_lines)
+
+
+def render_3d_ansi(
+    run: Mapping[str, Any],
+    *,
+    width: int = 100,
+    height: int = 28,
+    yaw: float = 0.55,
+    pitch: float = 0.32,
+    cam_dist: float = 9.8,
+    pan: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    selected_id: str = "",
+    show_pruned: bool = True,
+    auto_orbit: bool = False,
+    filter_query: str = "",
+    status_banner: str = "",
+    color: bool = True,
+) -> str:
+    """Render a single static 3D Braille Hologram frame (optionally 24-bit ANSI colored)."""
+    if not selected_id and (run.get("nodes") or {}):
+        selected_id = str(run.get("crowned_node_id") or "root")
+    lines, tags, _ = render_3d_frame(
+        run,
+        width=width,
+        height=height,
+        yaw=yaw,
+        pitch=pitch,
+        cam_dist=cam_dist,
+        pan=pan,
+        selected_id=selected_id,
+        show_pruned=show_pruned,
+        auto_orbit=auto_orbit,
+        filter_query=filter_query,
+        status_banner=status_banner,
+    )
+    return format_ansi_frame(lines, tags, color=color)
 
 
 def make_demo_run(node_count: int = 31) -> dict[str, Any]:

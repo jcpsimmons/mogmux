@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mogmux.cli import main
 from mogmux.divergence_3d import (
     BrailleCanvas,
+    Camera3D,
     compute_3d_tree_coords,
     make_demo_run,
     project_3d_point,
@@ -100,6 +101,39 @@ class Divergence3DTests(unittest.TestCase):
         out = buf.getvalue()
         self.assertIn("L3: 3D HOLOGRAM", out)
         self.assertGreater(len(out.splitlines()), 18)
+
+    def test_camera_3d_orbit_zoom_pan_and_reset(self) -> None:
+        cam = Camera3D()
+        d0 = cam.cam_dist
+        cam.zoom_in(3)
+        self.assertLess(cam.cam_dist, d0)
+        cam.zoom_out(3)
+        self.assertAlmostEqual(cam.cam_dist, d0, places=5)
+        for _ in range(40):
+            cam.zoom_in(1)
+        for _ in range(40):
+            cam.zoom_out(1)
+        self.assertGreater(cam.cam_dist, d0)
+
+        # Pan at yaw=0 shifts along X and Y; pan at yaw=pi/2 shifts along Z and Y.
+        cam.reset()
+        cam.yaw = 0.0
+        cam.pitch = 0.0
+        cam.pan(10.0, 5.0)
+        self.assertLess(cam.pan_x, 0.0)
+        self.assertLess(cam.pan_y, 0.0)
+        self.assertAlmostEqual(cam.pan_z, 0.0, places=6)
+
+        cam.reset()
+        cam.yaw = 1.57079632679
+        cam.pitch = 0.0
+        cam.pan(10.0, 0.0)
+        self.assertGreater(cam.pan_z, 0.0)
+        self.assertAlmostEqual(cam.pan_x, 0.0, places=5)
+
+        cam.orbit(4.0, -2.0)
+        cam.reset()
+        self.assertEqual((cam.yaw, cam.pitch, cam.cam_dist, cam.pan_x, cam.pan_y, cam.pan_z), (0.55, 0.32, 9.8, 0.0, 0.0, 0.0))
 
 
 if __name__ == "__main__":

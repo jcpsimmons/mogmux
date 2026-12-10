@@ -961,6 +961,9 @@ find_binding("Up", "Right", "SHIFT").action(fake_window, zellij_pane)
 find_binding("Down", "WheelDown", "SUPER").action(fake_window, zellij_pane)
 find_binding("Down", "WheelDown", "SUPER").action(fake_window, diverge_pane)
 
+-- Middle-click inside diverge session skips mog zoom-at so 3D pan stays local
+find_binding("Down", "Middle", "NONE").action(fake_window, diverge_pane)
+
 -- Non-zellij panes are ignored on both Down and Up
 find_binding("Down", "Middle", "NONE").action(fake_window, shell_pane)
 find_binding("Up", "Middle", "NONE").action(fake_window, shell_pane)
