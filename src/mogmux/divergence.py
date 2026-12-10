@@ -8,25 +8,22 @@ import fcntl
 import hashlib
 import json
 import os
-import platform
 import re
-import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 from mogmux.agent_context import inject_command_context
 from mogmux.config import get_agent_config, load_config
 from mogmux.harnesses import get_harness_spec, uses_generic_watcher
-from mogmux.layout import balanced_row_counts, generate_balance_layout_kdl, kdl_escape
+from mogmux.layout import generate_balance_layout_kdl, kdl_escape
 from mogmux.state import (
-    list_pane_states,
     load_pane_state,
     log,
     normalize_pane_id,
@@ -52,7 +49,6 @@ from mogmux.zellij import (
     new_tab,
     override_layout,
     rename_pane,
-    set_pane_color,
     write_bytes,
     write_chars,
 )
