@@ -2,11 +2,12 @@
 
 All notable changes to mogmux. Versions follow [SemVer](https://semver.org); tags are `vX.Y.Z`.
 
-## [0.5.0] - unreleased
+## [0.5.0] - 2026-12-10
 
 ### Added
 - Waves 3-5 since 0.4.0: `mog blast`, `relay`, `queue`, `diff`, `context`, `template`, `save`/`restore`, `redact`, Atari Sound-On mode (`mog sound`), mouse `zoom-at`/`clone-at`, multi-session `mog --new`.
 - Universal harness registry (`mog harnesses`), race arena (`mog race`), onboarding (`mog onboard`), terminal setup (`mog setup-terminal`), web cockpit (`mog serve`), agent context (`mog help --agent`, `mog context-inject`).
+- CyberPet 2.0: cursor physics, toys, skins, Missile Command, marquee bubbles and 572 Atari quips (`mog fun pet`).
 - `mog fun`: one home for the toys (`pet`, `vibe`, `scores`, `konami`, `cart`). Each still works as `mog <toy>`.
 - The ponysay splash is bundled: pure-Python renderer plus the pony art (GPL-3.0, under `src/mogmux/ponysay/assets/`). No external `ponysay-rust` install needed.
 - GitHub Actions CI: pytest and pyflakes-level lint on Ubuntu and macOS, Python 3.11 and 3.13.
