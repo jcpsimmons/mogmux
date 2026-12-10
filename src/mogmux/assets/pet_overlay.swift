@@ -3518,22 +3518,36 @@ final class EyePaneHighlightView: NSView {
 
         let locked = dwell >= 0.99
         let pulse = 0.72 + 0.28 * sin(phase * 7.0)
-        let rect = bounds.insetBy(dx: 2.5, dy: 2.5)
+        let rect = bounds.insetBy(dx: 5.5, dy: 5.5)
 
-        // Subtle pink wash
-        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.66, alpha: CGFloat(locked ? 0.045 : 0.025)))
+        // Bolder translucent pink wash
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.66, alpha: CGFloat(locked ? 0.11 : 0.045)))
         ctx.fill(rect)
 
-        // Neon pink border
-        let borderAlpha = locked ? 0.88 : (0.52 + 0.28 * pulse)
-        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.28, blue: 0.70, alpha: CGFloat(borderAlpha)))
-        ctx.setLineWidth(locked ? 2.6 : 1.8)
+        // Outer neon pink bloom stroke when focused/locked
+        if locked {
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.68, alpha: 0.32))
+            ctx.setLineWidth(11.0)
+            ctx.stroke(rect)
+        }
+
+        // Primary thick neon pink border
+        let borderAlpha = locked ? 0.98 : (0.65 + 0.20 * pulse)
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.24, blue: 0.68, alpha: CGFloat(borderAlpha)))
+        ctx.setLineWidth(locked ? 6.0 : 3.0)
         ctx.stroke(rect)
 
-        // Crisp bright corner brackets
-        let arm: CGFloat = min(16.0, min(rect.width, rect.height) * 0.22)
-        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.60, blue: 0.86, alpha: CGFloat(locked ? 0.98 : 0.80)))
-        ctx.setLineWidth(3.0)
+        // Crisp inner bright pink highlight when locked
+        if locked {
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.76, blue: 0.92, alpha: 0.72))
+            ctx.setLineWidth(1.5)
+            ctx.stroke(rect.insetBy(dx: 2.0, dy: 2.0))
+        }
+
+        // Bold corner brackets
+        let arm: CGFloat = min(28.0, min(rect.width, rect.height) * 0.24)
+        ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.608, blue: 0.878, alpha: CGFloat(locked ? 1.0 : 0.88)))
+        ctx.setLineWidth(locked ? 6.0 : 3.5)
         ctx.setLineCap(.square)
 
         let minX = rect.minX
