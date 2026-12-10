@@ -28,10 +28,13 @@ from mogmux.mouse_daemon import (
     _build_state_map,
     _filter_active_tab_panes,
     get_frontmost_window_if_owner,
+    get_frontmost_window_info_if_owner,
     get_left_click_count,
     get_mouse_location,
     query_wezterm_active_pane,
 )
+
+_ORIG_GET_FRONTMOST_WINDOW = get_frontmost_window_if_owner
 from mogmux.pet_brain import (
     BEHAVIOR_CHAPTERS,
     CHATTER_MODES,
@@ -1095,9 +1098,21 @@ def _window_for_session(
     now: float,
 ) -> tuple[tuple[float, float, float, float] | None, dict[str, Any] | None, float]:
     """Return frontmost window rect only if WezTerm is active on ``session``."""
-    front_rect = get_frontmost_window_if_owner(owner_hint)
-    if front_rect is None:
-        return None, cached_wt_pane, last_wt_ts
+    if get_frontmost_window_if_owner is _ORIG_GET_FRONTMOST_WINDOW:
+        info = get_frontmost_window_info_if_owner(owner_hint)
+        if info is None:
+            return None, cached_wt_pane, last_wt_ts
+        front_rect, front_title = info
+    else:
+        front_rect = get_frontmost_window_if_owner(owner_hint)
+        if front_rect is None:
+            return None, cached_wt_pane, last_wt_ts
+        front_title = ""
+
+    if front_title.strip():
+        if parse_session_from_title(front_title) != session:
+            return None, cached_wt_pane, last_wt_ts
+        return front_rect, cached_wt_pane, last_wt_ts
 
     if last_wt_ts < 0 or (now - last_wt_ts) >= 1.5:
         cached_wt_pane = query_wezterm_active_pane()
@@ -1108,9 +1123,8 @@ def _window_for_session(
             cached_wt_pane.get("title")
             or cached_wt_pane.get("window_title")
             or ""
-        )
-        wt_sess = parse_session_from_title(wt_title)
-        if wt_sess is not None and wt_sess != session:
+        ).strip()
+        if wt_title and parse_session_from_title(wt_title) != session:
             return None, cached_wt_pane, last_wt_ts
 
     return front_rect, cached_wt_pane, last_wt_ts

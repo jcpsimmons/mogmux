@@ -20,6 +20,7 @@ from mogmux.pet import (
     PET_SOURCE_PATH,
     _acquire_pet_lock,
     _probe_pet_lock,
+    _window_for_session,
     cmd__pet,
     cmd_pet,
     configure_hidden_pet_parser,
@@ -94,7 +95,9 @@ class PetOverlaySwiftTests(unittest.TestCase):
         self.assertIn("window.level = .floating", src)
         self.assertIn("setActivationPolicy(.accessory)", src)
         self.assertIn("canBecomeKey: Bool { false }", src)
-        self.assertIn(".canJoinAllSpaces", src)
+        self.assertNotIn(".canJoinAllSpaces", src)
+        self.assertIn(".moveToActiveSpace", src)
+        self.assertIn("activeSpaceDidChangeNotification", src)
         self.assertIn(".fullScreenAuxiliary", src)
 
     def test_swiftc_compiles_cleanly_and_exits_on_eof(self) -> None:
@@ -865,6 +868,66 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 self.assertEqual(sent_g[0]["game"], "missile")
                 self.assertEqual(len(sent_g[0]["cities"]), 1)
                 self.assertEqual(sent_g[0]["cities"][0]["id"], "1")
+
+    def test_window_for_session_rejects_other_wezterm_instances_and_spaces(self) -> None:
+        win_rect = (0.0, 0.0, 1600.0, 1000.0)
+
+        # Matching session title in CG window title shows pet without polling wezterm CLI.
+        with (
+            mock.patch(
+                "mogmux.pet.get_frontmost_window_info_if_owner",
+                return_value=(win_rect, "demo | 🔵 ● task"),
+            ),
+            mock.patch("mogmux.pet.query_wezterm_active_pane") as m_wt,
+        ):
+            rect, _cached, _ts = _window_for_session("demo", "WezTerm", None, -1.0, 10.0)
+        self.assertEqual(rect, win_rect)
+        m_wt.assert_not_called()
+
+        # Non-Zellij WezTerm windows (e.g., ssh/hermes) must hide even if wezterm CLI returns demo.
+        for bad_title in ("simsies@bigbox: ~", "hermes", "other | tab"):
+            with (
+                mock.patch(
+                    "mogmux.pet.get_frontmost_window_info_if_owner",
+                    return_value=(win_rect, bad_title),
+                ),
+                mock.patch(
+                    "mogmux.pet.query_wezterm_active_pane",
+                    return_value={"title": "demo | claude"},
+                ),
+            ):
+                rect, _cached, _ts = _window_for_session("demo", "WezTerm", None, -1.0, 10.0)
+            self.assertIsNone(rect, f"expected None for WezTerm title {bad_title!r}")
+
+        # Empty CG title falls back to query_wezterm_active_pane and rejects non-matching/non-Zellij.
+        for wt_title, expect_visible in (
+            ("demo | claude", True),
+            ("hermes", False),
+            ("other | claude", False),
+        ):
+            with (
+                mock.patch(
+                    "mogmux.pet.get_frontmost_window_info_if_owner",
+                    return_value=(win_rect, ""),
+                ),
+                mock.patch(
+                    "mogmux.pet.query_wezterm_active_pane",
+                    return_value={"title": wt_title},
+                ),
+            ):
+                rect, _cached, _ts = _window_for_session("demo", "WezTerm", None, -1.0, 10.0)
+            self.assertEqual(rect is not None, expect_visible)
+
+        # No active pane info still allows display when CG title is blank (matches CLI once test).
+        with (
+            mock.patch(
+                "mogmux.pet.get_frontmost_window_info_if_owner",
+                return_value=(win_rect, ""),
+            ),
+            mock.patch("mogmux.pet.query_wezterm_active_pane", return_value=None),
+        ):
+            rect, _cached, _ts = _window_for_session("demo", "WezTerm", None, -1.0, 10.0)
+        self.assertEqual(rect, win_rect)
 
 
 if __name__ == "__main__":

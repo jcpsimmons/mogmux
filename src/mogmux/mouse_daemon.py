@@ -28,6 +28,7 @@ from mogmux.gitinfo import pane_title_with_git
 from mogmux.mouse_clear import (
     _CGPoint,
     _query_macos_cg,
+    _query_macos_cg_detailed,
     find_pane_at_cell,
     is_agent_pane,
     parse_session_from_title,
@@ -95,6 +96,33 @@ def _select_frontmost_owner_window(
     return None
 
 
+def _select_frontmost_owner_window_info(
+    windows: Sequence[tuple[Any, ...]],
+    owner_hint: str = "WezTerm",
+) -> tuple[tuple[float, float, float, float], str] | None:
+    """Return ``(bounds, title)`` of the frontmost real layer-0 window if owned by ``owner_hint``."""
+    hint = owner_hint.lower()
+    for entry in windows:
+        if len(entry) < 3:
+            continue
+        layer = entry[0]
+        owner = entry[1]
+        rect = entry[2]
+        title = str(entry[3]) if len(entry) >= 4 and entry[3] is not None else ""
+        if layer != 0:
+            continue
+        if len(rect) != 4:
+            continue
+        wx, wy, ww, wh = rect
+        # Skip macOS fullscreen hidden 44pt titlebar windows and tiny helper overlays.
+        if ww < 100 or wh < 100:
+            continue
+        if not hint or hint in str(owner).lower():
+            return ((float(wx), float(wy), float(ww), float(wh)), title)
+        return None
+    return None
+
+
 def get_frontmost_window_if_owner(
     owner_hint: str = "WezTerm",
 ) -> tuple[float, float, float, float] | None:
@@ -109,6 +137,25 @@ def get_frontmost_window_if_owner(
         return None
     _pt, windows = res
     return _select_frontmost_owner_window(windows, owner_hint)
+
+
+_ORIG_GET_FRONTMOST_WINDOW = get_frontmost_window_if_owner
+
+
+def get_frontmost_window_info_if_owner(
+    owner_hint: str = "WezTerm",
+) -> tuple[tuple[float, float, float, float], str] | None:
+    """Return ``((x, y, w, h), title)`` for frontmost window if owned by ``owner_hint``, else ``None``."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        res = _query_macos_cg_detailed()
+    except Exception:
+        return None
+    if res is None:
+        return None
+    _pt, windows = res
+    return _select_frontmost_owner_window_info(windows, owner_hint)
 
 
 def _load_cg_cf() -> tuple[Any, Any]:
@@ -1130,7 +1177,16 @@ def run_mouse_daemon(
                     log(f"[{session}] mouse daemon stopping: session gone")
                     break
 
-            front_rect = get_frontmost_window_if_owner("WezTerm")
+            if get_frontmost_window_if_owner is _ORIG_GET_FRONTMOST_WINDOW:
+                front_info = get_frontmost_window_info_if_owner("WezTerm")
+                if front_info is None:
+                    front_rect = None
+                    front_title = ""
+                else:
+                    front_rect, front_title = front_info
+            else:
+                front_rect = get_frontmost_window_if_owner("WezTerm")
+                front_title = ""
 
             if hover_focus and front_rect is not None:
                 try:
@@ -1138,20 +1194,25 @@ def run_mouse_daemon(
                     if mouse_pos is None:
                         tracker.step(now, None, None, None)
                     else:
-                        if last_wt_ts < 0 or (now - last_wt_ts) >= 1.5:
-                            cached_wt_pane = query_wezterm_active_pane()
-                            last_wt_ts = now
-
                         session_mismatch = False
-                        if isinstance(cached_wt_pane, dict):
-                            wt_title = str(
-                                cached_wt_pane.get("title")
-                                or cached_wt_pane.get("window_title")
-                                or ""
-                            )
-                            wt_sess = parse_session_from_title(wt_title)
-                            if wt_sess is not None and wt_sess != session:
-                                session_mismatch = True
+                        if front_title.strip():
+                            session_mismatch = parse_session_from_title(front_title) != session
+                            if not session_mismatch and (last_wt_ts < 0 or (now - last_wt_ts) >= 1.5):
+                                cached_wt_pane = query_wezterm_active_pane()
+                                last_wt_ts = now
+                        else:
+                            if last_wt_ts < 0 or (now - last_wt_ts) >= 1.5:
+                                cached_wt_pane = query_wezterm_active_pane()
+                                last_wt_ts = now
+
+                            if isinstance(cached_wt_pane, dict):
+                                wt_title = str(
+                                    cached_wt_pane.get("title")
+                                    or cached_wt_pane.get("window_title")
+                                    or ""
+                                ).strip()
+                                if wt_title and parse_session_from_title(wt_title) != session:
+                                    session_mismatch = True
 
                         if session_mismatch:
                             tracker.step(now, None, None, None)

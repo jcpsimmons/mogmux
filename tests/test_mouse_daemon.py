@@ -23,9 +23,11 @@ from mogmux.mouse_daemon import (
     _acquire_mouse_lock,
     _probe_lock,
     _select_frontmost_owner_window,
+    _select_frontmost_owner_window_info,
     deliver_wispr_enter,
     ensure_mouse_daemon,
     get_frontmost_window_if_owner,
+    get_frontmost_window_info_if_owner,
     get_mouse_location,
     is_mouse_button_down,
     load_mouse_flags,
@@ -403,6 +405,34 @@ class MacosHelpersTests(unittest.TestCase):
             ),
         ):
             self.assertIsNone(get_frontmost_window_if_owner("WezTerm"))
+
+        windows_wez_titled = [
+            (25, "ControlCenter", (0.0, 0.0, 300.0, 300.0), ""),
+            (0, "WezTerm", (0.0, -44.0, 2560.0, 44.0), ""),
+            (0, "WezTerm", (0.0, 0.0, 2560.0, 1440.0), "mogmux | 🔵 ● task"),
+            (0, "WezTerm", (100.0, 100.0, 1200.0, 900.0), "hermes"),
+        ]
+        self.assertEqual(
+            _select_frontmost_owner_window_info(windows_wez_titled, "WezTerm"),
+            ((0.0, 0.0, 2560.0, 1440.0), "mogmux | 🔵 ● task"),
+        )
+        windows_safari_titled = [
+            (0, "Safari", (100.0, 100.0, 1000.0, 800.0), "Docs"),
+            (0, "WezTerm", (0.0, 0.0, 2560.0, 1440.0), "mogmux | tab"),
+        ]
+        self.assertIsNone(_select_frontmost_owner_window_info(windows_safari_titled, "WezTerm"))
+
+        with (
+            mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+            mock.patch(
+                "mogmux.mouse_daemon._query_macos_cg_detailed",
+                return_value=((10.0, 20.0), windows_wez_titled),
+            ),
+        ):
+            self.assertEqual(
+                get_frontmost_window_info_if_owner("WezTerm"),
+                ((0.0, 0.0, 2560.0, 1440.0), "mogmux | 🔵 ● task"),
+            )
 
     def test_mouse_location_and_button_state_mocked_cg(self) -> None:
         fake_cg = mock.MagicMock()

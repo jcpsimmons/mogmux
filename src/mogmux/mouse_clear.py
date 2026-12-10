@@ -299,14 +299,14 @@ def _select_matching_window(
     return max(candidates, key=lambda r: r[2] * r[3])
 
 
-def _query_macos_cg() -> (
+def _query_macos_cg_detailed() -> (
     tuple[
         tuple[float, float],
-        list[tuple[int, str, tuple[float, float, float, float]]],
+        list[tuple[int, str, tuple[float, float, float, float], str]],
     ]
     | None
 ):
-    """Query global cursor position and on-screen windows via macOS CoreGraphics."""
+    """Query global cursor position and on-screen windows (including titles) via CoreGraphics."""
     cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     cf = ctypes.CDLL(
         "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
@@ -388,12 +388,13 @@ def _query_macos_cg() -> (
 
         k_layer = _make_cfstr("kCGWindowLayer")
         k_owner = _make_cfstr("kCGWindowOwnerName")
+        k_name = _make_cfstr("kCGWindowName")
         k_bounds = _make_cfstr("kCGWindowBounds")
-        for ref in (k_layer, k_owner, k_bounds):
+        for ref in (k_layer, k_owner, k_name, k_bounds):
             if ref:
                 refs_to_release.append(ref)
 
-        windows: list[tuple[int, str, tuple[float, float, float, float]]] = []
+        windows: list[tuple[int, str, tuple[float, float, float, float], str]] = []
         count = cf.CFArrayGetCount(win_list)
         for idx in range(count):
             entry = cf.CFArrayGetValueAtIndex(win_list, idx)
@@ -406,6 +407,7 @@ def _query_macos_cg() -> (
             ):
                 continue
             owner = _read_cfstr(cf.CFDictionaryGetValue(entry, k_owner))
+            title = _read_cfstr(cf.CFDictionaryGetValue(entry, k_name))
             bounds_ptr = cf.CFDictionaryGetValue(entry, k_bounds)
             rect = _CGRect()
             if bounds_ptr and cg.CGRectMakeWithDictionaryRepresentation(
@@ -421,6 +423,7 @@ def _query_macos_cg() -> (
                             float(rect.size.width),
                             float(rect.size.height),
                         ),
+                        title,
                     )
                 )
 
@@ -431,6 +434,21 @@ def _query_macos_cg() -> (
                 cf.CFRelease(ref)
             except Exception:
                 pass
+
+
+def _query_macos_cg() -> (
+    tuple[
+        tuple[float, float],
+        list[tuple[int, str, tuple[float, float, float, float]]],
+    ]
+    | None
+):
+    """Query global cursor position and on-screen windows via macOS CoreGraphics."""
+    res = _query_macos_cg_detailed()
+    if res is None:
+        return None
+    pt, windows = res
+    return pt, [(layer, owner, rect) for layer, owner, rect, _title in windows]
 
 
 def get_macos_mouse_and_window(

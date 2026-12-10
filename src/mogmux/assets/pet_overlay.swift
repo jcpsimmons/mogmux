@@ -3602,6 +3602,7 @@ final class PetOverlayController {
     private var reticleTargetY: Double = 0.0
     private var reticleHasPos: Bool = false
     private var reticleDwell: Double = 0.0
+    private var spaceObserver: NSObjectProtocol? = nil
 
     private static func makeAuxWindow(size: Double) -> OverlayWindow {
         let win = OverlayWindow(
@@ -3616,7 +3617,7 @@ final class PetOverlayController {
         win.ignoresMouseEvents = true
         win.level = .floating
         win.collectionBehavior = [
-            .canJoinAllSpaces,
+            .moveToActiveSpace,
             .stationary,
             .ignoresCycle,
             .fullScreenAuxiliary,
@@ -3640,7 +3641,7 @@ final class PetOverlayController {
         window.ignoresMouseEvents = true
         window.level = .floating
         window.collectionBehavior = [
-            .canJoinAllSpaces,
+            .moveToActiveSpace,
             .stationary,
             .ignoresCycle,
             .fullScreenAuxiliary,
@@ -3679,7 +3680,35 @@ final class PetOverlayController {
         fflush(stdout)
     }
 
+    deinit {
+        if let obs = spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(obs)
+        }
+    }
+
+    private func hideAllWindows() {
+        trail.removeAll(keepingCapacity: true)
+        canvas.trail = []
+        cancelToy(emitDone: false)
+        scoutWindow.orderOut(nil)
+        toyWindow.orderOut(nil)
+        breakoutWindow.orderOut(nil)
+        missileWindow.orderOut(nil)
+        reticleWindow.orderOut(nil)
+        if !isHidden {
+            isHidden = true
+            window.orderOut(nil)
+        }
+    }
+
     func start() {
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.hideAllWindows()
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 45.0, repeats: true) { [weak self] _ in
             self?.step()
         }
@@ -3690,18 +3719,7 @@ final class PetOverlayController {
 
     func apply(_ cmd: PetCommand) {
         if cmd.hide == true {
-            trail.removeAll(keepingCapacity: true)
-            canvas.trail = []
-            cancelToy(emitDone: false)
-            scoutWindow.orderOut(nil)
-            toyWindow.orderOut(nil)
-            breakoutWindow.orderOut(nil)
-            missileWindow.orderOut(nil)
-            reticleWindow.orderOut(nil)
-            if !isHidden {
-                isHidden = true
-                window.orderOut(nil)
-            }
+            hideAllWindows()
             return
         }
 
