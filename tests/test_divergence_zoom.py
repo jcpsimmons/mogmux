@@ -262,6 +262,21 @@ class DivergenceZoomTests(unittest.TestCase):
             ctrl.cam.step(0.03)
         self.assertIsNone(ctrl.cam.fly_goal)
 
+        # Pressing t cycles tangent_mode (all -> dim -> hide -> all); m toggles color_mode
+        self.assertEqual(ctrl.tangent_mode, "all")
+        ctrl.handle_event({"type": "key", "key": "t"}, run, rects, ordered, 28, now=2.10)
+        self.assertEqual(ctrl.tangent_mode, "dim")
+        ctrl.handle_event({"type": "key", "key": "T"}, run, rects, ordered, 28, now=2.11)
+        self.assertEqual(ctrl.tangent_mode, "hide")
+        ctrl.handle_event({"type": "key", "key": "t"}, run, rects, ordered, 28, now=2.12)
+        self.assertEqual(ctrl.tangent_mode, "all")
+
+        self.assertEqual(ctrl.color_mode, "auto")
+        ctrl.handle_event({"type": "key", "key": "m"}, run, rects, ordered, 28, now=2.13)
+        self.assertEqual(ctrl.color_mode, "status")
+        ctrl.handle_event({"type": "key", "key": "M"}, run, rects, ordered, 28, now=2.14)
+        self.assertEqual(ctrl.color_mode, "lane")
+
         # Default renderer is ASCII/ANSI; pressing v toggles render_mode between ansi and hd
         self.assertEqual(ZoomController(initial_level=3).render_mode, "ansi")
         ctrl_v = ZoomController(initial_level=3, render_mode="hd")

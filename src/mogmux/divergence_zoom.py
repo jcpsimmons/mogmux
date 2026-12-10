@@ -489,6 +489,8 @@ class ZoomController:
         self.cam: Camera3D = Camera3D()
         self.auto_orbit: bool = False
         self.show_inspector: bool = True
+        self.color_mode: str = "auto"
+        self.tangent_mode: str = "all"
         self.show_pruned: bool = True
         self.collapsed: set[str] = set()
         self.filter_query: str = ""
@@ -783,6 +785,24 @@ class ZoomController:
                     "Renderer: HD (KGP)" if self.render_mode == "hd" else "Renderer: ANSI"
                 )
                 return ""
+            if key in ("t", "T"):
+                cycle = {"all": "dim", "dim": "hide", "hide": "all"}
+                self.tangent_mode = cycle.get(self.tangent_mode, "all")
+                labels = {
+                    "all": "Tangents: visible",
+                    "dim": "Tangents: dimmed",
+                    "hide": "Tangents: hidden (main-only)",
+                }
+                self.status_banner = labels[self.tangent_mode]
+                return ""
+            if key in ("m", "M"):
+                self.color_mode = "status" if self.color_mode in ("auto", "lane") else "lane"
+                self.status_banner = (
+                    "Color mode: status" if self.color_mode == "status" else "Color mode: lane + topic"
+                )
+                return ""
+            if key in ("u", "U"):
+                return "audit"
 
         if key in ("TAB", "n"):
             self._cycle_selected(ordered, 1)
@@ -1186,6 +1206,8 @@ def run_zoom_tui(
                             filter_query=ctrl.filter_query,
                             status_banner=banner_txt,
                             show_inspector=ctrl.show_inspector,
+                            color_mode=ctrl.color_mode,
+                            tangent_mode=ctrl.tangent_mode,
                         )
                         frame_str = format_ansi_frame(lines, tag_grid, color=True).replace("\n", "\r\n")
                     else:
@@ -1292,6 +1314,21 @@ def run_zoom_tui(
 
                     res = render_and_save_run(run, fmt="all", open_png=True)
                     ctrl.status_banner = f"Saved PNG -> {res.get('png_path', '')}"
+                elif action == "audit":
+                    from mogmux.divergence_audit import heuristic_audit_run, maybe_spawn_divergence_audit
+
+                    if local_demo is not None:
+                        res_aud = heuristic_audit_run(local_demo)
+                        local_demo["topic_clusters"] = res_aud["clusters"]
+                        for n_id, meta in res_aud["nodes"].items():
+                            if n_id in local_demo.get("nodes", {}):
+                                local_demo["nodes"][n_id].update(meta)
+                        ctrl.color_mode = "lane"
+                        ctrl.status_banner = "Demo tree audited (local)"
+                    else:
+                        maybe_spawn_divergence_audit(str(run.get("run_id") or ""), mogmux_bin=mogmux_bin, force=True)
+                        ctrl.color_mode = "lane"
+                        ctrl.status_banner = "Auditing tree lanes & topics..."
     except KeyboardInterrupt:
         return 0
     finally:

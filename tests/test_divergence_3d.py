@@ -237,6 +237,49 @@ class Divergence3DTests(unittest.TestCase):
         self.assertTrue("drop" in flat_tags or "drop_hi" in flat_tags)
         self.assertTrue("pulse" in flat_tags or "gold" in flat_tags)
 
+    def test_lane_topic_colors_and_tangent_filtering(self) -> None:
+        run = make_demo_run(24)
+        # Lane mode puts tangent badge on tangent nodes & cluster/lane info in Inspector
+        lines_all, tags_all, rects_all = render_3d_frame(
+            run,
+            width=120,
+            height=32,
+            selected_id="B",
+            hovered_id="B",
+            color_mode="lane",
+            tangent_mode="all",
+        )
+        body_all = "\n".join(lines_all[2:-2])
+        self.assertIn("TANGENT", body_all)
+        self.assertIn("Edge Sync", body_all)
+
+        # Dim mode applies muted tangent_dim card/edge styles & HUD indicator
+        lines_dim, tags_dim, _ = render_3d_frame(
+            run,
+            width=120,
+            height=32,
+            selected_id="ABA",
+            color_mode="lane",
+            tangent_mode="dim",
+        )
+        self.assertIn("TANGENTS:DIM", lines_dim[0])
+        flat_dim = {t for row in tags_dim for t in row if t}
+        self.assertTrue(any(t.startswith("card_hdr_tangent_dim") for t in flat_dim) or "tangent_edge_dim" in flat_dim)
+
+        # Hide mode removes non-focal tangent cards and displays MAIN-ONLY chip
+        lines_hide, _, rects_hide = render_3d_frame(
+            run,
+            width=120,
+            height=32,
+            selected_id="ABA",
+            color_mode="lane",
+            tangent_mode="hide",
+        )
+        self.assertIn("MAIN-ONLY", lines_hide[0])
+        hidden_body_nids = {nid for r, nid in rects_hide.items() if r[1] >= 2}
+        self.assertNotIn("B", hidden_body_nids)
+        self.assertLessEqual(len(rects_hide), len(rects_all))
+
 
 if __name__ == "__main__":
     unittest.main()

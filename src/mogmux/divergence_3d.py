@@ -22,34 +22,47 @@ _BRAILLE_BITS: tuple[tuple[int, int], ...] = (
 _COLOR_PRIORITY: dict[str, int] = {
     "": 0,
     "grid": 1,
-    "drop": 2,
-    "red_far": 3,
-    "split_far": 4,
-    "green_far": 5,
-    "magenta_far": 6,
-    "amber_far": 7,
-    "cyan_far": 8,
-    "gold_far": 9,
-    "red_mid": 10,
-    "split_mid": 11,
-    "green_mid": 12,
-    "cyan_mid": 13,
-    "gold_mid": 14,
-    "red": 15,
-    "split": 16,
-    "magenta": 17,
-    "green": 18,
-    "amber": 19,
-    "amber_hi": 20,
-    "drop_hi": 21,
-    "cyan": 22,
-    "gold": 23,
-    "axis_x": 24,
-    "axis_y": 25,
-    "axis_z": 26,
-    "pulse": 27,
-    "crumb": 28,
-    "hud": 29,
+    "tangent_edge_dim": 2,
+    "drop": 3,
+    "red_far": 4,
+    "split_far": 5,
+    "green_far": 6,
+    "magenta_far": 7,
+    "amber_far": 8,
+    "cyan_far": 9,
+    "gold_far": 10,
+    "edge_cluster_0_far": 10,
+    "edge_cluster_1_far": 10,
+    "edge_cluster_2_far": 10,
+    "edge_cluster_3_far": 10,
+    "red_mid": 11,
+    "split_mid": 12,
+    "green_mid": 13,
+    "cyan_mid": 14,
+    "gold_mid": 15,
+    "edge_cluster_0_mid": 15,
+    "edge_cluster_1_mid": 15,
+    "edge_cluster_2_mid": 15,
+    "edge_cluster_3_mid": 15,
+    "red": 16,
+    "split": 17,
+    "magenta": 18,
+    "green": 19,
+    "edge_cluster_0": 20,
+    "edge_cluster_1": 20,
+    "edge_cluster_2": 20,
+    "edge_cluster_3": 20,
+    "amber": 21,
+    "amber_hi": 22,
+    "drop_hi": 23,
+    "cyan": 24,
+    "gold": 25,
+    "axis_x": 26,
+    "axis_y": 27,
+    "axis_z": 28,
+    "pulse": 29,
+    "crumb": 30,
+    "hud": 31,
 }
 
 # High-contrast Retro ANSI BBS / European Teletext EGA palette
@@ -72,9 +85,22 @@ _ANSI_RGB: dict[str, tuple[int, int, int]] = {
     "amber_far": (136, 86, 8),
     "magenta": (244, 68, 220),
     "magenta_far": (128, 32, 118),
+    "tangent_edge_dim": (86, 40, 102),
     "red": (255, 48, 64),
     "red_mid": (176, 24, 38),
     "red_far": (104, 14, 24),
+    "edge_cluster_0": (0, 212, 240),
+    "edge_cluster_0_mid": (0, 146, 172),
+    "edge_cluster_0_far": (0, 82, 102),
+    "edge_cluster_1": (36, 224, 68),
+    "edge_cluster_1_mid": (22, 152, 46),
+    "edge_cluster_1_far": (14, 86, 28),
+    "edge_cluster_2": (88, 168, 255),
+    "edge_cluster_2_mid": (52, 112, 186),
+    "edge_cluster_2_far": (28, 64, 114),
+    "edge_cluster_3": (245, 182, 24),
+    "edge_cluster_3_mid": (178, 126, 14),
+    "edge_cluster_3_far": (102, 72, 10),
     "drop": (20, 116, 68),
     "drop_hi": (0, 236, 255),
     "grid": (18, 138, 46),
@@ -112,6 +138,13 @@ _CARD_THEME_SPECS: dict[
     "amber": ((255, 176, 16), (0, 0, 0), (236, 148, 8), (255, 255, 255), (255, 244, 96), (208, 36, 28), (142, 86, 8)),
     "magenta": ((236, 68, 224), (255, 255, 255), (192, 24, 178), (255, 255, 255), (255, 255, 255), (192, 24, 178), (120, 20, 112)),
     "red": ((232, 40, 54), (255, 255, 255), (194, 18, 30), (255, 255, 255), (255, 255, 255), (194, 18, 30), (126, 18, 26)),
+    "cluster_0": ((0, 212, 240), (255, 255, 255), (0, 160, 196), (255, 255, 255), (0, 0, 0), (0, 212, 240), (0, 120, 152)),
+    "cluster_1": ((36, 224, 68), (255, 255, 255), (20, 176, 44), (255, 255, 255), (0, 0, 0), (36, 224, 68), (20, 118, 36)),
+    "cluster_2": ((88, 168, 255), (255, 255, 255), (28, 108, 232), (255, 255, 255), (0, 0, 0), (88, 168, 255), (24, 72, 152)),
+    "cluster_3": ((240, 176, 24), (0, 0, 0), (200, 136, 8), (255, 255, 255), (0, 0, 0), (240, 176, 24), (132, 88, 8)),
+    "tangent": ((240, 68, 228), (255, 255, 255), (196, 24, 184), (255, 255, 255), (255, 255, 255), (196, 24, 184), (124, 20, 116)),
+    "tangent_dim": ((100, 48, 114), (186, 156, 204), (60, 24, 68), (154, 122, 168), (186, 156, 204), (60, 24, 68), (38, 16, 44)),
+    "dead_end": ((236, 40, 58), (255, 255, 255), (194, 18, 30), (255, 255, 255), (255, 240, 120), (194, 18, 30), (124, 18, 26)),
 }
 
 _CARD_INNER_BG: tuple[int, int, int] = (0, 0, 0)
@@ -681,6 +714,7 @@ def _build_node_card(
     agent = str(node.get("agent") or "").strip()[:6]
     hdr_txt = f"{glyph} [{nid}] · {agent}" if (is_focal and agent and len(nid) <= 4) else f"{glyph} [{nid}]"
     bot_txt = ""
+    lane = str(node.get("lane") or "").strip().lower()
     if is_crowned:
         bot_txt = "★ CROWNED"
     elif is_hovered:
@@ -689,6 +723,10 @@ def _build_node_card(
         bot_txt = "▸ FOCUS"
     elif st == "waiting_split":
         bot_txt = "⚡ SPLIT"
+    elif lane == "dead_end":
+        bot_txt = "⚠ DEAD END"
+    elif lane == "tangent":
+        bot_txt = "↳ TANGENT"
 
     wrap_cap = 16
     wrapped = _wrap_card_lines(raw_title, wrap_cap, max_lines=2)
@@ -810,9 +848,15 @@ def _build_inspector_spec(
     title = " ".join(str(node.get("title") or focus_id).split())
     title_lines = _wrap_card_lines(title, cw, max_lines=2) or [focus_id[:cw]]
 
+    lane_raw = str(node.get("lane") or "").strip().lower()
+    topic = str(node.get("topic") or "").strip()
+    lane_reason = str(node.get("lane_reason") or "").strip()
+
     detail_src = ""
     if st == "pruned" and node.get("prune_reason"):
         detail_src = f"Pruned: {node['prune_reason']}"
+    elif lane_reason and node.get("snippet"):
+        detail_src = f"{lane_reason} ({node['snippet']})"
     elif node.get("snippet"):
         detail_src = str(node["snippet"])
     elif node.get("question"):
@@ -839,6 +883,11 @@ def _build_inspector_spec(
     body: list[tuple[str, str]] = [(meta_line, "insp_dim")]
     for tl in title_lines:
         body.append((tl, "insp_title"))
+    if lane_raw:
+        lane_badge = "↳ TANGENT" if lane_raw == "tangent" else ("⚠ DEAD END" if lane_raw == "dead_end" else "● MAIN")
+        lane_str = f"{lane_badge} · {topic}" if topic else lane_badge
+        lane_tag = "magenta" if lane_raw == "tangent" else ("red" if lane_raw == "dead_end" else "green")
+        body.append((_clamp_words(lane_str, cw), lane_tag))
     if len(body) + 4 <= max_insp_h and detail_lines:
         body.append(("─" * cw, "insp_border"))
         avail_det = max(1, max_insp_h - len(body) - 3)
@@ -978,6 +1027,8 @@ def render_3d_frame(
     filter_query: str = "",
     status_banner: str = "",
     show_inspector: bool = True,
+    color_mode: str = "auto",
+    tangent_mode: str = "all",
 ) -> tuple[list[str], list[list[str]], dict[tuple[int, int, int, int], str]]:
     """Render an interactive 3D Braille wireframe + opaque wrapped cards frame and hit rects."""
     w = max(48, int(width))
@@ -989,6 +1040,18 @@ def render_3d_frame(
     focus_id = hovered_id if (hovered_id and hovered_id in nodes) else selected_id
     winning_spine = set(lineage_path(nodes, crowned_id)) if crowned_id and crowned_id in nodes else set()
     selected_spine = set(lineage_path(nodes, focus_id)) if focus_id and focus_id in nodes else set()
+
+    req_cm = str(color_mode or "auto").lower()
+    if req_cm in ("lane", "status"):
+        eff_color_mode = req_cm
+    else:
+        has_audit = bool(run.get("topic_clusters")) or any(
+            isinstance(n, Mapping) and n.get("lane") for n in nodes.values()
+        )
+        eff_color_mode = "lane" if has_audit else "status"
+    eff_tangent = str(tangent_mode or "all").lower()
+    if eff_tangent not in ("all", "dim", "hide"):
+        eff_tangent = "all"
 
     if coords:
         ys = [c[1] for c in coords.values()]
@@ -1018,6 +1081,9 @@ def render_3d_frame(
     for nid, (wx, wy, wz) in coords.items():
         node = nodes.get(nid) or {}
         if not show_pruned and str(node.get("status") or "") == "pruned":
+            continue
+        lane = str(node.get("lane") or "").lower()
+        if eff_tangent == "hide" and lane in ("tangent", "dead_end") and nid not in (focus_id, crowned_id, "root"):
             continue
         proj = project_3d_point(
             wx, wy, wz, yaw=yaw, pitch=pitch, cam_dist=cam_dist, target=target, width=w, height=h
@@ -1062,15 +1128,30 @@ def render_3d_frame(
         p0 = projected[pid]
         p1 = projected[cid]
         cst = str(node.get("status") or "active")
-        base_tag = _edge_tag(pid, cid, cst, winning_spine, selected_spine)
+        clane = str(node.get("lane") or "").lower()
+        if eff_color_mode == "lane":
+            if pid in winning_spine and cid in winning_spine:
+                base_tag = "gold"
+            elif cst == "pruned" or clane == "dead_end":
+                base_tag = "red"
+            elif pid in selected_spine and cid in selected_spine:
+                base_tag = "cyan"
+            elif clane == "tangent":
+                base_tag = "tangent_edge_dim" if eff_tangent == "dim" else "magenta"
+            else:
+                base_tag = f"edge_cluster_{int(node.get('cluster_id') or 0) % 4}"
+        else:
+            base_tag = _edge_tag(pid, cid, cst, winning_spine, selected_spine)
         mid_z = (p0[2] + p1[2]) * 0.5
-        if (pid in winning_spine and cid in winning_spine) or (pid in selected_spine and cid in selected_spine):
+        if base_tag == "tangent_edge_dim":
+            edge_tag = base_tag
+        elif (pid in winning_spine and cid in winning_spine) or (pid in selected_spine and cid in selected_spine):
             edge_tag = base_tag
         else:
             edge_tag = _depth_tag(base_tag, mid_z, min_z, max_z)
         canvas.draw_line(int(p0[0] * 2), int(p0[1] * 4), int(p1[0] * 2), int(p1[1] * 4), edge_tag)
 
-        if cst in ("active", "waiting_split", "crowned"):
+        if cst in ("active", "waiting_split", "crowned") and not (eff_tangent == "dim" and clane == "tangent"):
             seed = sum(ord(ch) * (i + 1) for i, ch in enumerate(cid))
             u = (anim_phase * 0.65 + (seed % 100) / 100.0) % 1.0
             px = int((p0[0] + (p1[0] - p0[0]) * u) * 2)
@@ -1144,7 +1225,24 @@ def render_3d_frame(
         is_crowned = bool(st == "crowned" or (crowned_id and nid == crowned_id))
         is_focal = is_hovered or is_selected or is_crowned
         is_vip = nid in priority_front
-        theme = _theme_for_base_tag(base_tag, is_crowned=is_crowned)
+        nlane = str(node.get("lane") or "").lower()
+        if eff_color_mode == "lane":
+            if is_crowned:
+                theme = "crowned"
+            elif is_hovered or is_selected:
+                theme = "sel"
+            elif st == "pruned" or nlane == "dead_end":
+                theme = "dead_end" if nlane == "dead_end" else "red"
+            elif nid in winning_spine:
+                theme = "gold"
+            elif nlane == "tangent":
+                theme = "tangent_dim" if eff_tangent == "dim" else "tangent"
+            elif nid in selected_spine:
+                theme = "sel"
+            else:
+                theme = f"cluster_{int(node.get('cluster_id') or 0) % 4}"
+        else:
+            theme = _theme_for_base_tag(base_tag, is_crowned=is_crowned)
 
         if is_vip or nid in selected_spine or z_cam <= near_thresh:
             tiers: tuple[int, ...] = (0, 1, 2)
@@ -1248,7 +1346,14 @@ def render_3d_frame(
     # Row 0: Teletext Mosaic Top HUD Bar
     live_cnt = len(live_pane_nodes(run))
     orbit_flag = " AUTO-ORBIT" if auto_orbit else ""
-    hud_core = f" MOGMUX // DIVERGENCE [L3: 3D HOLOGRAM]{orbit_flag} "
+    mode_chips = ""
+    if eff_tangent == "dim":
+        mode_chips += " TANGENTS:DIM"
+    elif eff_tangent == "hide":
+        mode_chips += " MAIN-ONLY"
+    if eff_color_mode == "status":
+        mode_chips += " COLOR:STATUS"
+    hud_core = f" MOGMUX // DIVERGENCE [L3: 3D HOLOGRAM]{orbit_flag}{mode_chips} "
     hud_telem = (
         f" yaw={math.degrees(yaw) % 360:03.0f}° pitch={math.degrees(pitch):+02.0f}° zoom={cam_dist:4.1f} "
         f"live={live_cnt} total={len(nodes)}/{run.get('max_branches', 128)} "
@@ -1356,8 +1461,8 @@ def render_3d_frame(
         tag_grid[h - 2][x] = info_tag
 
     footer = (
-        " [Drag] Orbit  [MMB/Shift] Pan  [Wheel/+-] Zoom  [F] Frame  [i] Info  [R] Reset  "
-        "[o] Auto  [1/2/3] View  [q] Quit"
+        " [Drag] Orbit  [MMB/Shift] Pan  [Wheel] Zoom  [F] Frame  [i] Info  "
+        "[t] Tangents  [m] Color  [R] Reset  [1/2/3] View  [q] Quit"
     )
     in_key = False
     key_idx = 0
@@ -1440,6 +1545,8 @@ def render_3d_ansi(
     filter_query: str = "",
     status_banner: str = "",
     show_inspector: bool = True,
+    color_mode: str = "auto",
+    tangent_mode: str = "all",
     color: bool = True,
 ) -> str:
     """Render a single static 3D Braille Hologram frame (optionally 24-bit ANSI colored)."""
@@ -1461,12 +1568,20 @@ def render_3d_ansi(
         filter_query=filter_query,
         status_banner=status_banner,
         show_inspector=show_inspector,
+        color_mode=color_mode,
+        tangent_mode=tangent_mode,
     )
     return format_ansi_frame(lines, tags, color=color)
 
 
 def make_demo_run(node_count: int = 31) -> dict[str, Any]:
     """Generate a rich demo Divergence tree for ``mog diverge 3d --demo`` previews."""
+    topic_clusters = {
+        "0": "Local Storage",
+        "1": "Edge Sync",
+        "2": "Query Engine",
+        "3": "Wire Protocol",
+    }
     sample_titles = [
         "Root Architecture",
         "SQLite Local Cache",
@@ -1498,6 +1613,10 @@ def make_demo_run(node_count: int = 31) -> dict[str, Any]:
             "pane_id": "",
             "tab_name": "live-1",
             "tab_index": 1,
+            "lane": "main",
+            "cluster_id": 0,
+            "topic": topic_clusters["0"],
+            "lane_reason": "Primary root architecture goal.",
         }
     }
     frontier = ["root"]
@@ -1518,6 +1637,25 @@ def make_demo_run(node_count: int = 31) -> dict[str, Any]:
                 else ("waiting_split" if is_wait else ("paused" if is_pause else "active"))
             )
             title = sample_titles[idx] if idx < len(sample_titles) else f"Branch {cid}"
+            parent_lane = str((nodes.get(pid) or {}).get("lane") or "main")
+            cid_cluster = 0 if cid in ("A", "AB", "AA") else (2 if "AA" in cid else (1 if cid.startswith("B") else 3))
+            if is_pruned:
+                lane = "dead_end"
+                reason = "Eliminated due to tail latency."
+            elif cid in ("A", "AB", "ABA", "AA", "AAA", "ABAB", "AABB", "AAAAA") or cid.startswith("ABA"):
+                lane = "main"
+                reason = "Directly advances low-latency core engine."
+            elif parent_lane == "tangent" or cid in ("B", "BB", "BBA", "BBAA", "AAAA", "AAB"):
+                lane = "tangent"
+                reason = "Side exploration outside core storage goal."
+            else:
+                lane = "main" if slot == "A" else "tangent"
+                reason = (
+                    "Core train progression."
+                    if lane == "main"
+                    else "Exploratory side branch."
+                )
+
             nodes[cid] = {
                 "node_id": cid,
                 "parent_id": pid,
@@ -1531,17 +1669,27 @@ def make_demo_run(node_count: int = 31) -> dict[str, Any]:
                 "tab_name": f"live-{1 + (idx // 6)}",
                 "tab_index": 1 + (idx // 6),
                 "prune_reason": "latency_too_high" if is_pruned else "",
+                "lane": lane,
+                "cluster_id": cid_cluster,
+                "topic": topic_clusters[str(cid_cluster)],
+                "lane_reason": reason,
             }
             if not is_pruned:
                 frontier.append(cid)
 
     winner = "ABA" if "ABA" in nodes else ("AB" if "AB" in nodes else sorted(nodes)[-1])
     nodes[winner]["status"] = "crowned"
+    nodes[winner]["lane"] = "main"
+    nodes[winner]["cluster_id"] = 2
+    nodes[winner]["topic"] = topic_clusters["2"]
+    nodes[winner]["lane_reason"] = "Crowned optimal local columnar store."
     return {
         "run_id": "demo-3d",
         "session": "diverge-demo",
         "mode": "idea",
         "max_branches": 128,
         "crowned_node_id": winner,
+        "topic_clusters": topic_clusters,
+        "audit_source": "demo",
         "nodes": nodes,
     }

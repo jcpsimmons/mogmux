@@ -1073,6 +1073,9 @@ def execute_split(
 
     run, _ = update_run(run_id, _finalize_b)
     (balancer or _balance_tab)(session, tab_name, cfg_dict)
+    from mogmux.divergence_audit import maybe_spawn_divergence_audit
+
+    maybe_spawn_divergence_audit(run_id, mogmux_bin=mogmux_bin)
     return {"split": True, "child_a": child_a, "child_b": child_b, "tab_name": tab_name, "b_pane_id": b_pane_id}
 
 
@@ -1314,6 +1317,9 @@ def handle_divergence_stop(
         rename_pane(session, pane_id, format_branch_pane_title(node_id, title, "waiting_split"))
     if should_split and proposal:
         return execute_split(str(run["run_id"]), node_id, proposal=proposal, mogmux_bin=mogmux_bin, cfg=cfg)
+    from mogmux.divergence_audit import maybe_spawn_divergence_audit
+
+    maybe_spawn_divergence_audit(str(run["run_id"]), mogmux_bin=mogmux_bin)
     return {"node_id": node_id, "status": new_status, "proposal": bool(proposal)}
 
 
@@ -1736,6 +1742,17 @@ def configure_diverge_parser(parser: argparse.ArgumentParser) -> None:
     p_clean.add_argument("--worktrees", action="store_true", help="Remove pruned git worktrees for run")
     p_clean.add_argument("--config", default=argparse.SUPPRESS)
 
+    p_audit = sub.add_parser("audit", help="Classify main train vs tangents & topic clusters via lite model")
+    p_audit.add_argument("run_id", nargs="?", help="Run ID (default: active session run)")
+    p_audit.add_argument("-s", "--session")
+    p_audit.add_argument("-r", "--run")
+    p_audit.add_argument("--agent", help="Harness CLI for lite audit (claude, agy, codex, opencode, cursor, grok)")
+    p_audit.add_argument("--model", help="Override lite model name")
+    p_audit.add_argument("--heuristic", action="store_true", help="Use deterministic local classification without LLM call")
+    p_audit.add_argument("--force", action="store_true", help="Re-audit even if tree fingerprint is unchanged")
+    p_audit.add_argument("--json", action="store_true")
+    p_audit.add_argument("--config", default=argparse.SUPPRESS)
+
     p_root = sub.add_parser("_root", help=argparse.SUPPRESS)
     p_root.add_argument("--run", required=True)
     p_root.add_argument("--config", default=argparse.SUPPRESS)
@@ -1750,6 +1767,11 @@ def configure_diverge_parser(parser: argparse.ArgumentParser) -> None:
     p_stop.add_argument("-p", "--pane", required=True)
     p_stop.add_argument("--transcript", default="")
     p_stop.add_argument("--config", default=argparse.SUPPRESS)
+
+    p_iaudit = sub.add_parser("_audit", help=argparse.SUPPRESS)
+    p_iaudit.add_argument("--run", required=True)
+    p_iaudit.add_argument("--force", action="store_true")
+    p_iaudit.add_argument("--config", default=argparse.SUPPRESS)
 
 
 def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
@@ -1770,6 +1792,36 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
             mogmux_bin=mogmux_bin,
             cfg=load_config(getattr(args, "config", None)),
         )
+        return 0
+    if action == "_audit":
+        from mogmux.divergence_audit import audit_divergence_run
+
+        try:
+            audit_divergence_run(args.run, force=bool(getattr(args, "force", False)))
+        except Exception:
+            pass
+        return 0
+    if action == "audit":
+        from mogmux.divergence_audit import audit_divergence_run
+
+        run_id = (getattr(args, "run_id", None) or getattr(args, "run", None) or "").strip()
+        session = (getattr(args, "session", None) or "").strip() or os.environ.get("ZELLIJ_SESSION_NAME", "").strip()
+        run_data = load_run(run_id) if run_id else load_session_run(session)
+        if not run_data:
+            print("Error: No matching Divergence run found to audit.", file=sys.stderr)
+            return 1
+        res = audit_divergence_run(
+            str(run_data["run_id"]),
+            agent=getattr(args, "agent", None),
+            model=getattr(args, "model", None),
+            use_llm=not bool(getattr(args, "heuristic", False)),
+            force=bool(getattr(args, "force", False)),
+        )
+        if getattr(args, "json", False):
+            sys.stdout.write(json.dumps(res, indent=2) + "\n")
+        else:
+            topics = ", ".join(f"{k}:{v}" for k, v in (res.get("clusters") or {}).items())
+            print(f"Audited {res['run_id']} ({res.get('audit_source')}) — Topics: {topics}")
         return 0
 
     if action == "zoom":
