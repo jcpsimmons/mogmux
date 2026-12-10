@@ -14,7 +14,8 @@ from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
 from mogmux.splash import (
     PONYSAY_MESSAGE,
     PONYSAY_REPO_URL,
-    check_ponysay_rust,
+    _capture_ponysay,
+    check_ponysay_bundle,
     play_splash,
     should_play_splash,
     splash_seen_path,
@@ -59,109 +60,55 @@ class SplashTests(unittest.TestCase):
                 splash_seen_path().write_text("1\n", encoding="utf-8")
                 self.assertFalse(should_play_splash(cfg, is_new_session=True, is_tty=True))
 
-    def test_check_ponysay_rust_enforces_fork_with_zero_fallback(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fake_bin = Path(tmp) / "ponysay-rust"
-            fake_bin.write_text("#!/bin/sh\necho 'ponysay-rust 4.1.0 (Rust)'\n", encoding="utf-8")
-            fake_bin.chmod(0o755)
+    def test_check_ponysay_bundle_reports_bundled_assets(self) -> None:
+        source, detail = check_ponysay_bundle()
+        self.assertEqual(source, "bundled")
+        self.assertIn("ponies", detail)
+        self.assertTrue(PONYSAY_REPO_URL.endswith("jcpsimmons/ponysay-rust"))
 
-            with (
-                mock.patch("mogmux.splash.shutil.which", side_effect=lambda n: str(fake_bin) if n == "ponysay-rust" else None),
-                mock.patch(
-                    "mogmux.splash.subprocess.run",
-                    return_value=SimpleNamespace(returncode=0, stdout="ponysay-rust 4.1.0 (Rust)\n", stderr=""),
-                ),
-            ):
-                bin_path, ver = check_ponysay_rust()
-                self.assertEqual(bin_path, str(fake_bin))
-                self.assertEqual(ver, "ponysay-rust 4.1.0 (Rust)")
+        with mock.patch("mogmux.splash.ponysay.list_ponies", return_value=()):
+            with self.assertRaises(RuntimeError) as ctx:
+                check_ponysay_bundle()
+            self.assertIn("bundled ponysay", str(ctx.exception))
 
-            # Missing binary raises RuntimeError mentioning Josh's fork
-            with (
-                mock.patch("mogmux.splash.shutil.which", return_value=None),
-                mock.patch("mogmux.splash.Path.is_file", return_value=False),
-            ):
-                with self.assertRaises(RuntimeError) as ctx:
-                    check_ponysay_rust()
-                self.assertIn("jcpsimmons/ponysay-rust", str(ctx.exception))
-                self.assertIn("no fallback", str(ctx.exception).lower())
+    def test_capture_ponysay_trims_and_clips_bundled_render(self) -> None:
+        lines = _capture_ponysay(PONYSAY_MESSAGE, use_color=False, pony="twilight")
+        self.assertTrue(any(PONYSAY_MESSAGE in ln for ln in lines))
+        self.assertTrue(all("\x1b[" not in ln for ln in lines))
+        self.assertTrue(all(ln == ln.rstrip(" ") for ln in lines))
+        self.assertTrue(lines[0].strip() and lines[-1].strip())
+        # Minimum indent is removed so the block can be centered.
+        self.assertEqual(min(len(ln) - len(ln.lstrip(" ")) for ln in lines if ln.strip()), 0)
 
-            # Non-fork legacy python ponysay is rejected (no fallback)
-            legacy_bin = Path(tmp) / "ponysay"
-            legacy_bin.write_text("#!/bin/sh\necho 'ponysay 3.0.3'\n", encoding="utf-8")
-            legacy_bin.chmod(0o755)
-            with (
-                mock.patch("mogmux.splash.shutil.which", side_effect=lambda n: str(legacy_bin) if n == "ponysay" else None),
-                mock.patch("mogmux.splash.Path.home", return_value=Path(tmp)),
-                mock.patch(
-                    "mogmux.splash.subprocess.run",
-                    return_value=SimpleNamespace(returncode=0, stdout="ponysay 3.0.3\n", stderr=""),
-                ),
-            ):
-                with self.assertRaises(RuntimeError) as ctx_legacy:
-                    check_ponysay_rust()
-                self.assertIn("jcpsimmons/ponysay-rust", str(ctx_legacy.exception))
-                self.assertIn("non-fork", str(ctx_legacy.exception).lower())
-                self.assertTrue(PONYSAY_REPO_URL.endswith("jcpsimmons/ponysay-rust"))
-
-    def test_ponysay_splash_static_animated_early_key_and_no_fallback_error(self) -> None:
-        fake_pony_color = (
-            "\x1b[0m ________________________________ \x1b[0m\n"
-            "\x1b[0m< welcome to mogmux. i love you. >\x1b[0m\n"
-            "\x1b[0m -------------------------------- \x1b[0m        \n"
-            "  \x1b[38;5;97m▄▄██▄▄\x1b[0m   \n"
+        clipped = _capture_ponysay(
+            PONYSAY_MESSAGE, use_color=True, pony="twilight", max_cols=20, max_rows=8
         )
-        fake_pony_plain = (
-            " ________________________________ \n"
-            "< welcome to mogmux. i love you. >\n"
-            " -------------------------------- \n"
-            "  ▄▄██▄▄   \n"
-        )
+        self.assertEqual(len(clipped), 8)
+        strip = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+        self.assertTrue(all(len(strip.sub("", ln)) <= 20 for ln in clipped))
+        self.assertTrue(all(ln.endswith("\x1b[0m") for ln in clipped if "\x1b[" in ln))
 
-        # Static --no-color passes --no-color to ponysay-rust
-        with (
-            mock.patch(
-                "mogmux.splash.check_ponysay_rust",
-                return_value=("/usr/local/bin/ponysay-rust", "ponysay-rust 4.1.0 (Rust)"),
-            ),
-            mock.patch(
-                "mogmux.splash.subprocess.run",
-                return_value=SimpleNamespace(returncode=0, stdout=fake_pony_plain, stderr=""),
-            ) as mock_run,
-        ):
-            out = io.StringIO()
-            ok = play_splash(
-                {"grid": {"splash": "always"}},
-                static=True,
-                use_color=False,
-                stream=out,
-                size=(80, 24),
-            )
-            self.assertTrue(ok)
-            self.assertEqual(
-                mock_run.call_args.args[0],
-                ["/usr/local/bin/ponysay-rust", "--no-color", "--", PONYSAY_MESSAGE],
-            )
-            rendered = out.getvalue()
-            self.assertIn(PONYSAY_MESSAGE, rendered)
-            self.assertNotIn("\x1b[", rendered)
+    def test_ponysay_splash_static_animated_early_key_and_render_error(self) -> None:
+        # Static --no-color renders the bundled pony without ANSI escapes.
+        out = io.StringIO()
+        ok = play_splash(
+            {"grid": {"splash": "always"}},
+            static=True,
+            use_color=False,
+            stream=out,
+            size=(80, 24),
+            pony="twilight",
+        )
+        self.assertTrue(ok)
+        rendered = out.getvalue()
+        self.assertIn(PONYSAY_MESSAGE, rendered)
+        self.assertNotIn("\x1b[", rendered)
 
         # Animated color splash with early keypress + first_run sentinel
         with tempfile.TemporaryDirectory() as tmp:
-            with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch(
-                    "mogmux.splash.check_ponysay_rust",
-                    return_value=("/usr/local/bin/ponysay-rust", "ponysay-rust 4.1.0 (Rust)"),
-                ),
-                mock.patch(
-                    "mogmux.splash.subprocess.run",
-                    return_value=SimpleNamespace(returncode=0, stdout=fake_pony_color, stderr=""),
-                ) as mock_run_c,
-            ):
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
                 cfg = load_config(Path(tmp) / "missing.toml")
                 cfg["grid"]["splash"] = "first_run"
-                # Full animated run reveals full pony + speech message
                 out_full = io.StringIO()
                 ok_full = play_splash(
                     cfg,
@@ -173,14 +120,11 @@ class SplashTests(unittest.TestCase):
                     size=(80, 24),
                 )
                 self.assertTrue(ok_full)
-                self.assertEqual(
-                    mock_run_c.call_args.args[0],
-                    ["/usr/local/bin/ponysay-rust", "--", PONYSAY_MESSAGE],
-                )
                 full_txt = out_full.getvalue()
                 self.assertIn("\x1b[?1049h", full_txt)
                 self.assertIn("\x1b[?1049l", full_txt)
                 self.assertIn("\x1b[?25h", full_txt)
+                self.assertIn("\x1b[38;", full_txt)
                 self.assertIn(PONYSAY_MESSAGE, re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", full_txt))
                 self.assertTrue(splash_seen_path().exists())
 
@@ -200,29 +144,15 @@ class SplashTests(unittest.TestCase):
                 self.assertTrue(ok_anim)
                 self.assertEqual(len(sleeps), 2)
 
-        # Missing ponysay-rust raises RuntimeError instead of falling back
-        with mock.patch("mogmux.splash.check_ponysay_rust", side_effect=RuntimeError("ponysay-rust required")):
+        # A broken render surfaces as RuntimeError (cmd_splash turns it into exit 1).
+        with mock.patch("mogmux.splash.ponysay.render", side_effect=ValueError("bad pony")):
             with self.assertRaises(RuntimeError):
                 play_splash({"grid": {"splash": "always"}}, static=True, use_color=False, stream=io.StringIO())
 
     def test_cli_splash_static_missing_error_and_launch_integration(self) -> None:
-        fake_pony_plain = (
-            " ________________________________ \n"
-            "< welcome to mogmux. i love you. >\n"
-            " -------------------------------- \n"
-            "  ▄▄██▄▄   \n"
-        )
         buf = io.StringIO()
         with (
             mock.patch("shutil.get_terminal_size", return_value=SimpleNamespace(columns=110, lines=26)),
-            mock.patch(
-                "mogmux.splash.check_ponysay_rust",
-                return_value=("/usr/local/bin/ponysay-rust", "ponysay-rust 4.1.0 (Rust)"),
-            ),
-            mock.patch(
-                "mogmux.splash.subprocess.run",
-                return_value=SimpleNamespace(returncode=0, stdout=fake_pony_plain, stderr=""),
-            ),
             redirect_stdout(buf),
         ):
             rc = main(["splash", "--static", "--no-color", "--config", "/nonexistent.toml"])
@@ -230,15 +160,15 @@ class SplashTests(unittest.TestCase):
         self.assertIn(PONYSAY_MESSAGE, buf.getvalue())
         self.assertNotIn("\x1b[", buf.getvalue())
 
-        # Missing ponysay-rust returns non-zero exit code with clear message
+        # A render failure returns a non-zero exit code with a clear message
         err_buf = io.StringIO()
         with (
-            mock.patch("mogmux.splash.check_ponysay_rust", side_effect=RuntimeError("ponysay-rust missing")),
+            mock.patch("mogmux.splash.ponysay.render", side_effect=ValueError("pony asset missing")),
             redirect_stderr(err_buf),
         ):
             rc_err = main(["splash", "--static", "--no-color", "--config", "/nonexistent.toml"])
         self.assertEqual(rc_err, 1)
-        self.assertIn("ponysay-rust missing", err_buf.getvalue())
+        self.assertIn("pony asset missing", err_buf.getvalue())
 
         # _cmd_launch: new session triggers splash unless --no-splash is set; reattach skips.
         with tempfile.TemporaryDirectory() as tmp:

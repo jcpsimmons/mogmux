@@ -1,13 +1,16 @@
-"""Fullscreen animated ponysay-rust intro splash ("welcome to mogmux. i love you.")."""
+"""Fullscreen animated ponysay intro splash ("welcome to mogmux. i love you.").
+
+Rendered in-process by the bundled pure-Python renderer in ``mogmux.ponysay``.
+"""
 
 from __future__ import annotations
 
 import argparse
 import os
+import random
 import re
 import select
 import shutil
-import subprocess
 import sys
 import termios
 import time
@@ -15,6 +18,7 @@ import tty
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
+from mogmux import ponysay
 from mogmux.config import load_config
 from mogmux.state import state_dir
 
@@ -23,11 +27,6 @@ DEFAULT_DURATION = 1.6
 SKIP_HINT = "press any key"
 PONYSAY_MESSAGE = "welcome to mogmux. i love you."
 PONYSAY_REPO_URL = "https://github.com/jcpsimmons/ponysay-rust"
-PONYSAY_INSTALL_HINT = (
-    "Install Josh's fixed fork: brew install jcpsimmons/tap/ponysay-rust "
-    "(or git clone https://github.com/jcpsimmons/ponysay-rust.git && "
-    "cd ponysay-rust && ./install-rust.sh)"
-)
 
 _ANSI_ESC_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _ANSI_TOKEN_RE = re.compile(r"(\x1b\[[0-9;?]*[ -/]*[@-~])")
@@ -95,61 +94,20 @@ def _truncate_ansi_visible(line: str, max_cols: int) -> str:
     return f"{joined}\x1b[0m" if has_ansi else joined
 
 
-def check_ponysay_rust() -> tuple[str, str]:
-    """Verify Josh's fixed Rust fork (`jcpsimmons/ponysay-rust`) is installed; no fallback."""
-    raw_candidates: list[str | Path] = []
-    for name in ("ponysay-rust",):
-        w = shutil.which(name)
-        if w:
-            raw_candidates.append(w)
-        raw_candidates.extend(
-            [
-                Path.home() / ".local" / "bin" / name,
-                Path(f"/opt/homebrew/bin/{name}"),
-                Path(f"/usr/local/bin/{name}"),
-            ]
-        )
-    w_alias = shutil.which("ponysay")
-    if w_alias:
-        raw_candidates.append(w_alias)
-    raw_candidates.append(Path.home() / ".local" / "bin" / "ponysay")
+def check_ponysay_bundle() -> tuple[str, str]:
+    """Verify the bundled ponysay renderer and artwork load and render.
 
-    checked: set[str] = set()
-    legacy_seen: str | None = None
-
-    for raw in raw_candidates:
-        p = Path(raw)
-        key = str(p)
-        if key in checked:
-            continue
-        checked.add(key)
-        if not (p.is_file() and os.access(p, os.X_OK)):
-            continue
-        try:
-            proc = subprocess.run(
-                [key, "--version"],
-                capture_output=True,
-                text=True,
-                timeout=2.0,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError):
-            continue
-        ver_line = (proc.stdout or proc.stderr or "").strip().splitlines()[0] if (proc.stdout or proc.stderr or "").strip() else ""
-        if proc.returncode == 0 and "ponysay-rust" in ver_line.lower():
-            return key, ver_line
-        if ver_line and legacy_seen is None:
-            legacy_seen = ver_line
-
-    if legacy_seen is not None:
-        raise RuntimeError(
-            f"Found non-fork ponysay ({legacy_seen!r}), but mogmux requires "
-            f"jcpsimmons/ponysay-rust (no fallback). {PONYSAY_INSTALL_HINT}"
-        )
-    raise RuntimeError(
-        "ponysay-rust is required for mogmux splash (no fallback). "
-        + PONYSAY_INSTALL_HINT
-    )
+    Returns ``(source, detail)``; raises ``RuntimeError`` if the vendored
+    assets are missing or broken (e.g. a wheel built without package data).
+    """
+    try:
+        names = ponysay.list_ponies()
+        if not names:
+            raise RuntimeError("no pony artwork found")
+        ponysay.render(PONYSAY_MESSAGE, pony="twilight", color=False)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise RuntimeError(f"bundled ponysay assets are unusable: {exc}") from exc
+    return "bundled", f"bundled, {len(names)} ponies"
 
 
 def _capture_ponysay(
@@ -158,34 +116,21 @@ def _capture_ponysay(
     use_color: bool = True,
     max_cols: int | None = None,
     max_rows: int | None = None,
+    pony: str | None = None,
+    rng: random.Random | None = None,
 ) -> list[str]:
-    ponysay_bin, _ver = check_ponysay_rust()
-    cmd = [ponysay_bin]
-    if not use_color:
-        cmd.append("--no-color")
-    cmd.extend(["--", message])
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=2.0,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise RuntimeError(f"ponysay-rust failed: {exc}. {PONYSAY_INSTALL_HINT}") from exc
+        raw = ponysay.render(message, pony=pony, color=use_color, rng=rng)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"ponysay render failed: {exc}") from exc
 
-    if proc.returncode != 0 or not proc.stdout.strip():
-        detail = (proc.stderr or "").strip() or f"exit {proc.returncode}"
-        raise RuntimeError(f"ponysay-rust failed ({detail}). {PONYSAY_INSTALL_HINT}")
-
-    trimmed = [_trim_ansi_trailing_spaces(ln) for ln in proc.stdout.splitlines()]
+    trimmed = [_trim_ansi_trailing_spaces(ln) for ln in raw.splitlines()]
     while trimmed and not _strip_ansi(trimmed[0]).strip():
         trimmed.pop(0)
     while trimmed and not _strip_ansi(trimmed[-1]).strip():
         trimmed.pop()
     if not trimmed:
-        raise RuntimeError(f"ponysay-rust produced empty output. {PONYSAY_INSTALL_HINT}")
+        raise RuntimeError("ponysay produced empty output")
 
     indents = [
         len(vis) - len(vis.lstrip(" "))
@@ -280,8 +225,9 @@ def play_splash(
     key_ready_fn: Callable[[], bool] | None = None,
     stream: TextIO | None = None,
     size: tuple[int, int] | None = None,
+    pony: str | None = None,
 ) -> bool:
-    """Play (or statically print) the fullscreen animated ponysay-rust intro splash."""
+    """Play (or statically print) the fullscreen animated ponysay intro splash."""
     out = stream if stream is not None else sys.stdout
     grid_cfg = (cfg or {}).get("grid", {})
     dur = (
@@ -302,6 +248,7 @@ def play_splash(
         use_color=use_color,
         max_cols=max(20, cols),
         max_rows=max(8, rows - (2 if not static else 0)),
+        pony=pony,
     )
 
     block_w = max((len(_strip_ansi(ln)) for ln in pony_lines), default=0)

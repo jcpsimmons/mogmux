@@ -42,17 +42,13 @@ class Wave4IntegrationTests(unittest.TestCase):
         encoded = encode_kitty_image(b"\x89PNG\r\n\x1a\n", cols=20, rows=10)
         self.assertIn("\x1b_Ga=T,f=100", encoded)
 
-        with mock.patch("mogmux.splash.check_ponysay_rust", side_effect=RuntimeError("ponysay-rust required")):
+        with mock.patch("mogmux.splash.ponysay.render", side_effect=ValueError("broken pony")):
             with self.assertRaises(RuntimeError):
                 play_splash({"grid": {"splash": "always"}}, static=True, use_color=False, stream=io.StringIO())
 
-        with (
-            mock.patch("mogmux.splash.check_ponysay_rust", return_value=("/usr/local/bin/ponysay-rust", "ponysay-rust 4.1.0 (Rust)")),
-            mock.patch("mogmux.splash.subprocess.run", return_value=mock.Mock(returncode=0, stdout=f"< {PONYSAY_MESSAGE} >\n", stderr="")),
-        ):
-            out = io.StringIO()
-            self.assertTrue(play_splash({"grid": {"splash": "always"}}, static=True, use_color=False, stream=out, size=(100, 30)))
-            self.assertIn(PONYSAY_MESSAGE, out.getvalue())
+        out = io.StringIO()
+        self.assertTrue(play_splash({"grid": {"splash": "always"}}, static=True, use_color=False, stream=out, size=(100, 30)))
+        self.assertIn(PONYSAY_MESSAGE, out.getvalue())
 
     def test_cli_dispatch_for_all_wave4_subcommands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -22,4 +22,7 @@ mogmux = "mogmux.entry:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mogmux = ["assets/*.png", "assets/sfx/*.wav", "assets/sfx/variants/*.wav", "assets/vibe/*.wav", "assets/*.swift"]
+mogmux = ["assets/*.png", "assets/sfx/*.wav", "assets/sfx/variants/*.wav", "assets/vibe/*.wav", "assets/*.swift",
+  "ponysay/assets/*.json", "ponysay/assets/*.md", "ponysay/assets/COPYING",
+  "ponysay/assets/CREDITS", "ponysay/assets/LICENSE",
+  "ponysay/assets/ponies/*.pony", "ponysay/assets/balloons/*.say"]

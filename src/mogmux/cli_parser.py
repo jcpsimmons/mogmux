@@ -722,7 +722,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_splash = sub.add_parser(
         "splash",
-        help="Preview the fullscreen animated ponysay-rust intro splash",
+        help="Preview the fullscreen animated ponysay intro splash (bundled)",
     )
     p_splash.add_argument("--duration", type=float, help="Animation duration in seconds")
     p_splash.add_argument("--static", action="store_true", help="Print final frame once and exit")
