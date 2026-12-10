@@ -42,7 +42,7 @@
     <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">github</a>
   </nav>
   <dl class="mast-r micro spec-mini">
-    <div><dt>version</dt><dd>0.5.0</dd></div>
+    <div><dt>version</dt><dd>0.6.0</dd></div>
     <div><dt>agents</dt><dd>claude, codex, agy</dd></div>
     <div><dt>grid</dt><dd>3&times;2 default</dd></div>
     <div><dt>dependencies</dt><dd>0</dd></div>
@@ -86,23 +86,23 @@
         <li class="n3"><span class="fig-no">fig. 3</span> <strong>Waiting on you.</strong> It wants permission to run a command and flashes <code>WAIT</code> until you answer. <code>mog next</code> jumps straight there.</li>
       </ol>
     </div>
-    <figcaption id="fig-cap" class="micro dim">Specimen. mogmux 0.5 in Zellij, captured live, agent output staged. Want to poke at it? <a href="/play">Open the simulator</a>.</figcaption>
+    <figcaption id="fig-cap" class="micro dim">Specimen. mogmux 0.6 in Zellij, captured live, agent output staged. Want to poke at it? <a href="/play">Open the simulator</a>.</figcaption>
   </figure>
 
   <section class="diverge" id="divergence" aria-labelledby="div-h">
     <div class="diverge-text">
       <p class="micro dim">experimental</p>
       <h2 id="div-h">Divergence</h2>
-      <p>When an agent finishes a turn, mogmux can fork it into an A branch and a B branch, each with its own agent in its own git worktree, and keep forking up to 128 branches. Prune the dead ends, crown the winner, and fly around the whole tree in 3D without leaving the terminal.</p>
+      <p>When an agent finishes a turn, mogmux proposes an A branch and a B branch (gated by default, or opt into capped <code>--auto</code>) so you can steer prompts, fork up to 128 branches across topic-clustered main vs. tangent lanes, merge winners, or stop everything cleanly with one key. Fly the whole Teletext BBS 3D tree without leaving your terminal.</p>
       <div class="oneliner"><code><span class="dim">$</span> mog diverge 3d --demo</code></div>
     </div>
     <figure class="diverge-fig">
       <div class="fig-canvas">
-        <video autoplay muted loop playsinline poster="/media/tree.webp" width="1600" height="808" aria-label="The Divergence 3D view orbiting a 48-branch decision tree, with the path to the crowned branch traced in gold.">
+        <video autoplay muted loop playsinline poster="/media/tree.webp" width="1600" height="808" aria-label="The Divergence Teletext ANSI BBS 3D view orbiting a topic-clustered decision tree with gold winning spine, docked Inspector, and Fastext controls.">
           <source src="/media/tree.mp4" type="video/mp4">
         </video>
       </div>
-      <figcaption class="micro dim"><span class="fig-no">fig. 4</span> The 3D view orbiting a 48-branch demo tree, rendered as real pixels inside the terminal. Gold traces the path to the crowned branch.</figcaption>
+      <figcaption class="micro dim"><span class="fig-no">fig. 4</span> Style #5 Teletext ANSI BBS 3D orbit over a 31-node demo tree with topic-cluster lanes, gated A/B preview in the Inspector, and Fastext controls.</figcaption>
     </figure>
   </section>
 
@@ -140,7 +140,7 @@ mog init &amp;&amp; mog install</code></pre></figure>
 
 <footer class="foot micro">
   <span>Made by <a href="https://drjoshcsimmons.com" rel="noopener">Josh Simmons</a> at <a href="https://pdl.wtf" rel="noopener">Plausible Deniability Labs</a>. MIT licensed. Splash ponies from ponysay (GPL-3.0).</span>
-  <span class="signal">mogmux 0.5.0 now in circulation</span>
+  <span class="signal">mogmux 0.6.0 now in circulation</span>
 </footer>
 <span class="reg bl" aria-hidden="true"></span><span class="reg br" aria-hidden="true"></span>
 </div>

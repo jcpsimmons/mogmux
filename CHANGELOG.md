@@ -2,6 +2,19 @@
 
 All notable changes to mogmux. Versions follow [SemVer](https://semver.org); tags are `vX.Y.Z`.
 
+## [0.6.0] - 2026-12-10
+
+### Added
+- **Divergence 3D Teletext BBS UI (Style #5):** Saturated EGA card headers, color-matched halftone `░` shadows, `▀▄█` mosaic HUD/breadcrumb ribbons, Fastext keycap footer, and optional HD Kitty Graphics Protocol native rasterizer (`v` / `--renderer hd`).
+- **Lite-model tree auditor (`mog diverge audit`):** Classifies branches into main-train vs. tangents vs. dead ends and up to 4 topic clusters; press `[t]` to dim/hide tangents and `[m]` to switch lane vs. status palettes.
+- **Interactive prompt steering (`[s]` / `mog diverge steer`) & synthesis merge (`[b]` / `mog diverge merge`):** Tweak Path A/B prompts inline before forking and combine two branches into a new live synthesis pane.
+- **Safety brakes & emergency killswitch (`mog diverge stop` / `Ctrl+Shift+K` / `[K]`):** Gated-by-default branching (`--auto` opt-in), low-burn defaults (`--max-depth 3`, `--max-live 6`), and one-key run/session/agent teardown.
+
+### Fixed
+- **Real `agy` & `claude` Divergence auto-branching:** Injects the `mog-diverge` directive in `agy` `PreInvocation` (`invocationNum == 0`), parses `PLANNER_RESPONSE` transcripts and camelCase `transcriptPath`, and resolves executable `mog` argv inside background `_on-stop` / `_audit` workers.
+- **Zero-shift hover & clean terminal resize:** Pre-blocks card/inspector geometry across hover, replaces wide/fallback symbols with native single-cell glyphs, disables DECAWM auto-wrap, and clears/positions rows cleanly on `SIGWINCH`.
+- **`mog zoom-at` arg validation:** Validates CLI arguments before suppressing during active Divergence 3D sessions (`test_mouse_actions` deterministic even while 3D view is open).
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

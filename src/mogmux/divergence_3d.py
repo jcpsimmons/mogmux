@@ -1478,8 +1478,8 @@ def render_3d_frame(
         tag_grid[h - 2][x] = info_tag
 
     footer = (
-        " [Drag] Orbit  [MMB] Pan  [Wheel] Zoom  [y] Split  [x] Prune  "
-        "[t] Tangents  [K] Stop  [1/2/3] View  [q] Quit"
+        " [Drag] Orbit  [Wheel] Zoom  [y] Split  [s] Steer  [b] Merge  "
+        "[x] Prune  [t] Tangents  [K] Stop  [q] Quit"
     )
     in_key = False
     key_idx = 0

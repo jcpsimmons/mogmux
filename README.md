@@ -176,6 +176,21 @@ mog completion zsh
 mog --dry-run
 ```
 
+### Divergence (3D Branch Explorer)
+
+Experimental A/B branching explorer for testing parallel agent ideas or git-worktree code paths in one Teletext BBS 3D cockpit:
+
+```bash
+mog diverge agy "Compare SQLite vs DuckDB"   # gated by default (--auto opt-in, depth=3, max-live=6)
+mog diverge 3d --demo                         # preview 31-node Style #5 Teletext 3D tree
+mog diverge steer -n root --a "..." --b "..." # edit proposed A/B prompts before splitting
+mog diverge merge A B                         # synthesize two branches into one merged pane
+mog diverge audit                             # tag main-train vs tangent lanes & topic clusters
+mog diverge stop [--all]                      # emergency killswitch (also Ctrl+Shift+K in Zellij / K in 3D)
+```
+
+In the 3D view: drag to orbit, scroll to zoom, MMB/Shift+drag to pan, click any node card to jump straight to its pane, `[y]` fork, `[s]` steer prompts inline, `[b]` two-step merge, `[t]` dim/hide tangents, `[K]` stop run.
+
 `mogmux` also works as an alias for `mog`.
 
 ## Credits

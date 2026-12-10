@@ -24,8 +24,10 @@ from mogmux.divergence import (
     focus_branch_node,
     live_pane_nodes,
     load_session_run,
+    merge_branches,
     node_depth,
     prune_branch,
+    steer_pending_split,
     stop_divergence_run,
     toggle_pause_branch,
     zoom_ipc_path,
@@ -497,6 +499,13 @@ class ZoomController:
         self.collapsed: set[str] = set()
         self.filter_query: str = ""
         self.filter_mode: bool = False
+        self.steer_mode: str = ""  # "", "a", "b"
+        self.steer_node_id: str = ""
+        self.steer_buf: str = ""
+        self.steer_prompt_a: str = ""
+        self.steer_prompt_b: str = ""
+        self.merge_anchor_id: str = ""
+        self.merge_pair: tuple[str, str] | None = None
         self.selected_id: str = ""
         self.hovered_id: str = ""
         self.scroll_y: int = 0
@@ -711,8 +720,42 @@ class ZoomController:
                 self.filter_query += key
             return ""
 
+        if self.steer_mode:
+            if key == "ESC":
+                self.steer_mode = ""
+                self.steer_node_id = ""
+                self.steer_buf = ""
+                self.steer_prompt_a = ""
+                self.steer_prompt_b = ""
+                self.status_banner = "Steer cancelled"
+                return ""
+            if key == "BACKSPACE":
+                self.steer_buf = self.steer_buf[:-1]
+                return ""
+            if key == "ENTER":
+                nodes = run.get("nodes") or {}
+                snode = nodes.get(self.steer_node_id) or {}
+                pending = snode.get("pending_split") if isinstance(snode.get("pending_split"), Mapping) else {}
+                if self.steer_mode == "a":
+                    self.steer_prompt_a = self.steer_buf.strip()
+                    cur_b = pending.get("B") if isinstance(pending.get("B"), Mapping) else {}
+                    self.steer_buf = str(cur_b.get("prompt") or "")
+                    self.steer_mode = "b"
+                    return ""
+                self.steer_prompt_b = self.steer_buf.strip()
+                self.steer_mode = ""
+                self.steer_buf = ""
+                return "steer_save"
+            if len(key) == 1 and key.isprintable():
+                self.steer_buf += key
+            return ""
+
         if key == "CTRL_C":
             return "quit"
+        if key == "ESC" and self.merge_anchor_id:
+            self.merge_anchor_id = ""
+            self.status_banner = "Merge cancelled"
+            return ""
         if key in ("q", "ESC"):
             if self.filter_query:
                 self.filter_query = ""
@@ -852,6 +895,29 @@ class ZoomController:
             return "prune_subtree"
         if key == "y" and self.selected_id:
             return "split"
+        if key in ("s", "S") and self.selected_id:
+            snode = (run.get("nodes") or {}).get(self.selected_id) or {}
+            if str(snode.get("status") or "") not in ("pruned", "split", "crowned"):
+                pending = snode.get("pending_split") if isinstance(snode.get("pending_split"), Mapping) else {}
+                cur_a = pending.get("A") if isinstance(pending.get("A"), Mapping) else {}
+                self.steer_node_id = self.selected_id
+                self.steer_buf = str(cur_a.get("prompt") or "")
+                self.steer_prompt_a = ""
+                self.steer_prompt_b = ""
+                self.steer_mode = "a"
+            return ""
+        if key in ("b", "B") and self.selected_id:
+            if not self.merge_anchor_id:
+                self.merge_anchor_id = self.selected_id
+                self.status_banner = f"Merge anchor [{self.selected_id}] - pick 2nd branch & press [b] (Esc cancels)"
+                return ""
+            if self.merge_anchor_id == self.selected_id:
+                self.merge_anchor_id = ""
+                self.status_banner = "Merge cancelled"
+                return ""
+            self.merge_pair = (self.merge_anchor_id, self.selected_id)
+            self.merge_anchor_id = ""
+            return "merge"
         if key == "w" and self.selected_id:
             return "crown"
         if key == "l" and self.selected_id:
@@ -1178,7 +1244,12 @@ def run_zoom_tui(
             ctrl.ensure_selected(ordered)
 
             if dirty:
-                banner_txt = f"Filter: /{ctrl.filter_query}▌" if ctrl.filter_mode else ctrl.status_banner
+                if ctrl.steer_mode:
+                    banner_txt = f"Steer [{ctrl.steer_node_id}] Path {ctrl.steer_mode.upper()}: {ctrl.steer_buf}▌"
+                elif ctrl.filter_mode:
+                    banner_txt = f"Filter: /{ctrl.filter_query}▌"
+                else:
+                    banner_txt = ctrl.status_banner
                 if ctrl.level == 3 and ctrl.render_mode == "hd":
                     if raster_bin is None:
                         raster_bin = ensure_3d_raster_binary()
@@ -1352,6 +1423,58 @@ def run_zoom_tui(
                         prune_branch(run["run_id"], ctrl.selected_id, subtree=True)
                 elif action == "split" and ctrl.selected_id and local_demo is None:
                     execute_split(run["run_id"], ctrl.selected_id, mogmux_bin=mogmux_bin)
+                elif action == "steer_save" and ctrl.steer_node_id:
+                    nid_st = ctrl.steer_node_id
+                    pa = ctrl.steer_prompt_a
+                    pb = ctrl.steer_prompt_b
+                    if pa and pb:
+                        if local_demo is not None:
+                            nref = (local_demo.get("nodes") or {}).get(nid_st)
+                            if isinstance(nref, dict):
+                                ta = " ".join(pa.split()[:4])[:40]
+                                tb = " ".join(pb.split()[:4])[:40]
+                                nref["pending_split"] = {
+                                    "question": f"{ta} vs {tb}",
+                                    "A": {"title": ta, "prompt": pa},
+                                    "B": {"title": tb, "prompt": pb},
+                                }
+                                if nref.get("status") == "active":
+                                    nref["status"] = "waiting_split"
+                            ctrl.status_banner = f"Steered [{nid_st}] (demo) - press [y] to fork"
+                        else:
+                            steer_pending_split(run["run_id"], nid_st, prompt_a=pa, prompt_b=pb)
+                            ctrl.status_banner = f"Steered [{nid_st}] - press [y] to fork"
+                    else:
+                        ctrl.status_banner = "Steer skipped: both Path A and Path B prompts required"
+                elif action == "merge" and ctrl.merge_pair:
+                    na_id, nb_id = ctrl.merge_pair
+                    ctrl.merge_pair = None
+                    if local_demo is not None:
+                        demo_nodes = local_demo.setdefault("nodes", {})
+                        m_idx = 1
+                        while f"M{m_idx}" in demo_nodes:
+                            m_idx += 1
+                        mid = f"M{m_idx}"
+                        demo_nodes[mid] = {
+                            "node_id": mid,
+                            "parent_id": na_id,
+                            "merged_from": [na_id, nb_id],
+                            "choice_slot": "M",
+                            "title": f"Merge {na_id}+{nb_id}",
+                            "status": "active",
+                            "lane": "main",
+                            "cluster_id": 0,
+                            "topic": "Synthesis",
+                            "snippet": f"Synthesizing {na_id} and {nb_id}",
+                            "agent": "agy",
+                            "turn_count": 1,
+                        }
+                        ctrl.selected_id = mid
+                        ctrl.status_banner = f"Merged [{na_id}+{nb_id}] -> [{mid}] (demo)"
+                    else:
+                        mres = merge_branches(run["run_id"], na_id, nb_id, mogmux_bin=mogmux_bin)
+                        ctrl.selected_id = mres["node_id"]
+                        ctrl.status_banner = f"Merged [{na_id}+{nb_id}] -> [{mres['node_id']}]"
                 elif action == "crown" and ctrl.selected_id:
                     if local_demo is not None:
                         for n in local_demo["nodes"].values():

@@ -457,15 +457,23 @@ class ZoomPaneAtTests(MouseActionsTestBase):
         self.assertEqual(payload["col"], 85)
         self.assertEqual(payload["row"], 5)
 
-        # Arg validation errors
+        # Arg validation errors remain deterministic even if Divergence 3D sentinel is active
         err = io.StringIO()
-        with redirect_stderr(err):
+        with mock.patch("mogmux.divergence_zoom.is_diverge_3d_active", return_value=True), redirect_stderr(err):
             rc_conflict = cmd_zoom_at(
                 argparse.Namespace(from_cursor=True, col=1, row=1, config=missing_cfg)
             )
             rc_missing = cmd_zoom_at(argparse.Namespace(config=missing_cfg))
         self.assertEqual(rc_conflict, 2)
         self.assertEqual(rc_missing, 2)
+
+        with (
+            mock.patch("mogmux.divergence_zoom.is_diverge_3d_active", return_value=True),
+            mock.patch("mogmux.mouse_actions.zoom_pane_at") as mock_zpa,
+        ):
+            rc_suppressed = cmd_zoom_at(argparse.Namespace(col=1, row=1, config=missing_cfg))
+        self.assertEqual(rc_suppressed, 0)
+        mock_zpa.assert_not_called()
 
 
 class ClonePaneAtTests(MouseActionsTestBase):

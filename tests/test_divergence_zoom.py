@@ -338,6 +338,49 @@ class DivergenceZoomTests(unittest.TestCase):
                         f"Wide glyph {ch!r} U+{ord(ch):04X} in L{lvl}",
                     )
 
+    def test_steer_inline_and_two_step_merge_controller(self) -> None:
+        run = make_demo_run(12)
+        run["nodes"]["A"]["pending_split"] = {
+            "question": "Pick engine?",
+            "A": {"title": "Old A", "prompt": "A1"},
+            "B": {"title": "Old B", "prompt": "B1"},
+        }
+        _, _, rects = render_3d_frame(run, width=100, height=28, selected_id="A")
+        ctrl = ZoomController(initial_level=3)
+        ordered = ctrl.ordered_ids(run)
+        ctrl.selected_id = "A"
+
+        # 1) Pressing 's' enters steer_mode for Path A -> ENTER switches to Path B -> appends -> ENTER returns steer_save
+        self.assertEqual(ctrl.handle_event({"type": "key", "key": "s"}, run, rects, ordered, 28), "")
+        self.assertEqual(ctrl.steer_mode, "a")
+        self.assertEqual(ctrl.steer_buf, "A1")
+        ctrl.handle_event({"type": "key", "key": "!"}, run, rects, ordered, 28)
+        ctrl.handle_event({"type": "key", "key": "ENTER"}, run, rects, ordered, 28)
+        self.assertEqual(ctrl.steer_mode, "b")
+        self.assertEqual(ctrl.steer_prompt_a, "A1!")
+        self.assertEqual(ctrl.steer_buf, "B1")
+        ctrl.handle_event({"type": "key", "key": "?"}, run, rects, ordered, 28)
+        act_save = ctrl.handle_event({"type": "key", "key": "ENTER"}, run, rects, ordered, 28)
+        self.assertEqual(act_save, "steer_save")
+        self.assertEqual(ctrl.steer_prompt_b, "B1?")
+        self.assertEqual(ctrl.steer_mode, "")
+
+        # 2) Two-step merge: press 'b' on A -> select B -> press 'b' -> returns "merge"
+        self.assertEqual(ctrl.handle_event({"type": "key", "key": "b"}, run, rects, ordered, 28), "")
+        self.assertEqual(ctrl.merge_anchor_id, "A")
+        ctrl.selected_id = "B"
+        act_merge = ctrl.handle_event({"type": "key", "key": "b"}, run, rects, ordered, 28)
+        self.assertEqual(act_merge, "merge")
+        self.assertEqual(ctrl.merge_pair, ("A", "B"))
+        self.assertEqual(ctrl.merge_anchor_id, "")
+
+        # Pressing 'b' on anchor and then ESC cancels cleanly
+        ctrl.selected_id = "A"
+        ctrl.handle_event({"type": "key", "key": "b"}, run, rects, ordered, 28)
+        self.assertEqual(ctrl.merge_anchor_id, "A")
+        self.assertEqual(ctrl.handle_event({"type": "key", "key": "ESC"}, run, rects, ordered, 28), "")
+        self.assertEqual(ctrl.merge_anchor_id, "")
+
 
 if __name__ == "__main__":
     unittest.main()

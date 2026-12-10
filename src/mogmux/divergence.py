@@ -1252,6 +1252,221 @@ def crown_branch(
     return {"run": run, "rendered": rendered, "closed_losers": len(info["losers"])}
 
 
+def steer_pending_split(
+    run_id: str,
+    node_id: str,
+    *,
+    prompt_a: str = "",
+    prompt_b: str = "",
+    title_a: str = "",
+    title_b: str = "",
+    question: str = "",
+) -> dict[str, Any]:
+    """Create or edit pending A/B fork prompts for ``node_id`` before splitting."""
+
+    def _derive_title(prompt_text: str, fallback: str) -> str:
+        clean = " ".join(prompt_text.split())
+        if not clean:
+            return fallback
+        return " ".join(clean.split()[:4])[:40]
+
+    def _steer(run: dict[str, Any]) -> dict[str, Any]:
+        nodes = run.get("nodes") or {}
+        node = nodes.get(node_id)
+        if not node:
+            raise KeyError(f"Unknown node {node_id!r}")
+        if str(node.get("status") or "") in ("pruned", "split", "crowned"):
+            raise ValueError(f"Cannot steer {node_id!r} in status {node.get('status')!r}")
+
+        cur_prop = node.get("pending_split") if isinstance(node.get("pending_split"), Mapping) else {}
+        cur_a = cur_prop.get("A") if isinstance(cur_prop.get("A"), Mapping) else {}
+        cur_b = cur_prop.get("B") if isinstance(cur_prop.get("B"), Mapping) else {}
+
+        eff_pa = prompt_a.strip() or str(cur_a.get("prompt") or "").strip()
+        eff_pb = prompt_b.strip() or str(cur_b.get("prompt") or "").strip()
+        if not eff_pa or not eff_pb:
+            raise ValueError("Both Path A and Path B prompts are required to steer a fork.")
+
+        eff_ta = title_a.strip() or str(cur_a.get("title") or "").strip() or _derive_title(eff_pa, "Path A")
+        eff_tb = title_b.strip() or str(cur_b.get("title") or "").strip() or _derive_title(eff_pb, "Path B")
+        eff_q = (
+            question.strip()
+            or str(cur_prop.get("question") or "").strip()
+            or f"{eff_ta} vs {eff_tb}"
+        )[:140]
+
+        choice_a = {"title": eff_ta[:40], "prompt": eff_pa}
+        choice_b = {"title": eff_tb[:40], "prompt": eff_pb}
+        canonical = json.dumps(
+            {"question": eff_q, "A": choice_a, "B": choice_b},
+            sort_keys=True,
+        )
+        fp = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+        updated_prop = {
+            "question": eff_q,
+            "A": choice_a,
+            "B": choice_b,
+            "fingerprint": fp,
+        }
+        node["pending_split"] = updated_prop
+        node["question"] = eff_q
+        if str(node.get("status") or "") == "active":
+            node["status"] = "waiting_split"
+        return updated_prop
+
+    _, prop = update_run(run_id, _steer)
+    return prop
+
+
+def merge_branches(
+    run_id: str,
+    node_a_id: str,
+    node_b_id: str,
+    *,
+    title: str = "",
+    prompt: str = "",
+    mogmux_bin: str = "mog",
+    cfg: Mapping[str, Any] | None = None,
+    pane_spawner: Callable[..., tuple[bool, str]] | None = None,
+    tab_spawner: Callable[..., tuple[bool, str]] | None = None,
+    balancer: Callable[[str, str, Mapping[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Spawn a synthesis branch pane combining findings/diffs from ``node_a_id`` and ``node_b_id``."""
+    cfg_dict = dict(cfg) if cfg is not None else load_config()
+    now = time.time()
+
+    def _prepare(run: dict[str, Any]) -> dict[str, Any]:
+        nodes = run.setdefault("nodes", {})
+        if node_a_id not in nodes:
+            raise KeyError(f"Unknown node {node_a_id!r}")
+        if node_b_id not in nodes:
+            raise KeyError(f"Unknown node {node_b_id!r}")
+        if node_a_id == node_b_id:
+            raise ValueError("Choose two distinct branch nodes to merge.")
+
+        na = nodes[node_a_id]
+        nb = nodes[node_b_id]
+        idx = 1
+        while f"M{idx}" in nodes:
+            idx += 1
+        merge_id = f"M{idx}"
+
+        chain_a = " -> ".join(lineage_path(nodes, node_a_id))
+        chain_b = " -> ".join(lineage_path(nodes, node_b_id))
+        summary_a = str(na.get("snippet") or na.get("last_excerpt") or na.get("prompt") or "").strip()[:500]
+        summary_b = str(nb.get("snippet") or nb.get("last_excerpt") or nb.get("prompt") or "").strip()[:500]
+        parts = [
+            f"Synthesize Divergence branches [{node_a_id}] ({na.get('title', node_a_id)}) "
+            f"and [{node_b_id}] ({nb.get('title', node_b_id)}).",
+            f"Branch {node_a_id} ({chain_a}): {summary_a or 'no summary'}",
+            f"Branch {node_b_id} ({chain_b}): {summary_b or 'no summary'}",
+        ]
+        if na.get("worktree_path") or nb.get("worktree_path"):
+            parts.append(
+                f"Worktrees: A={na.get('worktree_path') or na.get('cwd')} "
+                f"({na.get('worktree_branch', '')}), "
+                f"B={nb.get('worktree_path') or nb.get('cwd')} ({nb.get('worktree_branch', '')})"
+            )
+        if prompt.strip():
+            parts.append(f"Synthesis goal: {prompt.strip()}")
+        else:
+            parts.append("Combine the strongest ideas/changes from both branches into one unified proposal.")
+        synth_prompt = "\n\n".join(parts)
+
+        m_title = title.strip()[:40] if title.strip() else f"Merge {node_a_id}+{node_b_id}"[:40]
+        agent = str(na.get("agent") or nb.get("agent") or run.get("root_agent") or "agy")
+        cwd = str(na.get("cwd") or nb.get("cwd") or run.get("root_cwd") or os.getcwd())
+        session = str(run.get("session") or "")
+        panes_per_tab = int(run.get("panes_per_tab") or DEFAULT_PANES_PER_TAB)
+        tab_name, tab_index, needs_new_tab = _pick_live_tab(session, panes_per_tab, run)
+
+        nodes[merge_id] = {
+            "node_id": merge_id,
+            "parent_id": node_a_id,
+            "merged_from": [node_a_id, node_b_id],
+            "choice_slot": "M",
+            "title": m_title,
+            "question": f"Synthesis of {node_a_id} + {node_b_id}",
+            "prompt": synth_prompt,
+            "snippet": f"Synthesizing {node_a_id} + {node_b_id}",
+            "pane_id": "",
+            "tab_name": tab_name,
+            "tab_index": tab_index,
+            "agent": agent,
+            "harness_session_id": "",
+            "parent_harness_session_id": "",
+            "parent_excerpt": f"[{node_a_id}] {summary_a}\n[{node_b_id}] {summary_b}".strip()[:900],
+            "parent_question": f"Merge {node_a_id} + {node_b_id}",
+            "cwd": cwd,
+            "worktree_path": "",
+            "worktree_branch": "",
+            "status": "active",
+            "lane": "main",
+            "topic": "Synthesis",
+            "created_at": now,
+            "ended_at": None,
+            "turn_count": 0,
+            "prune_reason": "",
+            "pending_split": None,
+            "split_fingerprints": [],
+        }
+        return {
+            "merge_id": merge_id,
+            "m_title": m_title,
+            "session": session,
+            "cwd": cwd,
+            "tab_name": tab_name,
+            "tab_index": tab_index,
+            "needs_new_tab": needs_new_tab,
+        }
+
+    run, prep = update_run(run_id, _prepare)
+    merge_id = prep["merge_id"]
+    session = prep["session"]
+    tab_name = prep["tab_name"]
+    tab_index = prep["tab_index"]
+    m_cwd, m_wt_branch = _create_branch_worktree(run, prep["cwd"], merge_id)
+    branch_cmd = resolve_mogmux_argv(mogmux_bin, "diverge", "_branch", "--run", run_id, "--node", merge_id)
+    m_pane_title = format_branch_pane_title(merge_id, prep["m_title"], "active")
+
+    spawn_tab = tab_spawner or new_tab
+    spawn_pane = pane_spawner or new_pane
+    m_pane_id = ""
+    if prep["needs_new_tab"] and tab_index > 1:
+        ok, out = spawn_tab(session, name=tab_name, cwd=m_cwd, no_focus=True, command=branch_cmd)
+        if ok:
+            m_pane_id = out.strip()
+    else:
+        go_to_tab_name(session, tab_name)
+        ok, out = spawn_pane(session, branch_cmd, cwd=m_cwd, name=m_pane_title)
+        if ok:
+            m_pane_id = out.strip()
+
+    def _finalize_m(r: dict[str, Any]) -> None:
+        nm = r["nodes"].get(merge_id)
+        if not nm:
+            return
+        nm["cwd"] = m_cwd
+        nm["worktree_path"] = m_cwd if m_wt_branch else ""
+        nm["worktree_branch"] = m_wt_branch
+        nm["tab_name"] = tab_name
+        nm["tab_index"] = tab_index
+        nm["pane_id"] = m_pane_id
+
+    update_run(run_id, _finalize_m)
+    (balancer or _balance_tab)(session, tab_name, cfg_dict)
+    from mogmux.divergence_audit import maybe_spawn_divergence_audit
+
+    maybe_spawn_divergence_audit(run_id, mogmux_bin=mogmux_bin)
+    return {
+        "merged": True,
+        "node_id": merge_id,
+        "merged_from": [node_a_id, node_b_id],
+        "tab_name": tab_name,
+        "pane_id": m_pane_id,
+    }
+
+
 def _kill_divergence_procs(
     run_id: str,
     session: str,
@@ -1951,6 +2166,30 @@ def configure_diverge_parser(parser: argparse.ArgumentParser) -> None:
     p_stop_run.add_argument("--json", action="store_true")
     p_stop_run.add_argument("--config", default=argparse.SUPPRESS)
 
+    p_steer = sub.add_parser("steer", help="Edit or define Path A/B prompts before forking a branch")
+    p_steer.add_argument("-s", "--session")
+    p_steer.add_argument("-r", "--run")
+    p_steer.add_argument("-n", "--node")
+    p_steer.add_argument("-p", "--pane")
+    p_steer.add_argument("--a", default="", help="Override Path A prompt")
+    p_steer.add_argument("--b", default="", help="Override Path B prompt")
+    p_steer.add_argument("--title-a", default="", help="Override Path A title")
+    p_steer.add_argument("--title-b", default="", help="Override Path B title")
+    p_steer.add_argument("--question", default="", help="Override fork question")
+    p_steer.add_argument("--split", action="store_true", help="Fork immediately after updating prompts")
+    p_steer.add_argument("--json", action="store_true")
+    p_steer.add_argument("--config", default=argparse.SUPPRESS)
+
+    p_merge = sub.add_parser("merge", help="Synthesize two branch nodes into a new merged branch pane")
+    p_merge.add_argument("node_a", help="First branch node ID (e.g. A)")
+    p_merge.add_argument("node_b", help="Second branch node ID (e.g. B)")
+    p_merge.add_argument("-s", "--session")
+    p_merge.add_argument("-r", "--run")
+    p_merge.add_argument("--title", default="", help="Custom synthesis branch title")
+    p_merge.add_argument("--prompt", default="", help="Additional synthesis goal")
+    p_merge.add_argument("--json", action="store_true")
+    p_merge.add_argument("--config", default=argparse.SUPPRESS)
+
     p_graph = sub.add_parser("graph", help="Render ANSI + Murphy Terminal SVG/PNG traversal tree")
     p_graph.add_argument("run_id", nargs="?", help="Run ID (default: current session's latest)")
     p_graph.add_argument("-s", "--session")
@@ -2229,6 +2468,27 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
             return 1 if not stop_all else 0
         return 0
 
+    if action == "merge":
+        session = (getattr(args, "session", None) or "").strip() or os.environ.get("ZELLIJ_SESSION_NAME", "").strip()
+        run_id_arg = (getattr(args, "run", None) or "").strip()
+        run = load_run(run_id_arg) if run_id_arg else load_session_run(session)
+        if not run:
+            print("Error: No active Divergence run found.", file=sys.stderr)
+            return 1
+        res = merge_branches(
+            str(run["run_id"]),
+            str(args.node_a),
+            str(args.node_b),
+            title=str(getattr(args, "title", "") or ""),
+            prompt=str(getattr(args, "prompt", "") or ""),
+            mogmux_bin=mogmux_bin,
+        )
+        if getattr(args, "json", False):
+            sys.stdout.write(json.dumps(res, indent=2) + "\n")
+        else:
+            print(f"Merged {args.node_a} + {args.node_b} -> [{res['node_id']}] ({res.get('tab_name', '')})")
+        return 0
+
     run, nid = _resolve_active_run_and_node(args)
     if not run:
         print("Error: No active Divergence run found.", file=sys.stderr)
@@ -2246,6 +2506,30 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
     if not nid:
         print("Error: Could not resolve target branch node (pass --node or run inside a branch pane).", file=sys.stderr)
         return 1
+
+    if action == "steer":
+        prop = steer_pending_split(
+            str(run["run_id"]),
+            nid,
+            prompt_a=str(getattr(args, "a", "") or ""),
+            prompt_b=str(getattr(args, "b", "") or ""),
+            title_a=str(getattr(args, "title_a", "") or ""),
+            title_b=str(getattr(args, "title_b", "") or ""),
+            question=str(getattr(args, "question", "") or ""),
+        )
+        out_obj: dict[str, Any] = {"steered": nid, "pending_split": prop}
+        if getattr(args, "split", False):
+            out_obj["split_result"] = execute_split(
+                str(run["run_id"]),
+                nid,
+                proposal=prop,
+                mogmux_bin=mogmux_bin,
+            )
+        if getattr(args, "json", False):
+            sys.stdout.write(json.dumps(out_obj, indent=2) + "\n")
+        else:
+            print(f"Steered [{nid}]: A='{prop['A']['title']}' | B='{prop['B']['title']}'")
+        return 0
 
     if action == "split":
         res = execute_split(

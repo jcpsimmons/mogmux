@@ -37,12 +37,14 @@ from mogmux.divergence import (
     lineage_path,
     load_run,
     maybe_notify_divergence_stop,
+    merge_branches,
     node_depth,
     parse_divergence_block,
     prune_branch,
     read_latest_assistant_text,
     resolve_mogmux_argv,
     save_run,
+    steer_pending_split,
     stop_divergence_run,
     toggle_pause_branch,
 )
@@ -618,6 +620,69 @@ class DivergenceCoreTests(unittest.TestCase):
                 self.assertEqual(len(killed_procs), 2)
                 self.assertFalse(has_active_divergence("diverge"))
                 self.assertFalse(has_active_divergence("diverge-cap"))
+
+    def test_steer_pending_split_and_merge_branches(self) -> None:
+        parser = build_parser()
+        st_args = parser.parse_args(
+            ["diverge", "steer", "-n", "A", "--a", "Benchmark SQLite WAL", "--b", "Benchmark DuckDB", "--split"]
+        )
+        self.assertEqual(st_args.node, "A")
+        self.assertTrue(st_args.split)
+
+        mg_args = parser.parse_args(["diverge", "merge", "A", "B", "--title", "Unified Engine"])
+        self.assertEqual((mg_args.node_a, mg_args.node_b, mg_args.title), ("A", "B", "Unified Engine"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": tmp, "MOGMUX_NO_AUDIT": "1"}):
+                run = _sample_run("run-steer-merge", auto_fork=False)
+                save_run(run)
+
+                prop = steer_pending_split(
+                    "run-steer-merge",
+                    "root",
+                    prompt_a="Implement SQLite WAL connection pool",
+                    prompt_b="Implement DuckDB columnar cache",
+                    question="Which storage backend wins?",
+                )
+                self.assertEqual(prop["A"]["prompt"], "Implement SQLite WAL connection pool")
+                self.assertEqual(prop["B"]["prompt"], "Implement DuckDB columnar cache")
+                after_steer = load_run("run-steer-merge")
+                self.assertEqual(after_steer["nodes"]["root"]["status"], "waiting_split")
+
+                with (
+                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
+                    mock.patch("mogmux.divergence.write_chars", return_value=True),
+                    mock.patch("mogmux.divergence.write_bytes", return_value=True),
+                    mock.patch("mogmux.divergence.go_to_tab_name", return_value=True),
+                    mock.patch("mogmux.divergence.list_tabs", return_value=[]),
+                    mock.patch("mogmux.divergence.list_panes", return_value=[]),
+                    mock.patch("mogmux.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
+                ):
+                    split_res = execute_split(
+                        "run-steer-merge",
+                        "root",
+                        pane_spawner=lambda *a, **kw: (True, "terminal_22"),
+                        balancer=lambda *a: None,
+                    )
+                    self.assertTrue(split_res["split"])
+
+                    mres = merge_branches(
+                        "run-steer-merge",
+                        "A",
+                        "B",
+                        title="Hybrid SQLite+DuckDB",
+                        prompt="Combine OLTP writes with analytics",
+                        pane_spawner=lambda *a, **kw: (True, "terminal_33"),
+                        balancer=lambda *a: None,
+                    )
+                self.assertTrue(mres["merged"])
+                self.assertEqual(mres["node_id"], "M1")
+                self.assertEqual(mres["merged_from"], ["A", "B"])
+                self.assertEqual(mres["pane_id"], "terminal_33")
+                reloaded = load_run("run-steer-merge")
+                mnode = reloaded["nodes"]["M1"]
+                self.assertEqual(mnode["merged_from"], ["A", "B"])
+                self.assertIn("Combine OLTP writes with analytics", mnode["prompt"])
 
 
 if __name__ == "__main__":
