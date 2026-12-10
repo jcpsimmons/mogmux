@@ -48,6 +48,7 @@ DEFAULT_EYE_CONFIG: dict[str, Any] = {
     "gain_x": 1.25,
     "gain_y": 1.25,
     "cal_affine": None,
+    "cal_model": None,
     "updated_at": 0.0,
 }
 
@@ -231,6 +232,26 @@ def load_pet_eye_config(session: str, base_dir: Path | str | None = None) -> dic
             cfg["cal_affine"] = None
     else:
         cfg["cal_affine"] = None
+
+    raw_model = cfg.get("cal_model")
+    if (
+        isinstance(raw_model, dict)
+        and isinstance(raw_model.get("wx"), (list, tuple))
+        and isinstance(raw_model.get("wy"), (list, tuple))
+        and len(raw_model["wx"]) == 7
+        and len(raw_model["wy"]) == 7
+    ):
+        try:
+            wx = [float(v) for v in raw_model["wx"]]
+            wy = [float(v) for v in raw_model["wy"]]
+            if all(math.isfinite(v) for v in wx + wy):
+                cfg["cal_model"] = {"wx": wx, "wy": wy}
+            else:
+                cfg["cal_model"] = None
+        except (TypeError, ValueError):
+            cfg["cal_model"] = None
+    else:
+        cfg["cal_model"] = None
     return cfg
 
 
@@ -250,14 +271,105 @@ def save_pet_eye_config(
     return path
 
 
+class OneEuroFilter:
+    """Adaptive low-pass filter: steady at fixation, responsive on fast saccades."""
+
+    def __init__(
+        self,
+        min_cutoff: float = 0.9,
+        beta: float = 1.8,
+        d_cutoff: float = 1.0,
+    ) -> None:
+        self.min_cutoff = float(min_cutoff)
+        self.beta = float(beta)
+        self.d_cutoff = float(d_cutoff)
+        self._x_prev: float | None = None
+        self._dx_prev: float = 0.0
+        self._t_prev: float | None = None
+
+    def reset(self) -> None:
+        """Reset filter history (e.g., after calibration or mode change)."""
+        self._x_prev = None
+        self._dx_prev = 0.0
+        self._t_prev = None
+
+    @staticmethod
+    def _alpha(dt: float, cutoff: float) -> float:
+        tau = 1.0 / (2.0 * math.pi * max(1e-4, cutoff))
+        return 1.0 / (1.0 + tau / dt)
+
+    def filter(self, x: float, t: float | None = None) -> float:
+        """Filter one scalar measurement ``x`` at timestamp ``t`` (seconds)."""
+        val = float(x)
+        now = float(t if t is not None else time.monotonic())
+        if self._x_prev is None or self._t_prev is None:
+            self._x_prev = val
+            self._dx_prev = 0.0
+            self._t_prev = now
+            return val
+        dt = max(1e-3, min(0.5, now - self._t_prev))
+        self._t_prev = now
+
+        dx = (val - self._x_prev) / dt
+        a_d = self._alpha(dt, self.d_cutoff)
+        dx_hat = a_d * dx + (1.0 - a_d) * self._dx_prev
+        self._dx_prev = dx_hat
+
+        cutoff = self.min_cutoff + self.beta * abs(dx_hat)
+        a_x = self._alpha(dt, cutoff)
+        x_hat = a_x * val + (1.0 - a_x) * self._x_prev
+        self._x_prev = x_hat
+        return x_hat
+
+
+def _apply_feature_flips(
+    features: Sequence[float],
+    flip_x: bool,
+    flip_y: bool,
+) -> list[float]:
+    f = [float(v) for v in features[:6]]
+    if flip_x:
+        f[0] = -f[0]
+        f[2] = -f[2]
+        f[4] = -f[4]
+    if flip_y:
+        f[1] = -f[1]
+        f[3] = -f[3]
+        f[5] = -f[5]
+    return f
+
+
 def apply_calibration(
     raw_gaze_x: float,
     raw_gaze_y: float,
     cfg: dict[str, Any],
+    *,
+    features: Sequence[float] | None = None,
 ) -> tuple[float, float, float, float]:
-    """Apply flip and single-point or 2D affine calibration to raw gaze ``[-1, 1]``."""
-    rx = -float(raw_gaze_x) if cfg.get("flip_x") else float(raw_gaze_x)
-    ry = -float(raw_gaze_y) if cfg.get("flip_y") else float(raw_gaze_y)
+    """Apply flip and 6-D ridge model, 2-D affine, or single-point calibration."""
+    flip_x = bool(cfg.get("flip_x"))
+    flip_y = bool(cfg.get("flip_y"))
+    model = cfg.get("cal_model")
+    if (
+        features is not None
+        and len(features) >= 6
+        and isinstance(model, dict)
+        and isinstance(model.get("wx"), (list, tuple))
+        and isinstance(model.get("wy"), (list, tuple))
+        and len(model["wx"]) == 7
+        and len(model["wy"]) == 7
+    ):
+        fv = _apply_feature_flips(features, flip_x, flip_y)
+        wx = [float(v) for v in model["wx"]]
+        wy = [float(v) for v in model["wy"]]
+        nx = _clamp(wx[0] + sum(wx[j + 1] * fv[j] for j in range(6)), 0.0, 1.0)
+        ny = _clamp(wy[0] + sum(wy[j + 1] * fv[j] for j in range(6)), 0.0, 1.0)
+        gx = _clamp(nx * 2.0 - 1.0, -1.0, 1.0)
+        gy = _clamp(1.0 - ny * 2.0, -1.0, 1.0)
+        return gx, gy, nx, ny
+
+    rx = -float(raw_gaze_x) if flip_x else float(raw_gaze_x)
+    ry = -float(raw_gaze_y) if flip_y else float(raw_gaze_y)
     aff = cfg.get("cal_affine")
     if isinstance(aff, (list, tuple)) and len(aff) == 6:
         a0, a1, a2, b0, b1, b2 = (float(v) for v in aff)
@@ -279,12 +391,13 @@ def apply_calibration(
     return gx, gy, nx, ny
 
 
-def _solve_linear_3x3(mat: list[list[float]], rhs: list[float]) -> list[float]:
-    """Solve a 3x3 linear system using Gaussian elimination with partial pivoting."""
+def _solve_linear_nxn(mat: list[list[float]], rhs: list[float]) -> list[float]:
+    """Solve an N x N linear system using Gaussian elimination with partial pivoting."""
+    n = len(rhs)
     a = [list(row) for row in mat]
     b = list(rhs)
-    for col in range(3):
-        piv = max(range(col, 3), key=lambda r: abs(a[r][col]))
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(a[r][col]))
         if piv != col:
             a[col], a[piv] = a[piv], a[col]
             b[col], b[piv] = b[piv], b[col]
@@ -292,16 +405,76 @@ def _solve_linear_3x3(mat: list[list[float]], rhs: list[float]) -> list[float]:
         if abs(diag) < 1e-12:
             a[col][col] = 1e-12 if diag >= 0 else -1e-12
             diag = a[col][col]
-        for r in range(col + 1, 3):
+        for r in range(col + 1, n):
             factor = a[r][col] / diag
-            for c in range(col, 3):
+            for c in range(col, n):
                 a[r][c] -= factor * a[col][c]
             b[r] -= factor * b[col]
-    x = [0.0, 0.0, 0.0]
-    for r in range(2, -1, -1):
-        s = b[r] - sum(a[r][c] * x[c] for c in range(r + 1, 3))
+    x = [0.0] * n
+    for r in range(n - 1, -1, -1):
+        s = b[r] - sum(a[r][c] * x[c] for c in range(r + 1, n))
         x[r] = s / a[r][r]
     return x
+
+
+def fit_feature_calibration(
+    pairs: Sequence[tuple[Sequence[float], float, float]],
+    *,
+    ridge: float = 0.25,
+) -> tuple[dict[str, list[float]], float]:
+    """Fit standardized 6-D ridge regression ``features -> (nx, ny)``."""
+    if not pairs:
+        return ({"wx": [0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "wy": [0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}, 0.0)
+
+    d = 6
+    means = [0.0] * d
+    stds = [1.0] * d
+    n = len(pairs)
+    for j in range(d):
+        vals = [float(p[0][j]) for p in pairs]
+        m = sum(vals) / n
+        means[j] = m
+        var = sum((v - m) ** 2 for v in vals) / max(1, n)
+        stds[j] = max(0.02, math.sqrt(var))
+
+    dim = d + 1
+    ztz = [[0.0] * dim for _ in range(dim)]
+    ztx = [0.0] * dim
+    zty = [0.0] * dim
+    for feats, tnx, tny in pairs:
+        z = [1.0] + [(float(feats[j]) - means[j]) / stds[j] for j in range(d)]
+        for i in range(dim):
+            for k in range(dim):
+                ztz[i][k] += z[i] * z[k]
+            ztx[i] += z[i] * float(tnx)
+            zty[i] += z[i] * float(tny)
+
+    r_val = max(1e-4, float(ridge))
+    for i in range(1, dim):
+        ztz[i][i] += r_val
+
+    ux = _solve_linear_nxn(ztz, ztx)
+    uy = _solve_linear_nxn(ztz, zty)
+
+    def _unstd(u: list[float]) -> list[float]:
+        weights = [u[j + 1] / stds[j] for j in range(d)]
+        bias = u[0] - sum(weights[j] * means[j] for j in range(d))
+        return [round(bias, 6)] + [round(_clamp(w, -8.0, 8.0), 6) for w in weights]
+
+    wx = _unstd(ux)
+    wy = _unstd(uy)
+
+    total_err = 0.0
+    for feats, tnx, tny in pairs:
+        px = _clamp(wx[0] + sum(wx[j + 1] * float(feats[j]) for j in range(d)), 0.0, 1.0)
+        py = _clamp(wy[0] + sum(wy[j + 1] * float(feats[j]) for j in range(d)), 0.0, 1.0)
+        total_err += math.hypot(px - float(tnx), py - float(tny))
+    mean_err = round(total_err / n, 5)
+    return ({"wx": wx, "wy": wy}, mean_err)
+
+
+def _solve_linear_3x3(mat: list[list[float]], rhs: list[float]) -> list[float]:
+    return _solve_linear_nxn(mat, rhs)
 
 
 def fit_affine_calibration(
@@ -1368,14 +1541,14 @@ def run_eye_calibration_tui(
     queue_calibrate_fn: Callable[[str, float], Any],
     is_daemon_running_fn: Callable[[str], bool] | None = None,
     base_dir: Path | str | None = None,
-    settle_seconds: float = 0.9,
+    settle_seconds: float = 0.85,
     duration_seconds: float = 2.0,
     hold_done_seconds: float = 0.65,
     stream: Any = None,
     targets: Sequence[dict[str, Any]] | None = None,
     start_stream_fn: Callable[[str, Path], Any] | None = None,
     stop_stream_fn: Callable[[str], Any] | None = None,
-    capture_seconds_per_point: float = 1.0,
+    capture_seconds_per_point: float = 1.15,
     stream_path: Path | None = None,
 ) -> int:
     """Display a Zellij floating-pane pitch-black calibration UI (single or multi-point)."""
@@ -1460,6 +1633,7 @@ def run_eye_calibration_tui(
             flip_x = bool(eye_cfg.get("flip_x", False))
             flip_y = bool(eye_cfg.get("flip_y", False))
             pairs: list[tuple[float, float, float, float]] = []
+            feature_pairs: list[tuple[list[float], float, float]] = []
             total_pts = len(target_list)
 
             for idx, tgt in enumerate(target_list):
@@ -1517,16 +1691,45 @@ def run_eye_calibration_tui(
                 tail_rows, byte_pos = _read_new_stream_samples(active_stream_path, byte_pos)
                 point_samples.extend(tail_rows)
                 if point_samples:
+                    open_samples = [
+                        s
+                        for s in point_samples
+                        if not s.get("blink")
+                        and (
+                            "left_ear" not in s
+                            or "right_ear" not in s
+                            or min(float(s.get("left_ear") or 0.3), float(s.get("right_ear") or 0.3)) >= 0.19
+                        )
+                    ]
+                    usable = open_samples or point_samples
                     med_x, med_y = compute_calibration_offset(
-                        point_samples, flip_x=flip_x, flip_y=flip_y
+                        usable, flip_x=flip_x, flip_y=flip_y
                     )
                     pairs.append((med_x, med_y, tnx, tny))
+                    feat_rows = [
+                        _apply_feature_flips(s["features"], flip_x, flip_y)
+                        for s in usable
+                        if isinstance(s.get("features"), (list, tuple)) and len(s["features"]) >= 6
+                    ]
+                    if feat_rows:
+                        med_feat = [
+                            statistics.median(row[j] for row in feat_rows)
+                            for j in range(6)
+                        ]
+                        feature_pairs.append((med_feat, tnx, tny))
 
             if len(pairs) >= 2:
-                coeffs, mean_err = fit_affine_calibration(pairs)
+                coeffs, affine_err = fit_affine_calibration(pairs)
                 eye_cfg["cal_affine"] = coeffs
                 eye_cfg["cal_x"] = pairs[0][0]
                 eye_cfg["cal_y"] = pairs[0][1]
+                if len(feature_pairs) >= 2:
+                    model, feat_err = fit_feature_calibration(feature_pairs)
+                    eye_cfg["cal_model"] = model
+                    mean_err = feat_err
+                else:
+                    eye_cfg["cal_model"] = None
+                    mean_err = affine_err
                 save_pet_eye_config(session, eye_cfg, base_dir)
                 _draw(
                     1.0,
@@ -1538,6 +1741,7 @@ def run_eye_calibration_tui(
                     active_index=total_pts,
                 )
             elif len(pairs) == 1:
+                eye_cfg["cal_model"] = None
                 eye_cfg["cal_affine"] = None
                 eye_cfg["cal_x"] = pairs[0][0]
                 eye_cfg["cal_y"] = pairs[0][1]

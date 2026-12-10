@@ -59,6 +59,7 @@ from mogmux.pet_eye import (
     EYE_MODES,
     EXPORT_FORMATS,
     EyeTrackRecorder,
+    OneEuroFilter,
     _atomic_write_text as _eye_atomic_write,
     apply_calibration,
     build_layout_calibration_targets,
@@ -1186,6 +1187,8 @@ def run_pet_daemon(
     calibrating_samples: list[dict[str, Any]] = []
     cal_stream_path: Path | None = None
     cal_stream_until = -1.0
+    gaze_filter_x = OneEuroFilter(min_cutoff=0.9, beta=1.8)
+    gaze_filter_y = OneEuroFilter(min_cutoff=0.9, beta=1.8)
     eye_error_whispered = False
     eye_follow_x: float | None = None
     eye_follow_y: float | None = None
@@ -1500,6 +1503,8 @@ def run_pet_daemon(
                         eye_cfg = load_pet_eye_config(session)
                         eye_follow_x = None
                         eye_follow_y = None
+                        gaze_filter_x.reset()
+                        gaze_filter_y.reset()
                         payload["whisper"] = "EYE CALIBRATED ★"
                         payload["whisper_ttl"] = 3.0
                     elif sub in ("on", "eyes", "follow", "off"):
@@ -1534,6 +1539,8 @@ def run_pet_daemon(
                     latest_eye = None
                     eye_follow_x = None
                     eye_follow_y = None
+                    gaze_filter_x.reset()
+                    gaze_filter_y.reset()
             else:
                 if eye_proc is not None and getattr(eye_proc, "poll", lambda: None)() is not None:
                     _close_eye_tracker(eye_proc)
@@ -1594,21 +1601,33 @@ def run_pet_daemon(
                         try:
                             cal_stream_path.parent.mkdir(parents=True, exist_ok=True)
                             with cal_stream_path.open("a", encoding="utf-8") as csf:
-                                csf.write(
-                                    json.dumps(
-                                        {
-                                            "ts": sample.get("ts") or time.time(),
-                                            "detected": True,
-                                            "raw_gaze_x": raw_gx,
-                                            "raw_gaze_y": raw_gy,
-                                        }
-                                    )
-                                    + "\n"
-                                )
+                                row_out: dict[str, Any] = {
+                                    "ts": sample.get("ts") or time.time(),
+                                    "detected": True,
+                                    "raw_gaze_x": raw_gx,
+                                    "raw_gaze_y": raw_gy,
+                                    "blink": bool(sample.get("blink", False)),
+                                    "left_ear": sample.get("left_ear", 0.3),
+                                    "right_ear": sample.get("right_ear", 0.3),
+                                }
+                                if isinstance(sample.get("features"), list):
+                                    row_out["features"] = sample["features"]
+                                csf.write(json.dumps(row_out) + "\n")
                         except OSError:
                             pass
 
-                    gx, gy, nx, ny = apply_calibration(raw_gx, raw_gy, eye_cfg)
+                    gx, gy, nx, ny = apply_calibration(
+                        raw_gx,
+                        raw_gy,
+                        eye_cfg,
+                        features=sample.get("features") if isinstance(sample.get("features"), (list, tuple)) else None,
+                    )
+                    if sample.get("detected"):
+                        sample_t = float(sample.get("ts") or time.time())
+                        nx = max(0.0, min(1.0, gaze_filter_x.filter(nx, sample_t)))
+                        ny = max(0.0, min(1.0, gaze_filter_y.filter(ny, sample_t)))
+                        gx = max(-1.0, min(1.0, nx * 2.0 - 1.0))
+                        gy = max(-1.0, min(1.0, 1.0 - ny * 2.0))
                     calibrated = dict(sample)
                     calibrated["gaze_x"] = gx
                     calibrated["gaze_y"] = gy
@@ -1629,7 +1648,10 @@ def run_pet_daemon(
                 eye_cfg["cal_x"] = cal_x
                 eye_cfg["cal_y"] = cal_y
                 eye_cfg["cal_affine"] = None
+                eye_cfg["cal_model"] = None
                 save_pet_eye_config(session, eye_cfg)
+                gaze_filter_x.reset()
+                gaze_filter_y.reset()
                 payload["whisper"] = "EYE CALIBRATED ★"
                 payload["whisper_ttl"] = 3.0
                 calibrating_started_at = -1.0
@@ -1671,6 +1693,9 @@ def run_pet_daemon(
             else:
                 payload["eye_mode"] = "off"
                 payload["eye_rec"] = False
+
+            if (cal_stream_path is not None and now <= cal_stream_until) or calibrating_until > now:
+                payload["hide"] = True
 
             has_oneshot = bool(
                 queued_trick is not None
@@ -1878,6 +1903,7 @@ def _handle_pet_eye(
             eye_cfg["cal_x"] = 0.0
             eye_cfg["cal_y"] = 0.0
             eye_cfg["cal_affine"] = None
+            eye_cfg["cal_model"] = None
             save_pet_eye_config(session, eye_cfg)
             queue_pet_action(session, {"action": "eye", "sub": "reload"})
             msg = f"Reset eye calibration for {session!r}"

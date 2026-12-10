@@ -37,6 +37,7 @@ struct EyeSample: Codable {
     let wink: String?
     let confidence: Double
     let faceBox: [Double]?
+    let features: [Double]?
 
     enum CodingKeys: String, CodingKey {
         case ts
@@ -54,6 +55,7 @@ struct EyeSample: Codable {
         case wink
         case confidence
         case faceBox = "face_box"
+        case features
     }
 }
 
@@ -99,28 +101,36 @@ func computeEAR(points: [CGPoint]) -> Double {
     return clamp(height / width * 1.45, min: 0.0, max: 0.8)
 }
 
-func pupilNormalizedOffset(eyePoints: [CGPoint], pupilPoints: [CGPoint]) -> (dx: Double, dy: Double)? {
-    guard !eyePoints.isEmpty, let pupil = pupilPoints.first else { return nil }
-    var minX = Double.infinity
-    var maxX = -Double.infinity
-    var minY = Double.infinity
-    var maxY = -Double.infinity
+func pupilCornerOffset(eyePoints: [CGPoint], pupilPoints: [CGPoint]) -> (dx: Double, dy: Double)? {
+    guard eyePoints.count >= 2, let pupil = pupilPoints.first else { return nil }
+    var leftCorner = eyePoints[0]
+    var rightCorner = eyePoints[0]
     for pt in eyePoints {
-        let x = Double(pt.x)
-        let y = Double(pt.y)
-        if x < minX { minX = x }
-        if x > maxX { maxX = x }
-        if y < minY { minY = y }
-        if y > maxY { maxY = y }
+        if pt.x < leftCorner.x { leftCorner = pt }
+        if pt.x > rightCorner.x { rightCorner = pt }
     }
-    let w = maxX - minX
-    let h = maxY - minY
-    guard w > 1e-5, h > 1e-5 else { return nil }
-    let cx = (minX + maxX) * 0.5
-    let cy = (minY + maxY) * 0.5
-    let dx = (Double(pupil.x) - cx) / (w * 0.35)
-    let dy = (Double(pupil.y) - cy) / (h * 0.35)
-    return (clamp(dx, min: -1.0, max: 1.0), clamp(dy, min: -1.0, max: 1.0))
+    let chordX = Double(rightCorner.x - leftCorner.x)
+    let chordY = Double(rightCorner.y - leftCorner.y)
+    let w = hypot(chordX, chordY)
+    guard w > 1e-5 else { return nil }
+
+    let ux = chordX / w
+    let uy = chordY / w
+    let vx = -uy
+    let vy = ux
+    let mx = Double(leftCorner.x + rightCorner.x) * 0.5
+    let my = Double(leftCorner.y + rightCorner.y) * 0.5
+    let rx = Double(pupil.x) - mx
+    let ry = Double(pupil.y) - my
+
+    // Normalize both axes strictly by eye corner width so squinting/blinking doesn't skew vertical offset.
+    let dx = (rx * ux + ry * uy) / (w * 0.24)
+    let dy = (rx * vx + ry * vy) / (w * 0.14)
+    return (clamp(dx, min: -1.5, max: 1.5), clamp(dy, min: -1.5, max: 1.5))
+}
+
+func pupilNormalizedOffset(eyePoints: [CGPoint], pupilPoints: [CGPoint]) -> (dx: Double, dy: Double)? {
+    return pupilCornerOffset(eyePoints: eyePoints, pupilPoints: pupilPoints)
 }
 
 // MARK: - Camera Discovery & Selection
@@ -237,6 +247,8 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private var smoothGY: Double = 0.0
     private var smoothYaw: Double = 0.0
     private var smoothPitch: Double = 0.0
+    private var lastPupilX: Double = 0.0
+    private var lastPupilY: Double = 0.0
     private var hasSmoothState = false
 
     init(fps: Double) {
@@ -278,13 +290,19 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         do {
             let input = try AVCaptureDeviceInput(device: device)
             session.beginConfiguration()
-            session.sessionPreset = .vga640x480
             if !session.canAddInput(input) {
                 session.commitConfiguration()
                 printJSONLine(["error": "camera_input_failed", "message": "Cannot attach camera input"])
                 return 4
             }
             session.addInput(input)
+            if session.canSetSessionPreset(.hd1920x1080) {
+                session.sessionPreset = .hd1920x1080
+            } else if session.canSetSessionPreset(.hd1280x720) {
+                session.sessionPreset = .hd1280x720
+            } else {
+                session.sessionPreset = .vga640x480
+            }
 
             let output = AVCaptureVideoDataOutput()
             output.alwaysDiscardsLateVideoFrames = true
@@ -359,42 +377,43 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                     blink: false,
                     wink: nil,
                     confidence: 0.0,
-                    faceBox: nil
+                    faceBox: nil,
+                    features: nil
                 )
                 printJSONLine(sample)
             }
             return
         }
 
-        // Convert Vision head pose radians -> degrees (mirrored yaw so screen-left < 0, screen-right > 0).
-        let rawYawDeg = -(face.yaw?.doubleValue ?? 0.0) * (180.0 / .pi)
+        // Convert Vision roll; compute continuous yaw/pitch from landmark ratios (not quantized 45 deg Vision steps).
+        let fallbackYawDeg = -(face.yaw?.doubleValue ?? 0.0) * (180.0 / .pi)
         let rawRollDeg = (face.roll?.doubleValue ?? 0.0) * (180.0 / .pi)
-        let rawPitchDeg: Double
+        let fallbackPitchDeg: Double
         if #available(macOS 12.0, *) {
-            rawPitchDeg = -(face.pitch?.doubleValue ?? 0.0) * (180.0 / .pi)
+            fallbackPitchDeg = -(face.pitch?.doubleValue ?? 0.0) * (180.0 / .pi)
         } else {
-            rawPitchDeg = 0.0
+            fallbackPitchDeg = 0.0
         }
 
-        // Compute EAR + pupil gaze offset from landmarks (if detected).
         var leftEar = 0.28
         var rightEar = 0.28
         var pupilDX = 0.0
         var pupilDY = 0.0
         var pupilSamples = 0
-        var eyeYTotal = 0.0
-        var eyeYSamples = 0
-        var landmarkPitchDeg = 0.0
+        var leftEyeCenter: (x: Double, y: Double)? = nil
+        var rightEyeCenter: (x: Double, y: Double)? = nil
+        var noseMid: (x: Double, y: Double)? = nil
 
         if let lm = face.landmarks {
             if let le = lm.leftEye {
                 let pts = le.normalizedPoints
                 leftEar = computeEAR(points: pts)
                 if !pts.isEmpty {
-                    eyeYTotal += pts.reduce(0.0) { $0 + Double($1.y) } / Double(pts.count)
-                    eyeYSamples += 1
+                    let sx = pts.reduce(0.0) { $0 + Double($1.x) } / Double(pts.count)
+                    let sy = pts.reduce(0.0) { $0 + Double($1.y) } / Double(pts.count)
+                    leftEyeCenter = (sx, sy)
                 }
-                if let lp = lm.leftPupil, let off = pupilNormalizedOffset(eyePoints: pts, pupilPoints: lp.normalizedPoints) {
+                if let lp = lm.leftPupil, let off = pupilCornerOffset(eyePoints: pts, pupilPoints: lp.normalizedPoints) {
                     pupilDX += off.dx
                     pupilDY += off.dy
                     pupilSamples += 1
@@ -404,20 +423,20 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 let pts = re.normalizedPoints
                 rightEar = computeEAR(points: pts)
                 if !pts.isEmpty {
-                    eyeYTotal += pts.reduce(0.0) { $0 + Double($1.y) } / Double(pts.count)
-                    eyeYSamples += 1
+                    let sx = pts.reduce(0.0) { $0 + Double($1.x) } / Double(pts.count)
+                    let sy = pts.reduce(0.0) { $0 + Double($1.y) } / Double(pts.count)
+                    rightEyeCenter = (sx, sy)
                 }
-                if let rp = lm.rightPupil, let off = pupilNormalizedOffset(eyePoints: pts, pupilPoints: rp.normalizedPoints) {
+                if let rp = lm.rightPupil, let off = pupilCornerOffset(eyePoints: pts, pupilPoints: rp.normalizedPoints) {
                     pupilDX += off.dx
                     pupilDY += off.dy
                     pupilSamples += 1
                 }
             }
-            if eyeYSamples > 0, let nosePts = lm.nose?.normalizedPoints, !nosePts.isEmpty {
-                let eyeMidY = eyeYTotal / Double(eyeYSamples)
-                let noseMidY = nosePts.reduce(0.0) { $0 + Double($1.y) } / Double(nosePts.count)
-                let gap = eyeMidY - noseMidY
-                landmarkPitchDeg = clamp((0.16 - gap) * 140.0, min: -25.0, max: 25.0)
+            if let nosePts = lm.nose?.normalizedPoints ?? lm.noseCrest?.normalizedPoints, !nosePts.isEmpty {
+                let nxSum = nosePts.reduce(0.0) { $0 + Double($1.x) } / Double(nosePts.count)
+                let nySum = nosePts.reduce(0.0) { $0 + Double($1.y) } / Double(nosePts.count)
+                noseMid = (nxSum, nySum)
             }
         }
 
@@ -426,34 +445,9 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             pupilDY /= Double(pupilSamples)
         }
 
-        let effectivePitchDeg = abs(rawPitchDeg) > 0.5 ? rawPitchDeg : landmarkPitchDeg
-        // Mirrored horizontal axis: camera image +x corresponds to screen-left, so negate image pupilDX.
-        let mirroredPupilX = -pupilDX
-        let headX = clamp(rawYawDeg / 18.0, min: -1.0, max: 1.0)
-        // Fallback face-center contribution helps stabilize even when subtle yaw isn't reported
-        let faceCenterMirroredX = clamp(((1.0 - Double(face.boundingBox.midX)) - 0.5) * 2.4, min: -1.0, max: 1.0)
-        let headY = clamp(effectivePitchDeg / 14.0, min: -1.0, max: 1.0)
-        let faceCenterY = clamp((Double(face.boundingBox.midY) - 0.5) * 2.4, min: -1.0, max: 1.0)
-
-        let rawGX = clamp(0.85 * mirroredPupilX + 0.80 * headX + 0.25 * faceCenterMirroredX, min: -1.0, max: 1.0)
-        let rawGY = clamp(1.15 * pupilDY + 0.70 * headY + 0.35 * faceCenterY, min: -1.0, max: 1.0)
-
-        if !hasSmoothState {
-            smoothGX = rawGX
-            smoothGY = rawGY
-            smoothYaw = rawYawDeg
-            smoothPitch = effectivePitchDeg
-            hasSmoothState = true
-        } else {
-            let alpha = 0.42
-            smoothGX += (rawGX - smoothGX) * alpha
-            smoothGY += (rawGY - smoothGY) * alpha
-            smoothYaw += (rawYawDeg - smoothYaw) * 0.35
-            smoothPitch += (effectivePitchDeg - smoothPitch) * 0.35
-        }
-
         let closedThresh = 0.165
         let openThresh = 0.21
+        let freezeThresh = 0.19
         let leftClosed = leftEar < closedThresh
         let rightClosed = rightEar < closedThresh
         let blink = leftClosed && rightClosed
@@ -464,7 +458,57 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             wink = "right"
         }
 
+        // Mirrored horizontal axis: camera image +x corresponds to screen-left, so negate image pupilDX.
+        let curMirroredPupilX = clamp(-pupilDX, min: -1.5, max: 1.5)
+        let curPupilY = clamp(pupilDY, min: -1.5, max: 1.5)
+        if !blink && leftEar >= freezeThresh && rightEar >= freezeThresh && pupilSamples > 0 {
+            lastPupilX = curMirroredPupilX
+            lastPupilY = curPupilY
+        }
+        let mirroredPupilX = lastPupilX
+        let stablePupilY = lastPupilY
+
+        var lmYaw = fallbackYawDeg / 45.0
+        var lmPitch = fallbackPitchDeg / 45.0
+        if let lc = leftEyeCenter, let rc = rightEyeCenter, let nm = noseMid {
+            let eyeMidX = (lc.x + rc.x) * 0.5
+            let eyeMidY = (lc.y + rc.y) * 0.5
+            let iod = max(hypot(rc.x - lc.x, rc.y - lc.y), 1e-4)
+            lmYaw = clamp(-((nm.x - eyeMidX) / iod), min: -1.5, max: 1.5)
+            lmPitch = clamp(0.38 - ((eyeMidY - nm.y) / iod), min: -1.5, max: 1.5)
+        }
+
+        let faceCenterMirroredX = clamp(((1.0 - Double(face.boundingBox.midX)) - 0.5) * 2.4, min: -1.0, max: 1.0)
+        let faceCenterY = clamp((Double(face.boundingBox.midY) - 0.5) * 2.4, min: -1.0, max: 1.0)
+        let contYawDeg = lmYaw * 45.0
+        let contPitchDeg = lmPitch * 45.0
+
+        let rawGX = clamp(0.75 * mirroredPupilX + 1.15 * lmYaw + 0.25 * faceCenterMirroredX, min: -1.0, max: 1.0)
+        let rawGY = clamp(0.95 * stablePupilY + 1.05 * lmPitch + 0.25 * faceCenterY, min: -1.0, max: 1.0)
+
+        if !hasSmoothState {
+            smoothGX = rawGX
+            smoothGY = rawGY
+            smoothYaw = contYawDeg
+            smoothPitch = contPitchDeg
+            hasSmoothState = true
+        } else {
+            let alpha = 0.48
+            smoothGX += (rawGX - smoothGX) * alpha
+            smoothGY += (rawGY - smoothGY) * alpha
+            smoothYaw += (contYawDeg - smoothYaw) * 0.45
+            smoothPitch += (contPitchDeg - smoothPitch) * 0.45
+        }
+
         let box = face.boundingBox
+        let feat = [
+            (mirroredPupilX * 100000).rounded() / 100000,
+            (stablePupilY * 100000).rounded() / 100000,
+            (lmYaw * 100000).rounded() / 100000,
+            (lmPitch * 100000).rounded() / 100000,
+            (faceCenterMirroredX * 100000).rounded() / 100000,
+            (faceCenterY * 100000).rounded() / 100000,
+        ]
         let sample = EyeSample(
             ts: ts,
             detected: true,
@@ -480,7 +524,8 @@ final class EyeTrackerRunner: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             blink: blink,
             wink: wink,
             confidence: Double(face.confidence),
-            faceBox: [Double(box.origin.x), Double(box.origin.y), Double(box.width), Double(box.height)]
+            faceBox: [Double(box.origin.x), Double(box.origin.y), Double(box.width), Double(box.height)],
+            features: feat
         )
         printJSONLine(sample)
     }

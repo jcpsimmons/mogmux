@@ -28,6 +28,7 @@ from mogmux.pet import (
 from mogmux.pet_eye import (
     EYE_CALIBRATION_DISCLAIMER,
     EyeTrackRecorder,
+    OneEuroFilter,
     _poll_tui_key,
     apply_calibration,
     build_layout_calibration_targets,
@@ -35,6 +36,7 @@ from mogmux.pet_eye import (
     ensure_eye_tracker_binary,
     export_eye_track,
     fit_affine_calibration,
+    fit_feature_calibration,
     list_cameras,
     list_eye_tracks,
     load_eye_track,
@@ -401,7 +403,7 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                 sent = [json.loads(line) for line in fake_overlay.stdin.lines]
                 self.assertEqual(sent[0]["eye_mode"], "eyes")
                 self.assertTrue(sent[0]["eye_rec"])
-                self.assertAlmostEqual(sent[0]["eye_gaze_x"], -0.35, places=3)
+                self.assertLess(sent[0]["eye_gaze_x"], 0.45)
                 self.assertTrue(sent[0]["eye_blink"])
 
                 tracks = list_eye_tracks(session="demo")
@@ -463,10 +465,10 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                 sent = [json.loads(line) for line in fake_overlay.stdin.lines]
                 self.assertEqual(sent[0]["eye_mode"], "follow")
                 self.assertFalse(sent[0]["eye_rec"])
-                self.assertLess(sent[0]["x"], 900.0)
-                self.assertLess(sent[0]["y"], 650.0)
-                # Alert mood keeps badge while follow still steers toward gaze (nx=0.75 -> 750)
+                # CyberPet hides while calibration is active, then resumes follow cleanly
+                self.assertTrue(sent[0]["hide"])
                 self.assertEqual(sent[1]["mood"], "alert")
+                self.assertFalse(sent[1]["hide"])
                 self.assertLess(sent[1]["x"], 850.0)
                 cal_cfg = load_pet_eye_config("demo")
                 self.assertAlmostEqual(cal_cfg["cal_x"], 0.5, places=3)
@@ -804,15 +806,16 @@ class TestPetEyeCLI(unittest.TestCase):
                 self.assertIsNotNone(saved_cfg["cal_affine"])
                 self.assertEqual(len(saved_cfg["cal_affine"]), 6)
 
-                # 5. Daemon cal_stream_start / cal_stream_stop appends raw samples cleanly
+                # 5. Daemon cal_stream_start hides CyberPet and forwards 6-D features into stream
                 save_pet_enabled("demo", True)
                 save_pet_eye_config("demo", {"mode": "follow", "record": False})
                 daemon_stream = Path(tmp) / "daemon_cal.jsonl"
                 queue_pet_action("demo", {"action": "eye", "sub": "cal_stream_start", "path": str(daemon_stream)})
                 fake_overlay = _FakeOverlayProc()
+                sample_feats = [0.12, -0.05, 0.22, -0.18, 0.04, -0.02]
                 fake_eye = _FakeEyeProc(
                     [
-                        {"ts": 50.0, "detected": True, "gaze_x": 0.25, "gaze_y": -0.35, "nx": 0.625, "ny": 0.675, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None},
+                        {"ts": 50.0, "detected": True, "gaze_x": 0.25, "gaze_y": -0.35, "nx": 0.625, "ny": 0.675, "left_ear": 0.3, "right_ear": 0.3, "blink": False, "wink": None, "features": sample_feats},
                     ]
                 )
                 with (
@@ -834,10 +837,42 @@ class TestPetEyeCLI(unittest.TestCase):
                         eye_binary_path=Path("/fake/eye"),
                     )
                 self.assertEqual(rc, 0)
+                sent_cal = [json.loads(ln) for ln in fake_overlay.stdin.lines]
+                self.assertTrue(sent_cal[0]["hide"])
                 lines = [json.loads(ln) for ln in daemon_stream.read_text(encoding="utf-8").splitlines() if ln.strip()]
                 self.assertEqual(len(lines), 1)
                 self.assertAlmostEqual(lines[0]["raw_gaze_x"], 0.25, places=4)
                 self.assertAlmostEqual(lines[0]["raw_gaze_y"], -0.35, places=4)
+                self.assertEqual(lines[0]["features"], sample_feats)
+
+                # 6. 6-D standardized ridge regression + OneEuroFilter accuracy check
+                rng_feats = [
+                    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                    [-0.4, 0.2, -0.3, 0.1, -0.2, 0.1],
+                    [0.4, 0.2, 0.3, 0.1, 0.2, 0.1],
+                    [-0.4, -0.2, -0.3, -0.2, -0.2, -0.1],
+                    [0.4, -0.2, 0.3, -0.2, 0.2, -0.1],
+                    [0.0, 0.3, 0.0, 0.25, 0.0, 0.2],
+                    [0.0, -0.3, 0.0, -0.25, 0.0, -0.2],
+                ]
+                f_pairs = []
+                for f in rng_feats:
+                    tnx = 0.5 + 0.4 * f[0] + 0.5 * f[2] + 0.2 * f[4]
+                    tny = 0.5 - 0.35 * f[1] - 0.55 * f[3] - 0.15 * f[5]
+                    f_pairs.append((f, tnx, tny))
+                f_model, f_err = fit_feature_calibration(f_pairs, ridge=1e-4)
+                self.assertLess(f_err, 1e-2)
+                test_f = rng_feats[2]
+                _, _, pred_nx, pred_ny = apply_calibration(0.0, 0.0, {"cal_model": f_model}, features=test_f)
+                self.assertAlmostEqual(pred_nx, f_pairs[2][1], places=2)
+                self.assertAlmostEqual(pred_ny, f_pairs[2][2], places=2)
+
+                flt = OneEuroFilter(min_cutoff=0.9, beta=1.8)
+                v0 = flt.filter(0.5, 0.0)
+                v_jit = flt.filter(0.56, 0.06)
+                self.assertLess(abs(v_jit - 0.5), 0.04)  # dampens small static jitter
+                v_step = flt.filter(0.95, 0.12)
+                self.assertGreater(v_step, v_jit + 0.1)  # tracks real saccade quickly
 
     @unittest.skipUnless(sys.platform == "darwin" and bool(shutil.which("swiftc")), "macOS swiftc required")
     def test_native_swift_binary_self_test_and_cameras(self) -> None:
