@@ -203,6 +203,7 @@ class Divergence3DTests(unittest.TestCase):
         self.assertIn("[A]", body_text)
         self.assertIn("SQLite Local", body_text)
         self.assertIn("Cache", body_text)
+        self.assertIn("░", body_text)
         self.assertNotIn("SQLite Loc╗", body_text)
 
         body_rects = [(rect, nid) for rect, nid in hit_rects.items() if 2 <= rect[1] <= 25]

@@ -481,9 +481,9 @@ def parse_input_events(data: bytes) -> tuple[list[dict[str, Any]], bytes]:
 class ZoomController:
     """Testable state & Blender-style 3D input controller for Divergence Semantic Zoom."""
 
-    def __init__(self, *, initial_level: int = 3, render_mode: str = "auto") -> None:
+    def __init__(self, *, initial_level: int = 3, render_mode: str = "ansi") -> None:
         self.level: int = initial_level if initial_level in (1, 2, 3) else 3
-        req_mode = str(render_mode or "auto").lower()
+        req_mode = str(render_mode or "ansi").lower()
         if req_mode in ("hd", "ansi"):
             self.render_mode: str = req_mode
         else:
@@ -1002,9 +1002,9 @@ def run_zoom_tui(
     persistent: bool = False,
     mogmux_bin: str = "mog",
     demo_run: Mapping[str, Any] | None = None,
-    render_mode: str = "auto",
+    render_mode: str = "ansi",
 ) -> int:
-    """Launch the raw-TTY SGR-1006 Mouse + Truecolor / HD KGP Semantic Zoom TUI."""
+    """Launch the raw-TTY SGR-1006 Mouse + Truecolor ANSI / optional HD KGP Semantic Zoom TUI."""
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         return 0
 
@@ -1013,7 +1013,7 @@ def run_zoom_tui(
     local_demo = dict(demo_run) if demo_run is not None else None
     ctrl = ZoomController(initial_level=initial_level, render_mode=render_mode)
     gfx_proto = detect_3d_gfx_protocol()
-    raster_bin = ensure_3d_raster_binary() if (ctrl.render_mode == "hd" or str(render_mode).lower() in ("auto", "hd")) else None
+    raster_bin = ensure_3d_raster_binary() if ctrl.render_mode == "hd" else None
     if str(render_mode).lower() == "auto" and (gfx_proto not in ("kitty", "osc1337") or raster_bin is None):
         ctrl.render_mode = "ansi"
     elif ctrl.render_mode == "hd" and raster_bin is None:

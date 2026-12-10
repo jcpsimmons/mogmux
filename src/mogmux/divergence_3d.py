@@ -121,7 +121,7 @@ for _theme_name, (_bd, _hd, _by, _mt, _bg) in _CARD_THEME_SPECS.items():
     _ANSI_RGB[f"card_meta_{_theme_name}"] = _mt
 
 _CHROME_STYLES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], bool]] = {
-    "card_shadow": ((10, 18, 15), (4, 9, 8), False),
+    "card_shadow": ((24, 68, 52), (4, 9, 8), False),
     "hud_bar": ((168, 238, 216), (8, 22, 20), True),
     "hud_dim": ((110, 176, 156), (8, 22, 20), False),
     "crumb_bar": ((138, 204, 180), (10, 18, 16), False),
@@ -865,12 +865,12 @@ def _blit_shadow_and_box(
         if 0 <= sx_right < width:
             for ry in range(y + 1, min(max_row + 1, y + bh + 1)):
                 if ry >= min_row:
-                    char_grid[ry][sx_right] = " "
+                    char_grid[ry][sx_right] = "░"
                     tag_grid[ry][sx_right] = "card_shadow"
         sy_bot = y + bh
         if min_row <= sy_bot <= max_row:
             for rx in range(max(0, x + 1), min(width, x + bw + 1)):
-                char_grid[sy_bot][rx] = " "
+                char_grid[sy_bot][rx] = "░"
                 tag_grid[sy_bot][rx] = "card_shadow"
 
     for dy, (rstr, rtags) in enumerate(zip(rows_str, rows_tags)):

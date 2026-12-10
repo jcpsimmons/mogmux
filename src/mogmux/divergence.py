@@ -1678,15 +1678,15 @@ def configure_diverge_parser(parser: argparse.ArgumentParser) -> None:
     p_zoom.add_argument("-s", "--session")
     p_zoom.add_argument("--level", type=int, choices=[1, 2, 3], default=3)
     p_zoom.add_argument("--persistent", action="store_true")
-    p_zoom.add_argument("--renderer", choices=["auto", "hd", "ansi"], default="auto", help="3D view renderer backend")
+    p_zoom.add_argument("--renderer", choices=["ansi", "hd", "auto"], default="ansi", help="3D view renderer backend (default: ansi)")
     p_zoom.add_argument("--config", default=argparse.SUPPRESS)
 
-    p_3d = sub.add_parser("3d", help="Launch 3D Decision Tree view (HD KGP + ANSI fallback, try --demo!)")
+    p_3d = sub.add_parser("3d", help="Launch 3D ASCII/Braille Decision Tree view (try --demo!)")
     p_3d.add_argument("-s", "--session")
     p_3d.add_argument("--demo", action="store_true", help="Preview a rich 31-node demo decision tree")
     p_3d.add_argument("--nodes", type=int, default=31, help="Number of demo nodes (with --demo, up to 128)")
     p_3d.add_argument("--static", action="store_true", help="Print a single 3D ANSI frame and exit")
-    p_3d.add_argument("--renderer", choices=["auto", "hd", "ansi"], default="auto", help="3D view renderer backend")
+    p_3d.add_argument("--renderer", choices=["ansi", "hd", "auto"], default="ansi", help="3D view renderer backend (default: ansi)")
     p_3d.add_argument("--png", default="", help="Render an HD 3D PNG frame to PATH and exit")
     p_3d.add_argument("--width", type=int, default=100)
     p_3d.add_argument("--height", type=int, default=26)
@@ -1788,7 +1788,7 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
             initial_level=int(getattr(args, "level", 3) or 3),
             persistent=bool(getattr(args, "persistent", False)),
             mogmux_bin=mogmux_bin,
-            render_mode=str(getattr(args, "renderer", "auto") or "auto"),
+            render_mode=str(getattr(args, "renderer", "ansi") or "ansi"),
         )
 
     if action == "3d":
@@ -1848,7 +1848,7 @@ def cmd_diverge(args: argparse.Namespace, *, mogmux_bin: str = "mog") -> int:
             persistent=False,
             mogmux_bin=mogmux_bin,
             demo_run=demo,
-            render_mode=str(getattr(args, "renderer", "auto") or "auto"),
+            render_mode=str(getattr(args, "renderer", "ansi") or "ansi"),
         )
 
     if action == "zoom-out":
