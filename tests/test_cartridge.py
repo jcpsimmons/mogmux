@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import argparse
 import io
 import json
@@ -584,7 +585,7 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
             self.assertEqual(rc_open, 0)
             run_mock.assert_called_once()
             call_args, call_kwargs = run_mock.call_args
-            self.assertEqual(call_args[0][0], "open")
+            self.assertEqual(call_args[0][0], "open" if sys.platform == "darwin" else "xdg-open")
             self.assertTrue(call_args[0][1].endswith(".png"))
             self.assertEqual(call_kwargs["stdin"], subprocess.DEVNULL)
             self.assertGreater(call_kwargs["timeout"], 0)

@@ -12,6 +12,18 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 +-----------------------+-----------------------+-----------------------+
 ```
 
+## First 5 Minutes
+
+```sh
+./install.sh            # or: brew install jcpsimmons/tap/mogmux && mog init && mog install
+mog                     # 3x2 grid of agents (attach again any time with `mog`)
+mog next                # jump to whichever pane is waiting on you
+mog balance             # re-tile after opening or closing panes
+mog doctor --fix        # if anything looks off
+```
+
+That's the core loop. Everything below is optional. The toys live under `mog fun`.
+
 ## Features
 
 - **Instant 3×2 grid + `mog balance`:** launch 3 `agy` panes on top and 3 `claude` panes on bottom (or any N×M layout), and run `mog balance` anytime to snap any number of open panes into balanced rows (4→2+2, 5→2+3, 6→3+3) without killing running agents.
@@ -29,7 +41,6 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 ## Requirements
 
 - [Zellij](https://zellij.dev) (`0.40+`; pane color tinting uses `zellij action set-pane-color` introduced in newer Zellij releases such as `0.45+`, while pane titles work on any version with `rename-pane`)
-- [jcpsimmons/ponysay-rust](https://github.com/jcpsimmons/ponysay-rust) (`brew install jcpsimmons/tap/ponysay-rust`) — required for the startup splash (`"welcome to mogmux. i love you."`, no fallback)
 - Python 3.11+
 - At least one agent CLI (`agy`, `claude`, `codex`, etc.)
 
@@ -133,12 +144,12 @@ mog setup-terminal                      # auto-configure WezTerm, Ghostty, Kitty
 mog context-inject status|on|off        # zero-bloat (~55 tok) `mog help --agent` pointer
 mog help --agent                        # token-efficient subcommand cheat sheet for LLMs
 
-# Retro-whimsical extras (Synthworld edition)
-mog pet on                              # click-through pixel mascot dashing to attention panes
-mog vibe on                             # ambient Synthworld hum (swells at 4+ busy panes)
-mog scores                              # retro 3-initial arcade high-score cabinet
-mog cart                                # export shareable Atari cartridge PNG / ANSI flex card
-mog konami                              # Synthworld neon wireframe tunnel (or ↑↑↓↓←→←→BA in mog top)
+# Retro-whimsical extras (Synthworld edition): `mog fun` lists them; each also works as `mog <toy>`
+mog fun pet on                          # click-through pixel mascot dashing to attention panes
+mog fun vibe on                         # ambient Synthworld hum (swells at 4+ busy panes)
+mog fun scores                          # retro 3-initial arcade high-score cabinet
+mog fun cart                            # export shareable Atari cartridge PNG / ANSI flex card
+mog fun konami                          # Synthworld neon wireframe tunnel (or ↑↑↓↓←→←→BA in mog top)
 
 # Snap open tiled panes in the active tab into balanced equal rows (e.g. 5 -> 2 + 3)
 mog balance
@@ -166,6 +177,10 @@ mog --dry-run
 ```
 
 `mogmux` also works as an alias for `mog`.
+
+## Credits
+
+The startup splash bundles a pure-Python port of [ponysay](https://github.com/jcpsimmons/ponysay-rust) with its pony art. The art and balloons are GPL-3.0-or-later and ship in `src/mogmux/ponysay/assets/` with their own `COPYING`, `LICENSE` and `CREDITS`. The rest of mogmux is MIT.
 
 ## Configuration (`~/.config/mogmux/config.toml`)
 

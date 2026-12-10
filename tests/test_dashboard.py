@@ -669,3 +669,17 @@ class DashboardUnitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DefaultInboxActionTest(unittest.TestCase):
+    def test_inbox_action_loads_config_and_runs_inbox(self) -> None:
+        from mogmux.dashboard import default_actions
+
+        actions = default_actions("sess", config_override=None)
+        with mock.patch("mogmux.inbox.run_inbox", return_value=0) as run_inbox, \
+                mock.patch("mogmux.dashboard.load_config", return_value={"k": 1}), \
+                mock.patch("curses.def_prog_mode"), mock.patch("curses.endwin"), \
+                mock.patch("curses.reset_prog_mode"):
+            msg = actions["inbox"]()
+        run_inbox.assert_called_once_with("sess", {"k": 1})
+        self.assertEqual(msg, "Returned from inbox")

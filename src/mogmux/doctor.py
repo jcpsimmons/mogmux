@@ -20,7 +20,7 @@ from mogmux.state import (
     prune_stale_pane_states,
 )
 from mogmux.summarizer import _find_claude_bin
-from mogmux.splash import check_ponysay_rust
+from mogmux.splash import check_ponysay_bundle
 from mogmux.watcher import ensure_agy_watcher, is_watcher_running
 from mogmux.zellij import check_zellij, extract_live_pane_ids, list_panes
 
@@ -53,10 +53,9 @@ def _check_zellij() -> dict[str, Any]:
 
 def _check_ponysay() -> dict[str, Any]:
     try:
-        binary, version = check_ponysay_rust()
+        _source, detail = check_ponysay_bundle()
     except Exception as exc:
         return {"name": "ponysay", "status": "fail", "detail": str(exc)}
-    detail = f"{version} ({binary})" if version else binary
     return {"name": "ponysay", "status": "ok", "detail": detail}
 
 

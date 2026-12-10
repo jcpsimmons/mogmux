@@ -2,7 +2,7 @@
 
 import sys
 
-from mogmux.cli import main
+from mogmux.entry import main
 
 if __name__ == "__main__":
     sys.exit(main())

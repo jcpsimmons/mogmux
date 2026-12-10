@@ -29,7 +29,6 @@ from mogmux.mouse_daemon import (
     get_mouse_location,
     is_mouse_button_down,
     load_mouse_flags,
-    mouse_daemon_status,
     mouse_flags_path,
     mouse_lock_path,
     parse_wispr_timestamp,

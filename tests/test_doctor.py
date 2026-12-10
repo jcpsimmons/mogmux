@@ -14,7 +14,6 @@ from mogmux.doctor import run_doctor
 from mogmux.hooks import install_agy_hooks, install_claude_hooks
 from mogmux.state import (
     list_pane_states,
-    list_stale_pane_states,
     load_pane_state,
     pane_state_path,
     prune_stale_pane_states,
@@ -196,7 +195,7 @@ class DoctorTests(unittest.TestCase):
                 cfg = load_config(cfg_file)
                 with (
                     mock.patch("mogmux.doctor.check_zellij", return_value=("/opt/homebrew/bin/zellij", "zellij 0.41.2")),
-                    mock.patch("mogmux.doctor.check_ponysay_rust", return_value=("/usr/local/bin/ponysay-rust", "ponysay-rust 4.1.0 (Rust)")),
+                    mock.patch("mogmux.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
                     mock.patch("mogmux.doctor.list_panes", return_value=[{"id": 0, "is_plugin": False}, {"id": 1, "is_plugin": False}]),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=True),
                     mock.patch(
@@ -373,7 +372,7 @@ class DoctorTests(unittest.TestCase):
                 buf_fail = io.StringIO()
                 with (
                     mock.patch("mogmux.doctor.check_zellij", side_effect=RuntimeError("zellij missing")),
-                    mock.patch("mogmux.doctor.check_ponysay_rust", side_effect=RuntimeError("ponysay-rust missing")),
+                    mock.patch("mogmux.doctor.check_ponysay_bundle", side_effect=RuntimeError("ponysay-rust missing")),
                     mock.patch("mogmux.doctor.list_panes", side_effect=RuntimeError("zellij missing")),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
                     mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
@@ -397,7 +396,7 @@ class DoctorTests(unittest.TestCase):
                 buf_json = io.StringIO()
                 with (
                     mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.41.2")),
-                    mock.patch("mogmux.doctor.check_ponysay_rust", return_value=("/usr/local/bin/ponysay-rust", "ponysay-rust 4.1.0 (Rust)")),
+                    mock.patch("mogmux.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
                     mock.patch("mogmux.doctor.list_panes", return_value=[{"id": 1, "is_plugin": False}]),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
                     mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
@@ -419,7 +418,7 @@ class DoctorTests(unittest.TestCase):
                 buf_text = io.StringIO()
                 with (
                     mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.41.2")),
-                    mock.patch("mogmux.doctor.check_ponysay_rust", return_value=("/usr/local/bin/ponysay-rust", "ponysay-rust 4.1.0 (Rust)")),
+                    mock.patch("mogmux.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
                     mock.patch("mogmux.doctor.list_panes", return_value=[]),
                     mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
                     mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),

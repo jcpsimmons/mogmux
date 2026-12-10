@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import tempfile
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -176,6 +175,8 @@ def _call_openai_compat(
             "temperature": 0.1,
         }
     ).encode("utf-8")
+    import urllib.request
+
     req = urllib.request.Request(endpoint, data=body, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -192,6 +193,8 @@ def _call_anthropic(api_key: str, model: str, prompt: str, timeout: float = 8.0)
             "messages": [{"role": "user", "content": prompt}],
         }
     ).encode("utf-8")
+    import urllib.request
+
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages",
         data=body,
