@@ -6,7 +6,6 @@ import os
 import random
 import time
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 from typing import Any
 
 QUIP_CATEGORIES: tuple[str, ...] = (
