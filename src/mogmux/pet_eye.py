@@ -2112,6 +2112,7 @@ def run_eye_calibration_tui(
         out.flush()
 
     direct_proc: Any = None
+    direct_out_fh: Any = None
     temp_dir: tempfile.TemporaryDirectory[str] | None = None
     stream_started = False
 
@@ -2499,21 +2500,24 @@ def run_eye_topbar_tui(
 
 
 def build_smooth_pursuit_waypoints() -> list[tuple[float, float, float]]:
-    """Return normalized ``(t_frac, nx, ny)`` sweep keyframes covering corners and Y centerline."""
+    """Return normalized ``(t_frac, nx, ny)`` sweep keyframes with corner pauses."""
     return [
-        (0.00, 0.50, 0.50),
-        (0.06, 0.50, 0.50),
-        (0.14, 0.08, 0.08),
-        (0.24, 0.92, 0.08),
-        (0.33, 0.92, 0.50),
-        (0.43, 0.92, 0.92),
-        (0.54, 0.08, 0.92),
-        (0.64, 0.08, 0.50),
-        (0.74, 0.50, 0.08),
-        (0.84, 0.50, 0.92),
-        (0.92, 0.24, 0.30),
-        (0.96, 0.76, 0.70),
-        (1.00, 0.50, 0.50),
+        (0.00, 0.50, 0.50),  # Center start
+        (0.04, 0.50, 0.50),  # Hold center (0.8s)
+        (0.12, 0.08, 0.08),  # Glide to top-left
+        (0.15, 0.08, 0.08),  # Pause top-left (0.6s)
+        (0.28, 0.92, 0.08),  # Slow glide across top edge -> top-right (2.6s)
+        (0.31, 0.92, 0.08),  # Pause top-right (0.6s)
+        (0.43, 0.92, 0.92),  # Slow glide down right edge -> bottom-right (2.4s)
+        (0.46, 0.92, 0.92),  # Pause bottom-right (0.6s)
+        (0.59, 0.08, 0.92),  # Slow glide across bottom edge -> bottom-left (2.6s)
+        (0.62, 0.08, 0.92),  # Pause bottom-left (0.6s)
+        (0.70, 0.50, 0.50),  # Glide back through center
+        (0.78, 0.50, 0.08),  # Slow vertical glide up to top-center
+        (0.81, 0.50, 0.08),  # Pause top-center (0.6s)
+        (0.93, 0.50, 0.92),  # Slow vertical centerline sweep -> bottom-center (2.4s)
+        (0.96, 0.50, 0.92),  # Pause bottom-center (0.6s)
+        (1.00, 0.50, 0.50),  # Return to center
     ]
 
 
@@ -2679,8 +2683,8 @@ def run_eye_pursuit_calibration_tui(
     *,
     is_daemon_running_fn: Callable[[str], bool] | None = None,
     base_dir: Path | str | None = None,
-    settle_seconds: float = 0.75,
-    pursuit_seconds: float = 9.5,
+    settle_seconds: float = 1.5,
+    pursuit_seconds: float = 20.0,
     hold_done_seconds: float = 0.65,
     lag_seconds: float = 0.10,
     stream: Any = None,
@@ -2730,6 +2734,7 @@ def run_eye_pursuit_calibration_tui(
         out.flush()
 
     direct_proc: Any = None
+    direct_out_fh: Any = None
     temp_dir: tempfile.TemporaryDirectory[str] | None = None
     stream_started = False
 
@@ -2761,10 +2766,11 @@ def run_eye_pursuit_calibration_tui(
                 cam = str(eye_cfg.get("camera") or "").strip()
                 if cam:
                     cmd.extend(["--camera", cam])
+                direct_out_fh = active_stream_path.open("a", encoding="utf-8", buffering=1)
                 direct_proc = subprocess.Popen(
                     cmd,
                     stdin=subprocess.DEVNULL,
-                    stdout=active_stream_path.open("a", encoding="utf-8", buffering=1),
+                    stdout=direct_out_fh,
                     stderr=subprocess.DEVNULL,
                     text=True,
                     encoding="utf-8",
@@ -2923,6 +2929,11 @@ def run_eye_pursuit_calibration_tui(
                     direct_proc.stdout.close()
                 except Exception:
                     pass
+        if direct_out_fh is not None:
+            try:
+                direct_out_fh.close()
+            except Exception:
+                pass
         if temp_dir is not None:
             try:
                 temp_dir.cleanup()

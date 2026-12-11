@@ -714,7 +714,7 @@ class TestPetEyeCLI(unittest.TestCase):
                 # 7. --tui closes its own floating pane on exit even when cancelled
                 with (
                     mock.patch.dict(os.environ, {"ZELLIJ_PANE_ID": "25"}, clear=False),
-                    mock.patch("mogmux.pet.run_eye_calibration_tui", return_value=1),
+                    mock.patch("mogmux.pet.run_eye_pursuit_calibration_tui", return_value=1),
                     mock.patch("mogmux.pet.close_pane") as mock_close,
                 ):
                     rc = cmd_pet(parser.parse_args(["eye", "calibrate", "--tui", "-s", "demo"]))
@@ -1358,6 +1358,13 @@ class TestPetEyeCLI(unittest.TestCase):
         self.assertGreater(max(p[0] for p in sampled), 0.90)
         self.assertLess(min(p[1] for p in sampled), 0.10)
         self.assertGreater(max(p[1] for p in sampled), 0.90)
+        pct_steps = [evaluate_pursuit_path(i / 100.0) for i in range(101)]
+        max_step = max(
+            ((pct_steps[i + 1][0] - pct_steps[i][0]) ** 2 + (pct_steps[i + 1][1] - pct_steps[i][1]) ** 2) ** 0.5
+            for i in range(100)
+        )
+        self.assertLess(max_step, 0.16)
+        self.assertEqual(evaluate_pursuit_path(0.13), evaluate_pursuit_path(0.14))
 
         # 2. Pursuit TUI frame renders glowing orb, trail, progress bar, and disclaimer
         frame = render_pursuit_frame(
