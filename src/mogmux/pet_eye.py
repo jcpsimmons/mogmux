@@ -2597,6 +2597,11 @@ def render_pursuit_frame(
         if cy < usable_bot:
             parts.append(f"\x1b[{cy + 1};{cx}H{black_bg}{halo_color}·\x1b[0m")
     parts.append(f"\x1b[{cy};{cx}H{black_bg}{core_color}◉\x1b[0m")
+    if not done and w >= 24 and usable_h >= 4:
+        cue = "FOLLOW ME WITH YOUR EYES"[: max(1, w - 2)]
+        cue_row = cy + 2 if (cy + 2) <= usable_bot else max(usable_top, cy - 2)
+        cue_col = max(2, min(w - len(cue), cx - len(cue) // 2))
+        parts.append(f"\x1b[{cue_row};{cue_col}H{black_bg}\x1b[1;38;2;210;245;255m{cue}\x1b[0m")
 
     parts.append(_center_text(1, disclaimer, w, "\x1b[1;38;2;255;196;64m"))
 

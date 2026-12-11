@@ -1377,7 +1377,10 @@ class TestPetEyeCLI(unittest.TestCase):
         )
         self.assertIn(EYE_CALIBRATION_DISCLAIMER, frame)
         self.assertIn("◉", frame)
+        self.assertIn("FOLLOW ME WITH YOUR EYES", frame)
         self.assertIn("50%", frame)
+        done_frame = render_pursuit_frame(100, 30, progress=1.0, done=True)
+        self.assertNotIn("FOLLOW ME WITH YOUR EYES", done_frame)
 
         # 3. Topbar line renders hotkey strip cleanly without wrapping
         wide = render_eye_topbar_line(120, mode="focus", rec=True, engine="sota")
