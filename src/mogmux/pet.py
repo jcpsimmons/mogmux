@@ -1240,7 +1240,9 @@ def run_pet_daemon(
     last_click_count: int | None = None
     gaze_focus_tracker = GazePaneFocusTracker(dwell_seconds=0.28, cooldown_seconds=0.22)
     styled_focus_pane: str | None = None
+    last_focus_center: tuple[float, float] | None = None
     eye_theme_active = False
+    last_theme_retry_ts = -10.0
     eye_topbar_pane_id: str | None = None
     last_eye_topbar_ts = -10.0
     eye_spawned_fps: float | None = None
@@ -1257,11 +1259,18 @@ def run_pet_daemon(
         styled_focus_pane = pane_norm
 
     def _set_eye_theme(active: bool) -> None:
-        nonlocal eye_theme_active
+        nonlocal eye_theme_active, last_theme_retry_ts
         if active == eye_theme_active:
             return
-        set_session_theme_mode(session, "light" if active else "dark")
-        eye_theme_active = active
+        if active:
+            if spawn_eye_fn is None and (now - last_theme_retry_ts) < 5.0:
+                return
+            last_theme_retry_ts = now
+            if set_session_theme_mode(session, "light"):
+                eye_theme_active = True
+        else:
+            set_session_theme_mode(session, "dark")
+            eye_theme_active = False
 
     def _sync_eye_topbar(show: bool) -> None:
         nonlocal eye_topbar_pane_id, last_eye_topbar_ts, last_panes_ts
@@ -1675,6 +1684,7 @@ def run_pet_daemon(
                     last_click_count = None
                     eye_follow_x = None
                     eye_follow_y = None
+                    last_focus_center = None
                     gaze_stabilizer.reset()
                     gaze_focus_tracker.reset()
                     _set_focus_border(None)
@@ -1860,6 +1870,7 @@ def run_pet_daemon(
                 payload["eye_reticle"] = eye_mode == "focus"
                 if eye_mode != "focus":
                     gaze_focus_tracker.reset()
+                    last_focus_center = None
                     _set_focus_border(None)
                 if latest_eye is not None:
                     payload["eye_gaze_x"] = round(float(latest_eye.get("gaze_x", 0.0)), 4)
@@ -1899,11 +1910,11 @@ def run_pet_daemon(
                             current_focused_id=cur_focused,
                         )
                         if hit_rect is not None:
-                            pcx = hit_rect[0] + hit_rect[2] * 0.5
-                            pcy = hit_rect[1] + hit_rect[3] * 0.5
-                            snap_w = 0.65 if dwell >= 0.99 else 0.40
-                            target_fx = round(target_fx + (pcx - target_fx) * snap_w, 1)
-                            target_fy = round(target_fy + (pcy - target_fy) * snap_w, 1)
+                            target_fx = round(hit_rect[0] + hit_rect[2] * 0.5, 1)
+                            target_fy = round(hit_rect[1] + hit_rect[3] * 0.5, 1)
+                            last_focus_center = (target_fx, target_fy)
+                        elif last_focus_center is not None:
+                            target_fx, target_fy = last_focus_center
                         payload["x"] = target_fx
                         payload["y"] = target_fy
                         payload["eye_dwell"] = round(dwell, 3)
@@ -1942,6 +1953,7 @@ def run_pet_daemon(
                 payload["eye_rec"] = False
                 payload["eye_reticle"] = False
                 gaze_focus_tracker.reset()
+                last_focus_center = None
                 _set_focus_border(None)
 
             if (cal_stream_path is not None and now <= cal_stream_until) or calibrating_until > now:

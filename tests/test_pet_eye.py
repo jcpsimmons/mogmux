@@ -631,6 +631,10 @@ class TestPetEyeCLI(unittest.TestCase):
         # 2. Frame renderer paints true black screen, centered X, and fullscreen disclaimer
         frame = render_calibration_frame(80, 24, progress=0.5)
         self.assertIn("\x1b[48;2;0;0;0m", frame)
+        self.assertTrue(frame.startswith("\x1b[?2026h"))
+        self.assertTrue(frame.endswith("\x1b[?2026l"))
+        self.assertNotIn("\x1b[2J", frame)
+        self.assertEqual(frame.count("\x1b[1;1H"), 1)
         self.assertIn(EYE_CALIBRATION_DISCLAIMER, frame)
         self.assertIn("██         ██", frame)
         self.assertIn("50%", frame)
@@ -1163,9 +1167,9 @@ class TestPetEyeCLI(unittest.TestCase):
                     )
                 self.assertEqual(rc, 0)
                 sent = [json.loads(line) for line in fake_overlay.stdin.lines]
-                # Pane-centroid snap pulls (600, 160) 40% toward (750, 400) -> (660, 256)
-                self.assertGreater(sent[0]["x"], 600.0)
-                self.assertGreater(sent[0]["y"], 160.0)
+                # Reticle locks 100% to exact pane center (750, 400) with zero raw gaze jitter
+                self.assertEqual(sent[0]["x"], 750.0)
+                self.assertEqual(sent[0]["y"], 400.0)
                 # Click on iter 1 fitted and persisted a 10-D cal_model
                 persisted = load_pet_eye_config("demo")
                 self.assertIsNotNone(persisted["cal_model"])
@@ -1375,6 +1379,10 @@ class TestPetEyeCLI(unittest.TestCase):
             target_ny=0.2,
             trail=[(0.82, 0.2), (0.86, 0.2)],
         )
+        self.assertTrue(frame.startswith("\x1b[?2026h"))
+        self.assertTrue(frame.endswith("\x1b[?2026l"))
+        self.assertNotIn("\x1b[2J", frame)
+        self.assertEqual(frame.count("\x1b[1;1H"), 1)
         self.assertIn(EYE_CALIBRATION_DISCLAIMER, frame)
         self.assertIn("◉", frame)
         self.assertIn("FOLLOW ME WITH YOUR EYES", frame)

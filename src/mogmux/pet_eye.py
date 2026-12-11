@@ -1990,7 +1990,8 @@ def render_calibration_frame(
 
     if h > bar_row:
         parts.append(_center_text(h, "Esc / q to cancel  •  Enter to skip wait", w, "\x1b[38;2;120;135;155m"))
-    return "".join(parts)
+    parts.append("\x1b[?2026l")
+    return "\x1b[?2026h" + "".join(parts)
 
 
 def _poll_tui_key(stdin_fd: int | None, timeout: float) -> str | None:
@@ -2621,10 +2622,24 @@ def render_pursuit_frame(
     tny = _clamp(float(target_ny), 0.02, 0.98)
 
     black_bg = "\x1b[48;2;0;0;0m"
-    blank_row = " " * w
-    parts: list[str] = ["\x1b[H"]
-    for r in range(1, h + 1):
-        parts.append(f"\x1b[{r};1H{black_bg}{blank_row}")
+    chars: list[list[str]] = [[" "] * w for _ in range(h)]
+    styles: list[list[str]] = [[black_bg] * w for _ in range(h)]
+
+    def _put(row1: int, col1: int, text: str, style: str) -> None:
+        r0 = row1 - 1
+        if r0 < 0 or r0 >= h:
+            return
+        c_start = col1 - 1
+        for idx, ch in enumerate(text):
+            c0 = c_start + idx
+            if 0 <= c0 < w:
+                chars[r0][c0] = ch
+                styles[r0][c0] = style
+
+    def _put_center(row1: int, text: str, style: str) -> None:
+        clipped = text[: max(1, w - 2)]
+        col1 = max(1, (w - len(clipped)) // 2 + 1)
+        _put(row1, col1, clipped, style)
 
     usable_top = 2
     usable_bot = max(usable_top + 1, h - 3)
@@ -2639,34 +2654,34 @@ def render_pursuit_frame(
         r_c = int(round(75 + 140 * fade))
         g_c = int(round(20 + 30 * fade))
         b_c = int(round(65 + 100 * fade))
-        parts.append(f"\x1b[{ty};{tx}H{black_bg}\x1b[38;2;{r_c};{g_c};{b_c}m•\x1b[0m")
+        _put(ty, tx, "•", f"{black_bg}\x1b[38;2;{r_c};{g_c};{b_c}m")
 
     cx = max(1, min(w, int(round(tnx * (w - 1))) + 1))
     cy = max(usable_top, min(usable_bot, usable_top + int(round(tny * usable_h))))
-    halo_color = "\x1b[1;38;2;0;255;165m" if done else "\x1b[1;38;2;255;62;181m"
-    core_color = "\x1b[1;38;2;255;255;255m"
+    halo_style = f"{black_bg}\x1b[1;38;2;0;255;165m" if done else f"{black_bg}\x1b[1;38;2;255;62;181m"
+    core_style = f"{black_bg}\x1b[1;38;2;255;255;255m"
     if w >= 24 and usable_h >= 3:
         if cx > 1:
-            parts.append(f"\x1b[{cy};{cx - 1}H{black_bg}{halo_color}⟨\x1b[0m")
+            _put(cy, cx - 1, "⟨", halo_style)
         if cx < w:
-            parts.append(f"\x1b[{cy};{cx + 1}H{black_bg}{halo_color}⟩\x1b[0m")
+            _put(cy, cx + 1, "⟩", halo_style)
         if cy > usable_top:
-            parts.append(f"\x1b[{cy - 1};{cx}H{black_bg}{halo_color}·\x1b[0m")
+            _put(cy - 1, cx, "·", halo_style)
         if cy < usable_bot:
-            parts.append(f"\x1b[{cy + 1};{cx}H{black_bg}{halo_color}·\x1b[0m")
-    parts.append(f"\x1b[{cy};{cx}H{black_bg}{core_color}◉\x1b[0m")
+            _put(cy + 1, cx, "·", halo_style)
+    _put(cy, cx, "◉", core_style)
     if not done and w >= 24 and usable_h >= 4:
         cue = "FOLLOW ME WITH YOUR EYES"[: max(1, w - 2)]
         cue_row = cy + 2 if (cy + 2) <= usable_bot else max(usable_top, cy - 2)
         cue_col = max(2, min(w - len(cue), cx - len(cue) // 2))
-        parts.append(f"\x1b[{cue_row};{cue_col}H{black_bg}\x1b[1;38;2;210;245;255m{cue}\x1b[0m")
+        _put(cue_row, cue_col, cue, f"{black_bg}\x1b[1;38;2;210;245;255m")
 
-    parts.append(_center_text(1, disclaimer, w, "\x1b[1;38;2;255;196;64m"))
+    _put_center(1, disclaimer, f"{black_bg}\x1b[1;38;2;255;196;64m")
 
     status_label = status or ("CALIBRATED ★" if done else "FOLLOW THE GLOWING ORB")
-    status_color = "\x1b[1;38;2;0;255;156m" if done else "\x1b[1;38;2;0;245;255m"
+    status_color = f"{black_bg}\x1b[1;38;2;0;255;156m" if done else f"{black_bg}\x1b[1;38;2;0;245;255m"
     status_row = max(2, h - 2)
-    parts.append(_center_text(status_row, status_label, w, status_color))
+    _put_center(status_row, status_label, status_color)
 
     bar_width = max(12, min(48, w - 16))
     filled = int(round(bar_width * prog))
@@ -2674,10 +2689,27 @@ def render_pursuit_frame(
     pct = int(round(prog * 100.0))
     bar_text = f"[{bar}] {pct:3d}%"
     bar_row = max(2, h - 1)
-    parts.append(_center_text(bar_row, bar_text, w, "\x1b[1;38;2;255;62;181m"))
+    _put_center(bar_row, bar_text, f"{black_bg}\x1b[1;38;2;255;62;181m")
 
-    hint_row = h
-    parts.append(_center_text(hint_row, "Esc / q  CANCEL", w, "\x1b[38;2;140;140;140m"))
+    _put_center(h, "Esc / q  CANCEL", f"{black_bg}\x1b[38;2;140;140;140m")
+
+    # Single atomic synchronized pass row-by-row (no blank-then-overwrite flicker)
+    parts: list[str] = ["\x1b[?2026h\x1b[H"]
+    for r0 in range(h):
+        parts.append(f"\x1b[{r0 + 1};1H")
+        row_chars = chars[r0]
+        row_styles = styles[r0]
+        c0 = 0
+        while c0 < w:
+            st = row_styles[c0]
+            c1 = c0 + 1
+            while c1 < w and row_styles[c1] == st:
+                c1 += 1
+            parts.append(st)
+            parts.append("".join(row_chars[c0:c1]))
+            c0 = c1
+        parts.append("\x1b[0m")
+    parts.append("\x1b[?2026l")
     return "".join(parts)
 
 
@@ -2819,6 +2851,8 @@ def run_eye_pursuit_calibration_tui(
             stdin_fd = None
             saved_termios = None
 
+    last_frame = [""]
+
     def _draw(
         progress: float,
         target_nx: float,
@@ -2839,6 +2873,9 @@ def run_eye_pursuit_calibration_tui(
             status=status,
             done=done,
         )
+        if frame == last_frame[0]:
+            return
+        last_frame[0] = frame
         out.write(frame)
         out.flush()
 

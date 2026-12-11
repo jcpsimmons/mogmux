@@ -69,9 +69,12 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
         self.assertIn("support_kitty_graphics_protocol true", full)
         self.assertIn("mogmux_eye {", full)
         self.assertIn("frame_selected {", full)
+        self.assertIn("frame_highlight {", full)
         self.assertIn("255 62 181", full)
+        self.assertNotIn("green 0 255 102", full)
         self.assertIn('theme_dark "default"', full)
         self.assertIn('theme_light "mogmux_eye"', full)
+        self.assertIn('explicit_theme_hue "dark"', full)
         self.assertIn('shared_except "locked" {', full)
         for key, subcmd in (
             ("Alt Shift n", "next"),
