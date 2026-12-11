@@ -1455,6 +1455,132 @@ class TestPetEyeCLI(unittest.TestCase):
                 self.assertEqual(len(saved["cal_anchors"]), 16)
                 self.assertEqual(len(saved["cal_anchors"][0]["features"]), 10)
 
+    def test_y_axis_stabilizer_auto_lag_and_axis_aware_ridge(self) -> None:
+        # 1. Axis-aware 15-D ridge keeps cross-axis X weights small in wy while fitting Y-curvature
+        pairs = []
+        for idx in range(36):
+            ax = -0.6 + (idx % 6) * 0.24
+            ay = -0.5 + (idx // 6) * 0.20
+            # Include slight correlation between X and head pose to stress cross-axis leakage
+            f = [
+                ax * 0.8,
+                ay * 0.7,
+                -ax * 0.4,
+                -ay * 0.3,
+                ax * 0.35,
+                -ay * 0.25,
+                ax * 0.30,
+                -ay * 0.20,
+                ax * 0.15 + ay * 0.05,
+                ay * 0.12 + ax * 0.02,
+            ]
+            fv = expand_eye_features(f)
+            tnx = max(0.05, min(0.95, 0.5 + 0.45 * fv[0] + 0.15 * fv[4]))
+            tny = max(0.05, min(0.95, 0.5 + 0.45 * fv[1] - 0.15 * fv[5] + 0.50 * fv[10]))
+            pairs.append((fv, tnx, tny))
+        model, fit_err = fit_feature_calibration(pairs, ridge=0.45)
+        self.assertLess(fit_err, 0.02)
+        self.assertLess(abs(model["wy"][1]), 0.08)
+        self.assertLess(abs(model["wy"][3]), 0.08)
+        self.assertGreater(abs(model["wy"][11]), 0.10)
+
+        # 2. Auto-lag estimation recovers 250ms lag & trims poisoned startup outliers from anchors
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                stream_file = Path(tmp) / "autolag_stream.jsonl"
+                clock = [200.0]
+                sweep_dur = 4.0
+                true_lag = 0.25
+
+                def _sleep_emit(sec: float) -> None:
+                    clock[0] += sec
+                    t_now = clock[0]
+                    elapsed = t_now - 200.0
+                    if elapsed < 0.25:
+                        # Poisoned gaze jump while eyes snap from text prompt
+                        f = [3.5, -3.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+                        gx, gy = 1.0, -1.0
+                    else:
+                        frac_lag = max(0.0, min(1.0, (t_now - true_lag - 200.0) / sweep_dur))
+                        tx, ty = evaluate_pursuit_path(frac_lag)
+                        dx = (tx - 0.5) / 0.45
+                        dy = (ty - 0.5) / 0.40
+                        f = [
+                            dx * 0.9,
+                            dy * 0.8 - 0.14 * (dy ** 2),
+                            -dx * 0.4,
+                            -dy * 0.3,
+                            dx * 0.3,
+                            -dy * 0.25,
+                            dx * 0.35,
+                            -dy * 0.2,
+                            0.0,
+                            0.0,
+                        ]
+                        gx, gy = tx * 2.0 - 1.0, 1.0 - ty * 2.0
+                    row = {
+                        "ts": t_now,
+                        "detected": True,
+                        "gaze_x": gx,
+                        "gaze_y": gy,
+                        "left_ear": 0.3,
+                        "right_ear": 0.3,
+                        "blink": False,
+                        "features": f,
+                    }
+                    with stream_file.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps(row) + "\n")
+
+                tui_out = io.StringIO()
+                rc = run_eye_pursuit_calibration_tui(
+                    "demo",
+                    is_daemon_running_fn=lambda _s: True,
+                    settle_seconds=0.0,
+                    pursuit_seconds=sweep_dur,
+                    hold_done_seconds=0.0,
+                    lag_seconds=0.10,
+                    auto_lag=True,
+                    stream=tui_out,
+                    start_stream_fn=lambda _s, _p: None,
+                    stop_stream_fn=lambda _s: None,
+                    stream_path=stream_file,
+                    clock_fn=lambda: clock[0],
+                    sleep_fn=_sleep_emit,
+                )
+                self.assertEqual(rc, 0)
+                self.assertIn("lag 250ms", tui_out.getvalue())
+                saved = load_pet_eye_config("demo")
+                self.assertEqual(len(saved["cal_anchors"]), 16)
+                self.assertTrue(all(abs(a["features"][0]) < 2.0 for a in saved["cal_anchors"]))
+
+                # Evaluate prediction accuracy at top/bottom centerline (dy = -1.0 and +1.0)
+                for ty_chk in (0.10, 0.90):
+                    dy = (ty_chk - 0.5) / 0.40
+                    f_chk = [0.0, dy * 0.8 - 0.14 * (dy ** 2), 0.0, -dy * 0.3, 0.0, -dy * 0.25, 0.0, -dy * 0.2, 0.0, 0.0]
+                    _, _, _px, py = apply_calibration(0.0, 0.0, saved, features=f_chk)
+                    self.assertLess(abs(py - ty_chk), 0.06)
+
+        # 3. Anisotropic GazeStabilizer: 5-frame Y median rejects 2-frame vertical eyelid spikes
+        stab = GazeStabilizer()
+        stab.step(0.50, 0.50, 1.00)
+        stab.step(0.50, 0.50, 1.04)
+        ax0, ay0 = stab.step(0.50, 0.50, 1.08)
+        self.assertEqual((ax0, ay0), (0.50, 0.50))
+        # Two-frame vertical eyelid spike -> rejected by 5-frame Y median
+        stab.step(0.50, 0.88, 1.12)
+        _, y_sp = stab.step(0.50, 0.88, 1.16)
+        self.assertEqual(y_sp, 0.50)
+        # Return to steady + gentle vertical drift within elliptical Y deadband stays locked
+        stab.step(0.50, 0.50, 1.20)
+        stab.step(0.50, 0.55, 1.24)
+        _, y_drift = stab.step(0.50, 0.56, 1.28)
+        self.assertLess(abs(y_drift - 0.50), 0.04)
+        # Sustained 3-frame vertical saccade breaks through cleanly
+        stab.step(0.50, 0.88, 1.32)
+        stab.step(0.50, 0.88, 1.36)
+        _, y_sac = stab.step(0.50, 0.88, 1.40)
+        self.assertGreater(y_sac, 0.65)
+
 
 if __name__ == "__main__":
     unittest.main()

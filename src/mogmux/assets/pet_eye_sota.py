@@ -406,7 +406,13 @@ def _rot_mat_to_euler(mat) -> tuple[float, float, float]:
     )
 
 
-def _iris_corner_offset(landmarks, corner_a: int, corner_b: int, iris_idx: int) -> tuple[float, float]:
+def _iris_corner_offset(
+    landmarks,
+    corner_a: int,
+    corner_b: int,
+    iris_idx: int,
+    iod: float | None = None,
+) -> tuple[float, float]:
     ax, ay = float(landmarks[corner_a].x), float(landmarks[corner_a].y)
     bx, by = float(landmarks[corner_b].x), float(landmarks[corner_b].y)
     ix, iy = float(landmarks[iris_idx].x), float(landmarks[iris_idx].y)
@@ -422,7 +428,9 @@ def _iris_corner_offset(landmarks, corner_a: int, corner_b: int, iris_idx: int) 
     dx_eye = ix - mid_x
     dy_eye = iy - mid_y
     rel_x = (dx_eye * ux + dy_eye * uy) / (w * 0.25)
-    rel_y = (dx_eye * vx + dy_eye * vy) / (w * 0.14)
+    # Use symmetric inter-ocular distance (IOD) for vertical scale to avoid yaw foreshortening
+    denom_y = (float(iod) * 0.042) if (iod is not None and float(iod) > 1e-4) else (w * 0.14)
+    rel_y = (dx_eye * vx + dy_eye * vy) / max(1e-5, denom_y)
     return (_clamp(rel_x, -1.5, 1.5), _clamp(rel_y, -1.5, 1.5))
 
 
@@ -495,6 +503,8 @@ def _run_capture_loop(args: argparse.Namespace, models_dir: Path) -> int:
     ox_filt = _OneEuro(1.2, 0.4)
     oy_filt = _OneEuro(1.2, 0.4)
     oz_filt = _OneEuro(0.9, 0.25)
+    pitch_filt = _OneEuro(1.8, 1.6)
+    iris_y_filt = _OneEuro(1.6, 1.2)
 
     stop_flag = [False]
 
@@ -613,7 +623,9 @@ def _run_capture_loop(args: argparse.Namespace, models_dir: Path) -> int:
                         bs[str(item.category_name)] = float(item.score)
                 blink_l = bs.get("eyeBlinkLeft", 0.0)
                 blink_r = bs.get("eyeBlinkRight", 0.0)
-                is_blink = (blink_l > 0.45 and blink_r > 0.45) or max(blink_l, blink_r) > 0.62
+                max_blink = max(blink_l, blink_r)
+                is_blink = (blink_l > 0.45 and blink_r > 0.45) or max_blink > 0.62
+                partial_blink = max_blink > 0.30
                 wink = None
                 if not is_blink:
                     if blink_l > 0.48 and blink_r < 0.25:
@@ -632,15 +644,19 @@ def _run_capture_loop(args: argparse.Namespace, models_dir: Path) -> int:
 
                 # Sub-pixel iris offset inside both eye contours (468..477 when iris landmarks present)
                 if len(lms) >= 478:
-                    ix1, iy1 = _iris_corner_offset(lms, 33, 133, 468)
-                    ix2, iy2 = _iris_corner_offset(lms, 362, 263, 473)
+                    iod = math.hypot(
+                        float(lms[263].x) - float(lms[33].x),
+                        float(lms[263].y) - float(lms[33].y),
+                    )
+                    ix1, iy1 = _iris_corner_offset(lms, 33, 133, 468, iod=iod)
+                    ix2, iy2 = _iris_corner_offset(lms, 362, 263, 473, iod=iod)
                     cur_iris_x = (ix1 + ix2) * 0.5
                     cur_iris_y = (iy1 + iy2) * 0.5
                 else:
                     cur_iris_x, cur_iris_y = 0.0, 0.0
 
-                if is_blink:
-                    freeze_frames = 2
+                if is_blink or partial_blink:
+                    freeze_frames = 3
                 elif freeze_frames > 0:
                     freeze_frames -= 1
                 else:
@@ -649,13 +665,14 @@ def _run_capture_loop(args: argparse.Namespace, models_dir: Path) -> int:
                     last_good_iris = (cur_iris_x, cur_iris_y)
                     last_good_blend = (blend_x, blend_y)
 
+                t_now = time.monotonic()
                 yaw_rad = last_good_yaw
-                pitch_rad = last_good_pitch
-                iris_x, iris_y = last_good_iris
+                pitch_rad = pitch_filt.filter(last_good_pitch, t_now)
+                iris_x = last_good_iris[0]
+                iris_y = iris_y_filt.filter(last_good_iris[1], t_now)
                 bx_use, by_use = last_good_blend
 
                 # Head pose & metric 3D eye-bridge origin (cm)
-                t_now = time.monotonic()
                 if res.facial_transformation_matrixes:
                     mat = res.facial_transformation_matrixes[0]
                     h_yaw_rad, h_pitch_rad, h_roll_rad = _rot_mat_to_euler(mat)

@@ -556,9 +556,13 @@ class KalmanFilter2D:
         process_noise: float = 0.45,
         meas_noise: float = 0.012,
         saccade_jump: float = 0.14,
+        meas_noise_y: float | None = None,
     ) -> None:
         self.process_noise = max(1e-4, float(process_noise))
         self.meas_noise = max(1e-5, float(meas_noise))
+        self.meas_noise_y = (
+            self.meas_noise if meas_noise_y is None else max(1e-5, float(meas_noise_y))
+        )
         self.saccade_jump = max(0.01, float(saccade_jump))
         self._t_prev: float | None = None
         # Per-axis state: [pos, vel] and 2x2 covariance
@@ -628,14 +632,16 @@ class KalmanFilter2D:
         dt = max(1e-3, min(0.5, now - self._t_prev))
         self._t_prev = now
         jump = math.hypot(mx - self._x[0], my - self._y[0])
-        r_eff = self.meas_noise * (0.08 if jump >= self.saccade_jump else 1.0)
-        fx = self._step_axis(self._x, self._px, mx, dt, r_eff)
-        fy = self._step_axis(self._y, self._py, my, dt, r_eff)
+        scale = 0.08 if jump >= self.saccade_jump else 1.0
+        r_eff_x = self.meas_noise * scale
+        r_eff_y = self.meas_noise_y * scale
+        fx = self._step_axis(self._x, self._px, mx, dt, r_eff_x)
+        fy = self._step_axis(self._y, self._py, my, dt, r_eff_y)
         return (fx, fy)
 
 
 class GazeStabilizer:
-    """3-frame median + Kalman + 2-frame I-VT saccade gate + fixation deadband."""
+    """Anisotropic 3/5-frame median + Kalman + 2-frame I-VT saccade gate + elliptical deadband."""
 
     def __init__(
         self,
@@ -644,12 +650,24 @@ class GazeStabilizer:
         process_noise: float = 0.22,
         meas_noise: float = 0.025,
         saccade_jump: float = 0.18,
+        *,
+        deadband_y: float | None = None,
+        meas_noise_y: float | None = None,
+        y_median_window: int = 5,
     ) -> None:
         self.deadband_radius = max(0.0, float(deadband_radius))
+        self.deadband_y = (
+            max(self.deadband_radius, self.deadband_radius * 1.38)
+            if deadband_y is None
+            else max(0.0, float(deadband_y))
+        )
+        self.y_median_window = max(3, int(y_median_window))
         self.ivt_vel_thresh = max(0.01, float(ivt_vel_thresh))
+        eff_meas_y = (float(meas_noise) * 2.2) if meas_noise_y is None else float(meas_noise_y)
         self.kalman = KalmanFilter2D(
             process_noise=process_noise,
             meas_noise=meas_noise,
+            meas_noise_y=eff_meas_y,
             saccade_jump=saccade_jump,
         )
         self._anchor: tuple[float, float] | None = None
@@ -669,11 +687,12 @@ class GazeStabilizer:
         self._saccade_streak = 0
 
     @staticmethod
-    def _median3(buf: list[float]) -> float:
+    def _median(buf: list[float]) -> float:
         s = sorted(buf)
-        if len(s) == 2:
-            return (s[0] + s[1]) * 0.5
-        return s[len(s) // 2]
+        mid = len(s) // 2
+        if len(s) % 2 == 0:
+            return (s[mid - 1] + s[mid]) * 0.5
+        return s[mid]
 
     def step(self, raw_nx: float, raw_ny: float, t: float | None = None) -> tuple[float, float]:
         now = float(t if t is not None else time.monotonic())
@@ -683,10 +702,11 @@ class GazeStabilizer:
         self._buf_x.append(rx)
         self._buf_y.append(ry)
         if len(self._buf_x) > 3:
-            self._buf_x.pop(0)
-            self._buf_y.pop(0)
-        mx = self._median3(self._buf_x)
-        my = self._median3(self._buf_y)
+            del self._buf_x[:-3]
+        if len(self._buf_y) > self.y_median_window:
+            del self._buf_y[: -self.y_median_window]
+        mx = self._median(self._buf_x)
+        my = self._median(self._buf_y)
 
         kx, ky = self.kalman.filter(mx, my, now)
         kx = _clamp(kx, 0.0, 1.0)
@@ -704,11 +724,22 @@ class GazeStabilizer:
         else:
             self._saccade_streak = 0
 
-        if (
-            self._anchor is None
-            or self._saccade_streak >= 2
-            or math.hypot(kx - self._anchor[0], ky - self._anchor[1]) > self.deadband_radius
-        ):
+        if self._anchor is None:
+            outside_deadband = True
+        elif self.deadband_radius > 0.0 and self.deadband_y > 0.0:
+            outside_deadband = (
+                math.hypot(
+                    (kx - self._anchor[0]) / self.deadband_radius,
+                    (ky - self._anchor[1]) / self.deadband_y,
+                )
+                > 1.0
+            )
+        else:
+            outside_deadband = (
+                math.hypot(kx - self._anchor[0], ky - self._anchor[1]) > self.deadband_radius
+            )
+
+        if self._anchor is None or self._saccade_streak >= 2 or outside_deadband:
             self._anchor = (kx, ky)
 
         return self._anchor
@@ -906,11 +937,38 @@ def fit_feature_calibration(
             ztx[i] += zi_w * float(tnx)
             zty[i] += zi_w * float(tny)
 
-    for j in range(d):
-        ztz[j + 1][j + 1] += penalties[j]
-
-    ux = _solve_linear_nxn(ztz, ztx)
-    uy = _solve_linear_nxn(ztz, zty)
+    if d == 15:
+        x_prim = {0, 2, 4, 6, 8}
+        y_prim = {1, 3, 5, 7, 9}
+        y_quad = {10, 11, 12}
+        xy_quad = {13, 14}
+        ztz_x = [list(row) for row in ztz]
+        ztz_y = [list(row) for row in ztz]
+        for j in range(d):
+            base_pen = penalties[j]
+            if j in x_prim:
+                px_pen = base_pen
+            elif j in xy_quad:
+                px_pen = base_pen * 3.0
+            else:
+                px_pen = base_pen * 8.0
+            if j in y_prim:
+                py_pen = base_pen
+            elif j in y_quad:
+                py_pen = base_pen * 3.0
+            elif j in xy_quad:
+                py_pen = base_pen * 4.5
+            else:
+                py_pen = base_pen * 8.0
+            ztz_x[j + 1][j + 1] += px_pen
+            ztz_y[j + 1][j + 1] += py_pen
+        ux = _solve_linear_nxn(ztz_x, ztx)
+        uy = _solve_linear_nxn(ztz_y, zty)
+    else:
+        for j in range(d):
+            ztz[j + 1][j + 1] += penalties[j]
+        ux = _solve_linear_nxn(ztz, ztx)
+        uy = _solve_linear_nxn(ztz, zty)
 
     def _unstd(u: list[float]) -> list[float]:
         coef = [u[j + 1] / stds[j] for j in range(d)]
@@ -2653,24 +2711,69 @@ def _lookup_target_at(
     return (x0 + (x1 - x0) * u, y0 + (y1 - y0) * u)
 
 
-def _trim_pursuit_outliers(
-    pairs: Sequence[tuple[list[float], float, float]],
+def _target_speed_at(
+    history: Sequence[tuple[float, float, float]],
+    query_ts: float,
+    window: float = 0.12,
+) -> float:
+    """Estimate instantaneous normalized target speed around ``query_ts``."""
+    half = max(0.01, float(window) * 0.5)
+    p0 = _lookup_target_at(history, query_ts - half)
+    p1 = _lookup_target_at(history, query_ts + half)
+    if p0 is None or p1 is None:
+        return 0.0
+    return math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / max(1e-3, 2.0 * half)
+
+
+def _estimate_pursuit_lag(
+    history: Sequence[tuple[float, float, float]],
+    samples: Sequence[tuple[float, list[float], list[float], float, float]],
     *,
-    trim_fraction: float = 0.15,
+    candidates: Sequence[float] = (0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35),
+    default_lag: float = 0.10,
+) -> float:
+    """Pick the camera-to-display pursuit lag minimizing ridge calibration error."""
+    if not history or len(samples) < 12:
+        return float(default_lag)
+    min_exp_d = min(len(s[2]) for s in samples)
+    best_lag = float(default_lag)
+    best_err = float("inf")
+    for cand in candidates:
+        pairs: list[tuple[list[float], float, float]] = []
+        for sample_t, _raw_f, exp_f, _gx, _gy in samples:
+            pos = _lookup_target_at(history, sample_t - float(cand))
+            if pos is not None:
+                pairs.append((exp_f[:min_exp_d], pos[0], pos[1]))
+        if len(pairs) < max(8, len(samples) // 2):
+            continue
+        _m, err = fit_feature_calibration(pairs, ridge=0.45)
+        if err < best_err - 1e-4 or (abs(err - best_err) <= 1e-4 and abs(cand - default_lag) < abs(best_lag - default_lag)):
+            best_err = err
+            best_lag = float(cand)
+    return best_lag
+
+
+def _trim_pursuit_outliers(
+    pairs: Sequence[tuple[Any, ...]],
+    *,
+    trim_fraction: float = 0.20,
     min_keep: int = 16,
-) -> list[tuple[list[float], float, float]]:
-    """Two-pass trim: remove highest-residual samples when enough data exists."""
+) -> list[tuple[Any, ...]]:
+    """Two-pass trim: remove highest-residual samples while preserving sample metadata."""
     pair_list = list(pairs)
     if len(pair_list) < min_keep:
         return pair_list
-    model, _ = fit_feature_calibration(pair_list, ridge=0.25)
+    feat_pairs = [(p[0], p[1], p[2]) for p in pair_list]
+    weights = [float(p[6]) for p in pair_list] if len(pair_list[0]) >= 7 else None
+    model, _ = fit_feature_calibration(feat_pairs, ridge=0.45, weights=weights)
     wx = model.get("wx") or []
     wy = model.get("wy") or []
     if len(wx) < 2 or len(wx) != len(wy):
         return pair_list
     need_d = min(len(wx) - 1, len(pair_list[0][0]))
     scored: list[tuple[float, int]] = []
-    for idx, (fv, tnx, tny) in enumerate(pair_list):
+    for idx, item in enumerate(pair_list):
+        fv, tnx, tny = item[0], float(item[1]), float(item[2])
         px = wx[0] + sum(wx[j + 1] * fv[j] for j in range(need_d))
         py = wy[0] + sum(wy[j + 1] * fv[j] for j in range(need_d))
         err = math.hypot(px - tnx, py - tny)
@@ -2692,6 +2795,7 @@ def run_eye_pursuit_calibration_tui(
     pursuit_seconds: float = 20.0,
     hold_done_seconds: float = 0.65,
     lag_seconds: float = 0.10,
+    auto_lag: bool = True,
     stream: Any = None,
     start_stream_fn: Callable[[str, Path], Any] | None = None,
     stop_stream_fn: Callable[[str], Any] | None = None,
@@ -2806,7 +2910,7 @@ def run_eye_pursuit_calibration_tui(
         sweep_end = sweep_start + sweep_dur
         history: list[tuple[float, float, float]] = [(sweep_start, 0.5, 0.5)]
         trail: list[tuple[float, float]] = []
-        raw_pairs: list[tuple[list[float], list[float], float, float, float, float]] = []
+        collected_samples: list[tuple[float, list[float], list[float], float, float]] = []
 
         def _collect_new_samples(now_mono: float) -> None:
             nonlocal byte_pos
@@ -2826,9 +2930,6 @@ def run_eye_pursuit_calibration_tui(
                 sample_t = float(s.get("ts") or now_mono)
                 if sample_t < sweep_start - 1.0 or sample_t > now_mono + 0.5:
                     sample_t = now_mono
-                pos = _lookup_target_at(history, sample_t - max(0.0, lag_seconds))
-                if pos is None:
-                    continue
                 f_len = 10 if len(feats) >= 10 else (8 if len(feats) >= 8 else 6)
                 raw_f = [float(v) for v in feats[:f_len]]
                 exp_f = expand_eye_features(raw_f, flip_x=flip_x, flip_y=flip_y)
@@ -2838,7 +2939,7 @@ def run_eye_pursuit_calibration_tui(
                     gx = -gx
                 if flip_y:
                     gy = -gy
-                raw_pairs.append((raw_f, exp_f, pos[0], pos[1], gx, gy))
+                collected_samples.append((sample_t, raw_f, exp_f, gx, gy))
 
         while True:
             now_t = now_fn()
@@ -2854,7 +2955,7 @@ def run_eye_pursuit_calibration_tui(
                 tx,
                 ty,
                 trail,
-                f"SMOOTH PURSUIT  •  FOLLOW THE GLOWING ORB ({len(raw_pairs)} samples)",
+                f"SMOOTH PURSUIT  •  FOLLOW THE GLOWING ORB ({len(collected_samples)} samples)",
             )
             if now_t >= sweep_end:
                 break
@@ -2867,43 +2968,73 @@ def run_eye_pursuit_calibration_tui(
 
         _collect_new_samples(now_fn())
 
-        if len(raw_pairs) < 4:
+        if len(collected_samples) < 4:
             _draw(1.0, 0.5, 0.5, (), "NO FACE SAMPLES CAPTURED — CHECK CAMERA PERMISSION", done=False)
             if hold_done_seconds > 0:
                 wait_fn(hold_done_seconds)
             return 1
 
-        min_raw_d = min(len(p[0]) for p in raw_pairs)
-        min_exp_d = min(len(p[1]) for p in raw_pairs)
-        clean_feat_pairs: list[tuple[list[float], float, float]] = [
-            (p[1][:min_exp_d], p[2], p[3]) for p in raw_pairs
-        ]
-        trimmed_pairs = _trim_pursuit_outliers(clean_feat_pairs, trim_fraction=0.15, min_keep=16)
+        # Trim initial fixation warm-up window when eyes are still snapping from prompt
+        warmup_cutoff = sweep_start + min(0.45, sweep_dur * 0.08)
+        post_warmup = [row for row in collected_samples if row[0] >= warmup_cutoff]
+        usable_samples = post_warmup if len(post_warmup) >= 12 else collected_samples
 
-        model, feat_err = fit_feature_calibration(trimmed_pairs)
-        affine_src = [(p[4], p[5], p[2], p[3]) for p in raw_pairs]
+        best_lag = (
+            _estimate_pursuit_lag(history, usable_samples, default_lag=max(0.0, lag_seconds))
+            if (auto_lag and len(usable_samples) >= 16)
+            else max(0.0, float(lag_seconds))
+        )
+
+        min_raw_d = min(len(row[1]) for row in usable_samples)
+        min_exp_d = min(len(row[2]) for row in usable_samples)
+        paired_items: list[tuple[list[float], float, float, list[float], float, float, float]] = []
+        for sample_t, raw_f, exp_f, gx, gy in usable_samples:
+            lagged_t = sample_t - best_lag
+            pos = _lookup_target_at(history, lagged_t)
+            if pos is None:
+                continue
+            spd = _target_speed_at(history, lagged_t)
+            weight = 3.0 if spd < 0.04 else 1.0
+            paired_items.append(
+                (exp_f[:min_exp_d], pos[0], pos[1], raw_f[:min_raw_d], gx, gy, weight)
+            )
+
+        if len(paired_items) < 4:
+            _draw(1.0, 0.5, 0.5, (), "NO FACE SAMPLES CAPTURED — CHECK CAMERA PERMISSION", done=False)
+            if hold_done_seconds > 0:
+                wait_fn(hold_done_seconds)
+            return 1
+
+        trimmed_items = _trim_pursuit_outliers(paired_items, trim_fraction=0.20, min_keep=16)
+
+        model, feat_err = fit_feature_calibration(
+            [(it[0], it[1], it[2]) for it in trimmed_items],
+            ridge=0.45,
+            weights=[it[6] for it in trimmed_items],
+        )
+        affine_src = [(it[4], it[5], it[1], it[2]) for it in trimmed_items]
         coeffs, _aff_err = fit_affine_calibration(affine_src)
 
-        anchor_count = min(16, len(raw_pairs))
+        anchor_count = min(16, len(trimmed_items))
         anchors: list[dict[str, Any]] = []
-        step_size = len(raw_pairs) / float(anchor_count)
+        step_size = len(trimmed_items) / float(anchor_count)
         for idx in range(anchor_count):
             lo = int(idx * step_size)
             hi = max(lo + 1, int((idx + 1) * step_size))
-            bucket = raw_pairs[lo:hi]
+            bucket = trimmed_items[lo:hi]
             med_feat = [
-                round(statistics.median(row[0][j] for row in bucket), 5)
+                round(statistics.median(row[3][j] for row in bucket), 5)
                 for j in range(min_raw_d)
             ]
-            med_nx = round(statistics.median(row[2] for row in bucket), 4)
-            med_ny = round(statistics.median(row[3] for row in bucket), 4)
+            med_nx = round(statistics.median(row[1] for row in bucket), 4)
+            med_ny = round(statistics.median(row[2] for row in bucket), 4)
             anchors.append({"features": med_feat, "nx": med_nx, "ny": med_ny})
 
         eye_cfg["cal_model"] = model
         eye_cfg["cal_affine"] = coeffs
         eye_cfg["cal_anchors"] = anchors
-        eye_cfg["cal_x"] = round(statistics.median(row[4] for row in raw_pairs), 5)
-        eye_cfg["cal_y"] = round(statistics.median(row[5] for row in raw_pairs), 5)
+        eye_cfg["cal_x"] = round(statistics.median(row[4] for row in trimmed_items), 5)
+        eye_cfg["cal_y"] = round(statistics.median(row[5] for row in trimmed_items), 5)
         save_pet_eye_config(session, eye_cfg, base_dir)
 
         _draw(
@@ -2911,7 +3042,7 @@ def run_eye_pursuit_calibration_tui(
             0.5,
             0.5,
             (),
-            f"CALIBRATED ★  ({len(trimmed_pairs)}/{len(raw_pairs)} samples · avg err {feat_err * 100.0:.1f}%)",
+            f"CALIBRATED ★  ({len(trimmed_items)}/{len(paired_items)} · lag {int(round(best_lag * 1000))}ms · err {feat_err * 100.0:.1f}%)",
             done=True,
         )
         if hold_done_seconds > 0:
