@@ -1589,6 +1589,56 @@ class TestPetEyeCLI(unittest.TestCase):
         _, y_sac = stab.step(0.50, 0.88, 1.40)
         self.assertGreater(y_sac, 0.65)
 
+    def test_eye_focus_locks_pane_while_extra_mouse_button_held(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                save_pet_eye_config("demo", {"mode": "focus", "record": False, "gain_x": 1.0, "gain_y": 1.0})
+                fake_overlay = _FakeOverlayProc()
+                eye_lines = [
+                    json.dumps({"detected": True, "gaze_x": 0.65, "gaze_y": 0.0, "blink": False, "ts": 1.0}),
+                    json.dumps({"detected": True, "gaze_x": 0.65, "gaze_y": 0.0, "blink": False, "ts": 1.4}),
+                ]
+                fake_eye = _FakeEyeProc(eye_lines)
+                panes = [
+                    {"id": "terminal_1", "pane_x": 0, "pane_y": 0, "pane_columns": 60, "pane_rows": 40, "is_focused": True, "is_plugin": False},
+                    {"id": "terminal_2", "pane_x": 60, "pane_y": 0, "pane_columns": 60, "pane_rows": 40, "is_focused": False, "is_plugin": False},
+                ]
+                win_rect = (0.0, 0.0, 1200.0, 800.0)
+                clock = [100.0]
+
+                def _advance_sleep(_sec: float) -> None:
+                    clock[0] += 0.40
+
+                with (
+                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=win_rect),
+                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("mogmux.pet.list_panes", return_value=panes),
+                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
+                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("mogmux.pet.focus_pane_id", return_value=True) as mock_focus,
+                    mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True),
+                    mock.patch("mogmux.pet.set_pane_border_style", return_value=True),
+                    mock.patch("mogmux.pet.set_session_theme_mode", return_value=True),
+                    mock.patch("mogmux.pet.get_left_click_count", return_value=1),
+                    mock.patch("mogmux.pet.is_mouse_button_down", side_effect=lambda b: b == 4),
+                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
+                    mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
+                ):
+                    rc = run_pet_daemon(
+                        "demo",
+                        DEFAULT_CONFIG,
+                        max_iterations=2,
+                        spawn_overlay_fn=lambda _p: fake_overlay,
+                        binary_path=Path("/fake/pet"),
+                        spawn_eye_fn=lambda _p, _cfg: fake_eye,
+                        eye_binary_path=Path("/fake/eye"),
+                    )
+
+                self.assertEqual(rc, 0)
+                mock_focus.assert_not_called()
+                sent = [json.loads(line) for line in fake_overlay.stdin.lines]
+                self.assertTrue(all(frame.get("eye_dwell") == 0.0 for frame in sent))
+
 
 if __name__ == "__main__":
     unittest.main()

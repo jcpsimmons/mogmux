@@ -917,6 +917,32 @@ def stop_mouse_daemon(session: str) -> bool:
     return not still_running
 
 
+def is_eye_focus_active(session: str) -> bool:
+    """Return True when CyberPet eye-tracking focus mode is actively running."""
+    eye_path = state_dir() / "pet" / f"{_safe_segment(session)}.eye.json"
+    if not eye_path.is_file():
+        return False
+    try:
+        raw = json.loads(eye_path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    if not isinstance(raw, dict) or str(raw.get("mode") or "off").strip().lower() != "focus":
+        return False
+    lock_path = state_dir() / f"pet-{_safe_segment(session)}.lock"
+    if not lock_path.exists():
+        return False
+    try:
+        with lock_path.open("a+", encoding="utf-8") as f:
+            try:
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            return False
+    except OSError:
+        return False
+
+
 def mouse_daemon_status(
     session: str,
     cfg: dict[str, Any] | None = None,
@@ -925,6 +951,7 @@ def mouse_daemon_status(
     effective_cfg = cfg if cfg is not None else load_config()
     running, pid = _probe_lock(session)
     hover_focus, wispr_auto_enter = load_mouse_flags(session, effective_cfg)
+    eye_focus_active = is_eye_focus_active(session)
     mouse_cfg = effective_cfg.get("mouse", {}) if isinstance(effective_cfg, dict) else {}
     raw_db = str(mouse_cfg.get("wispr_db_path") or DEFAULT_WISPR_DB_PATH)
     db_path = Path(raw_db).expanduser()
@@ -933,6 +960,7 @@ def mouse_daemon_status(
         "running": running,
         "pid": pid,
         "hover_focus": hover_focus,
+        "eye_focus_active": eye_focus_active,
         "wispr_auto_enter": wispr_auto_enter,
         "wispr_db_path": str(db_path),
         "wispr_db_exists": db_path.is_file(),
@@ -1151,6 +1179,7 @@ def run_mouse_daemon(
     last_left_clicks = get_left_click_count()
     hover_focus = bool(mouse_cfg.get("hover_focus", True))
     wispr_auto_enter = bool(mouse_cfg.get("wispr_auto_enter", True))
+    eye_focus_active = False
 
     iterations = 0
     try:
@@ -1159,8 +1188,9 @@ def run_mouse_daemon(
                 break
 
             now = time.monotonic()
-            if last_flags_ts < 0 or (now - last_flags_ts) >= 0.5:
+            if last_flags_ts < 0 or (now - last_flags_ts) >= 0.25:
                 hover_focus, wispr_auto_enter = load_mouse_flags(session, cfg)
+                eye_focus_active = is_eye_focus_active(session)
                 last_flags_ts = now
 
             if iterations > 0 and (now - last_session_ts) >= session_check_interval:
@@ -1188,7 +1218,7 @@ def run_mouse_daemon(
                 front_rect = get_frontmost_window_if_owner("WezTerm")
                 front_title = ""
 
-            if hover_focus and front_rect is not None:
+            if hover_focus and front_rect is not None and not eye_focus_active:
                 try:
                     mouse_pos = get_mouse_location()
                     if mouse_pos is None:
@@ -1327,6 +1357,15 @@ def run_mouse_daemon(
                                     last_hover_sound_pane_id = next_id
                 except Exception as exc:
                     log(f"[{session}] hover focus tick error: {exc!r}")
+            elif hover_focus and front_rect is not None and eye_focus_active:
+                prev_left_down = False
+                cur_clicks = get_left_click_count()
+                if cur_clicks is not None:
+                    last_left_clicks = cur_clicks
+                tracker.pending_pane_id = None
+                mouse_pos = get_mouse_location()
+                if mouse_pos is not None:
+                    tracker.last_mouse_pos = mouse_pos
             elif hover_focus and front_rect is None:
                 prev_left_down = False
                 cur_clicks = get_left_click_count()
@@ -1392,6 +1431,8 @@ def _emit_mouse_status(payload: dict[str, Any], use_json: bool, message: str | N
     state = "running" if payload.get("running") else "stopped"
     pid_part = f" (pid {payload['pid']})" if payload.get("pid") else ""
     hover_str = "on" if payload.get("hover_focus") else "off"
+    if payload.get("hover_focus") and payload.get("eye_focus_active"):
+        hover_str = "on (paused: eye focus active)"
     wispr_str = "on" if payload.get("wispr_auto_enter") else "off"
     db_state = "found" if payload.get("wispr_db_exists") else "missing"
     print(f"Mouse daemon ({payload.get('session')}): {state}{pid_part}")

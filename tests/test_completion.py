@@ -71,8 +71,40 @@ class CompletionParityTests(unittest.TestCase):
             "clear-at",
             "zoom-at",
             "clone-at",
+            "_mog_pet",
+            "_mog_pet_eye",
+            "calibrate",
+            "--static",
+            "--if-active",
+            "steer",
+            "audit",
         ):
             self.assertIn(needle, ZSH_COMPLETION)
+
+    def test_no_duplicate_local_state_or_top_level_cases(self) -> None:
+        # Re-declaring `local ... state line` inside the same Zsh function prints
+        # `state=(...)` / `line=(...)` to stdout and breaks zsh-autocomplete.
+        funcs = re.split(r"(?m)^([a-zA-Z0-9_]+\(\)\s*\{)", ZSH_COMPLETION)
+        for idx in range(1, len(funcs), 2):
+            header = funcs[idx]
+            body = funcs[idx + 1]
+            state_decls = re.findall(r"^\s*local\b[^\n]*\bstate\b", body, re.M)
+            self.assertLessEqual(
+                len(state_decls),
+                1,
+                f"Duplicate `local ... state` in {header}: {state_decls}",
+            )
+
+        # No duplicate top-level command cases inside `_mog()`
+        mog_body = ZSH_COMPLETION.split("_mog() {", 1)[1]
+        seen: set[str] = set()
+        dups: list[str] = []
+        for m in re.finditer(r"^\s{8}([a-z0-9_|-]+)\)", mog_body, re.M):
+            for pat in m.group(1).split("|"):
+                if pat in seen:
+                    dups.append(pat)
+                seen.add(pat)
+        self.assertEqual(dups, [], f"Duplicate top-level case branches: {dups}")
 
 
 if __name__ == "__main__":

@@ -29,6 +29,7 @@ from mogmux.mouse_daemon import (
     get_frontmost_window_if_owner,
     get_frontmost_window_info_if_owner,
     get_mouse_location,
+    is_eye_focus_active,
     is_mouse_button_down,
     load_mouse_flags,
     mouse_flags_path,
@@ -1074,6 +1075,79 @@ class FocusDisambiguationAndHoverDedupTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(hover_calls, [("hover", 2), ("hover", 1)])
+
+    def test_eye_focus_active_pauses_hover_and_extra_button_but_keeps_wispr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "Wispr Flow" / "flow.sqlite"
+            conn = _create_wispr_db(db_path)
+            try:
+                cfg = load_config(Path(tmp) / "missing.toml")
+                cfg["mouse"]["wispr_db_path"] = str(db_path)
+                cfg["mouse"]["hover_dwell_ms"] = 0
+
+                with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                    # 1. is_eye_focus_active requires BOTH mode=="focus" AND a live pet lock.
+                    self.assertFalse(is_eye_focus_active("mogmux"))
+                    eye_path = Path(tmp) / "pet" / "mogmux.eye.json"
+                    eye_path.parent.mkdir(parents=True, exist_ok=True)
+                    eye_path.write_text(json.dumps({"mode": "focus"}), encoding="utf-8")
+                    self.assertFalse(is_eye_focus_active("mogmux"))  # pet daemon not running
+
+                    pet_lock_path = Path(tmp) / "pet-mogmux.lock"
+                    pet_lock = pet_lock_path.open("a+", encoding="utf-8")
+                    try:
+                        fcntl.flock(pet_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        self.assertTrue(is_eye_focus_active("mogmux"))
+
+                        # Non-focus eye modes (eyes/follow/off) must NOT pause mouse hover/side-button focus.
+                        for other_mode in ("eyes", "follow", "off"):
+                            eye_path.write_text(json.dumps({"mode": other_mode}), encoding="utf-8")
+                            self.assertFalse(is_eye_focus_active("mogmux"))
+
+                        eye_path.write_text(json.dumps({"mode": "focus"}), encoding="utf-8")
+                        self.assertTrue(is_eye_focus_active("mogmux"))
+
+                        # 2. While eye focus is active, holding extra mouse button (e.g. MX Master side
+                        # button for Wispr Flow) over another pane must NOT steal focus, while Wispr
+                        # auto-enter still delivers cleanly.
+                        focus_calls: list[tuple[str, str]] = []
+                        wispr_calls: list[tuple[str, str]] = []
+
+                        def _fake_sleep(_sec: float) -> None:
+                            if not wispr_calls:
+                                conn.execute(
+                                    "INSERT INTO History (timestamp, app, status, pastedText, formattedText, transcriptCommand) "
+                                    "VALUES (?, ?, ?, ?, ?, ?)",
+                                    ("2026-12-11T19:00:00Z", DEFAULT_WISPR_APP_BUNDLE, "formatted", "eye dictated prompt", "", ""),
+                                )
+                                conn.commit()
+
+                        with (
+                            mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1200.0, 800.0)),
+                            mock.patch("mogmux.mouse_daemon.get_mouse_location", return_value=(900.0, 400.0)),
+                            mock.patch("mogmux.mouse_daemon.is_mouse_button_down", side_effect=lambda b: b == 3),
+                            mock.patch("mogmux.mouse_daemon.get_left_click_count", return_value=0),
+                            mock.patch("mogmux.mouse_daemon.list_sessions", return_value=[("mogmux", False)]),
+                            mock.patch(
+                                "mogmux.mouse_daemon.focus_pane_id",
+                                side_effect=lambda s, p: focus_calls.append((s, p)) or True,
+                            ),
+                            mock.patch(
+                                "mogmux.mouse_daemon.deliver_wispr_enter",
+                                side_effect=lambda s, txt, **_kw: wispr_calls.append((s, txt)) or (True, "terminal_1"),
+                            ),
+                            mock.patch("mogmux.mouse_daemon.time.sleep", side_effect=_fake_sleep),
+                        ):
+                            rc = run_mouse_daemon("mogmux", cfg, max_iterations=2)
+
+                        self.assertEqual(rc, 0)
+                        self.assertEqual(focus_calls, [])
+                        self.assertEqual(wispr_calls, [("mogmux", "eye dictated prompt")])
+                    finally:
+                        fcntl.flock(pet_lock.fileno(), fcntl.LOCK_UN)
+                        pet_lock.close()
+            finally:
+                conn.close()
 
 
 if __name__ == "__main__":

@@ -28,6 +28,187 @@ _mog_presets() {
   fi
 }
 
+_mog_pet_eye() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  local -a eye_actions
+  eye_actions=(
+    'status:Show eye-tracking status, engine, and latest track'
+    'on:Enable eye tracking (alias for eyes)'
+    'eyes:CyberPet eyes follow your gaze'
+    'follow:CyberPet walks toward your gaze'
+    'focus:Gaze-dwell focuses Zellij panes with reticle'
+    'reticle:Alias for focus mode'
+    'off:Turn off eye tracking'
+    'toggle:Toggle eye tracking on/off'
+    'cameras:List available macOS cameras'
+    'tracks:List recorded eye-tracking sessions'
+    'calibrate:Run fullscreen gaze calibration (smooth pursuit default)'
+    'export:Export a recorded eye track (json/csv/svg/blender/ae/all)'
+    'setup:Install SOTA MediaPipe/ONNX neural eye-tracker runtime'
+    'engine:Inspect or switch eye tracker engine (auto/sota/vision)'
+  )
+
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+    '--camera[Camera name or ID]:camera:' \
+    '--fps[Capture or export FPS]:fps:' \
+    '--no-rec[Disable session eye-track recording]' \
+    '--flip-x[Flip horizontal camera gaze axis]' \
+    '--flip-y[Flip vertical camera gaze axis]' \
+    '--json[Output JSON]' \
+    '--config[Path to config.toml]:config file:_files' \
+    '1:eye action:->eye_action' \
+    '*::arg:->eye_arg'
+
+  case "$state" in
+    eye_action)
+      _describe -t eye-actions 'eye action' eye_actions
+      ;;
+    eye_arg)
+      case "${line[1]}" in
+        calibrate)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--static[Use static multi-point X calibration instead of smooth pursuit]' \
+            '--tui[Run fullscreen black calibration TUI in current terminal]' \
+            '--no-tui[Queue calibration without opening a Zellij calibration pane]' \
+            '--if-active[Only calibrate when eye tracking is active]' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:calibration mode:((center\:"Quick 2s center-only calibration" static\:"Multi-point X grid across panes" reset\:"Clear saved calibration"))'
+          ;;
+        engine)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:engine:(auto sota vision)'
+          ;;
+        setup)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:option:(force)'
+          ;;
+        export)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '(--format --fmt)'{--format,--fmt}'[Export format]:format:(json csv svg blender ae all)' \
+            '--out[Output directory]:directory:_files -/' \
+            '--fps[Export FPS]:fps:' \
+            '--width[Export canvas width]:width:' \
+            '--height[Export canvas height]:height:' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files' \
+            '1:track:(latest)'
+          ;;
+        on|eyes|follow|focus|reticle)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--camera[Camera name or ID]:camera:' \
+            '--fps[Capture FPS]:fps:' \
+            '--no-rec[Disable session eye-track recording]' \
+            '--flip-x[Flip horizontal camera gaze axis]' \
+            '--flip-y[Flip vertical camera gaze axis]' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+        status|off|toggle|cameras|tracks)
+          _arguments \
+            '(-h --help)'{-h,--help}'[Show help]' \
+            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+            '--json[Output JSON]' \
+            '--config[Path to config.toml]:config file:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_mog_pet() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  local -a pet_actions
+  pet_actions=(
+    'status:Show pet daemon status and bond stats'
+    'on:Enable CyberPet overlay daemon'
+    'off:Disable CyberPet overlay daemon'
+    'toggle:Toggle CyberPet overlay on/off'
+    'once:Evaluate one CyberPet target snapshot'
+    'tricks:List all 64 CyberPet animations'
+    'trick:Trigger a specific or random animation'
+    'feed:Toss a snack to CyberPet'
+    'play:Launch an interactive physics toy'
+    'say:Display a custom pixel speech bubble'
+    'quip:Speak a window-aware or Atari / golden-age arcade line'
+    'talk:Set intermittent speech mode (off/quiet/normal/chatty)'
+    'game:Toggle Missile Command / Brick Breaker game mode (missile/breakout/toggle/off/status)'
+    'pat:Pet CyberPet for a purr and heart burst'
+    'skin:Switch retro palette skin or auto circadian'
+    'mood:Switch CyberPet behavioral chapter'
+    'name:View or rename your CyberPet companion'
+    'journal:Display companion stats and collectibles'
+    'eye:[experimental] Camera eye tracking and animation export'
+  )
+
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
+    '--json[Output JSON]' \
+    '--config[Path to config.toml]:config file:_files' \
+    '1:action:->pet_action' \
+    '*::arg:->pet_arg'
+
+  case "$state" in
+    pet_action)
+      _describe -t pet-actions 'pet action' pet_actions
+      ;;
+    pet_arg)
+      case "${line[1]}" in
+        trick)
+          local -a pet_tricks
+          pet_tricks=(random nap_curl groom_paw big_stretch yawn_big tail_swish ear_twitch_blink loaf_mode sip_coffee ramen_nom synth_headphones chase_laser butterfly_watch reading_manual bonsai_trim campfire_warm rain_umbrella stargaze_blanket firefly_jar telescope_sky vinyl_spin cassette_tape paper_plane origami_crane fishing_bobber laptop_hack keytar_shred dj_turntable wizard_cast skateboard_ollie jetpack_hover meditate_levitate juggle_tokens solder_pcb oscilloscope_tune rubber_duck synth_patchbay server_rack_blink whiteboard_math espresso_double floppy_save radar_sweep terminal_matrix flag_wave megaphone_shout siren_hat jump_jacks laser_eyes drum_roll knock_glass hourglass_flip spotlight_beam tap_foot pager_buzz nyan_sprint backflip_spin moonwalk_glide ufo_abduct_beam fireworks_cheer matrix_shades aurora_curtain shooting_star trophy_lift confetti_pop constellation_draw)
+          _describe -t pet-tricks 'pet animation' pet_tricks
+          ;;
+        feed)
+          _values 'snack' random coffee ramen pizza boba battery floppy sushi
+          ;;
+        play)
+          _values 'toy' random ball laser yarn drone
+          ;;
+        skin)
+          _values 'skin' auto synth amber gameboy matrix vapor frost solar
+          ;;
+        quip)
+          _values 'category' window any idle working alert celebrate overdrive night petted snack boot
+          ;;
+        talk)
+          _values 'mode' on off quiet normal chatty
+          ;;
+        game)
+          _values 'game_mode' missile missile-auto breakout auto toggle off status
+          ;;
+        mood)
+          _values 'chapter' observer tinkerer explorer groover cozy
+          ;;
+        eye)
+          _mog_pet_eye
+          ;;
+      esac
+      ;;
+  esac
+}
+
 _mog() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
@@ -594,169 +775,6 @@ _mog() {
               ;;
           esac
           ;;
-        sound)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--slot[Slot number (1-6) for hover cue]:slot:(1 2 3 4 5 6)' \
-            '--agent[Agent name for done cue]:agent:(agy claude codex)' \
-            '--combo[Ack combo tier (1-4)]:combo:(1 2 3 4)' \
-            '--volume[Playback volume multiplier]:volume:' \
-            '--json[Output JSON]' \
-            '--config[Path to config.toml]:config file:_files' \
-            '1:action:(on off toggle status test)' \
-            '2:cue:(boot done waiting working clear wispr hover ack pane_add pane_close balance popup_open popup_close overdrive_6up)'
-          ;;
-        blast)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '(-p --prompt)'{-p,--prompt}'[Prompt text to broadcast]:prompt:' \
-            '--all[Broadcast to all agent panes]' \
-            '--idle[Broadcast to idle panes]' \
-            '--fresh[Broadcast to fresh panes]' \
-            '--agent[Filter by agent]:agent:(agy claude codex opencode cursor grok)' \
-            '--panes[Comma-separated target pane IDs]:panes:' \
-            '--exclude[Comma-separated pane IDs to exclude]:panes:' \
-            '--no-enter[Send text without pressing Enter]' \
-            '--stagger-ms[Stagger delay between sends in ms]:ms:' \
-            '--dry-run[Preview targets without sending]' \
-            '--json[Output JSON]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--config[Path to config.toml]:config file:_files'
-          ;;
-        diff)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--dirty-only[Show only paned worktrees with uncommitted changes]' \
-            '--plain[Plain output without ANSI formatting]' \
-            '--once[Print snapshot once and exit]' \
-            '--interval[Watch refresh interval in seconds]:seconds:' \
-            '(-p --pane)'{-p,--pane}'[Target pane ID]:pane:' \
-            '--json[Output JSON]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--config[Path to config.toml]:config file:_files'
-          ;;
-        relay)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--from-focused[Use currently focused pane as source]' \
-            '(-n --lines)'{-n,--lines}'[Scrollback tail lines to forward]:lines:' \
-            '--diff[Include git diff summary from source pane]' \
-            '(-p --prompt)'{-p,--prompt}'[Prompt prefix for target pane]:prompt:' \
-            '--max-chars[Maximum payload characters]:chars:' \
-            '--no-enter[Paste without pressing Enter]' \
-            '--force[Send even if target pane is working]' \
-            '--dry-run[Preview relay payload without sending]' \
-            '--json[Output JSON]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--config[Path to config.toml]:config file:_files' \
-            '1:source pane:' \
-            '2:target pane:'
-          ;;
-        context)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '(-p --pane)'{-p,--pane}'[Inspect a specific pane ID]:pane:' \
-            '--agent[Filter by agent]:agent:(agy claude codex opencode cursor grok)' \
-            '--json[Output JSON]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--config[Path to config.toml]:config file:_files'
-          ;;
-        template)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--json[Output JSON]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '1:action:(save load run list show delete)' \
-            '2:name:'
-          ;;
-        queue)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--json[Output JSON]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '1:action:(add list clear pause resume next)'
-          ;;
-        redact)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--global[Apply across all sessions]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--json[Output JSON]' \
-            '--config[Path to config.toml]:config file:_files' \
-            '1:action:(on off toggle status)'
-          ;;
-        save)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--list[List saved grid checkpoints]' \
-            '--dry-run[Preview checkpoint without writing]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--json[Output JSON]' \
-            '--config[Path to config.toml]:config file:_files'
-          ;;
-        restore)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--list[List available checkpoints]' \
-            '--resume[Auto-resume saved agent sessions]' \
-            '--no-resume[Launch fresh agent shells without resuming]' \
-            '--fresh[Replace any running session]' \
-            '--dry-run[Preview checkpoint restore]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--json[Output JSON]' \
-            '--config[Path to config.toml]:config file:_files' \
-            '1:snapshot:'
-          ;;
-        zoom-at)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--col[0-based column coordinate]:col:' \
-            '--row[0-based row coordinate]:row:' \
-            '--from-cursor[Resolve cursor cell from macOS pointer + window bounds]' \
-            '--cols[Terminal pane columns]:cols:' \
-            '--rows[Terminal pane rows]:rows:' \
-            '--pane-px[Pane pixel dimensions WxH]:dims:' \
-            '--win-px[Window pixel dimensions WxH]:dims:' \
-            '--dpi[Window DPI]:dpi:' \
-            '--tab-bar[Whether tab bar is visible (0 or 1)]:flag:(0 1)' \
-            '--tab-bar-bottom[Whether tab bar is at bottom (0 or 1)]:flag:(0 1)' \
-            '--title[Pane title hint]:title:' \
-            '--pid[Terminal PID]:pid:' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--dry-run[Preview without toggling zoom]' \
-            '--json[Output JSON]' \
-            '--config[Path to config.toml]:config file:_files'
-          ;;
-        clone-at)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--col[0-based column coordinate]:col:' \
-            '--row[0-based row coordinate]:row:' \
-            '--from-cursor[Resolve cursor cell from macOS pointer + window bounds]' \
-            '--cols[Terminal pane columns]:cols:' \
-            '--rows[Terminal pane rows]:rows:' \
-            '--pane-px[Pane pixel dimensions WxH]:dims:' \
-            '--win-px[Window pixel dimensions WxH]:dims:' \
-            '--dpi[Window DPI]:dpi:' \
-            '--tab-bar[Whether tab bar is visible (0 or 1)]:flag:(0 1)' \
-            '--tab-bar-bottom[Whether tab bar is at bottom (0 or 1)]:flag:(0 1)' \
-            '--title[Pane title hint]:title:' \
-            '--pid[Terminal PID]:pid:' \
-            '--agent[Agent CLI to launch in clone]:agent:(agy claude codex opencode cursor grok)' \
-            '(-f --floating)'{-f,--floating}'[Spawn cloned pane as floating window]' \
-            '--no-balance[Skip rebalancing after cloning]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--dry-run[Preview without cloning]' \
-            '--json[Output JSON]' \
-            '--config[Path to config.toml]:config file:_files'
-          ;;
-        hook)
-          _arguments \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '--config[Path to config.toml]:config file:_files' \
-            '1:agent:(agy claude codex)' \
-            '2:event:'
-          ;;
         clear-at)
           _arguments \
             '(-h --help)'{-h,--help}'[Show help]' \
@@ -917,74 +935,7 @@ _mog() {
             '1:action:(show sync reset)'
           ;;
         pet)
-          local curcontext="$curcontext" state line
-          _arguments -C \
-            '(-h --help)'{-h,--help}'[Show help]' \
-            '(-s --session)'{-s,--session}'[Zellij session name]:session:_mog_sessions' \
-            '--json[Output JSON]' \
-            '--config[Path to config.toml]:config file:_files' \
-            '1:action:->pet_action' \
-            '*::arg:->pet_arg'
-          case "$state" in
-            pet_action)
-              local -a pet_actions
-              pet_actions=(
-                'status:Show pet daemon status and bond stats'
-                'on:Enable CyberPet overlay daemon'
-                'off:Disable CyberPet overlay daemon'
-                'toggle:Toggle CyberPet overlay on/off'
-                'once:Evaluate one CyberPet target snapshot'
-                'tricks:List all 64 CyberPet animations'
-                'trick:Trigger a specific or random animation'
-                'feed:Toss a snack to CyberPet'
-                'play:Launch an interactive physics toy'
-                'say:Display a custom pixel speech bubble'
-                'quip:Speak a window-aware or Atari / golden-age arcade line'
-                'talk:Set intermittent speech mode (off/quiet/normal/chatty)'
-                'game:Toggle Missile Command / Brick Breaker game mode (missile/breakout/toggle/off/status)'
-                'pat:Pet CyberPet for a purr and heart burst'
-                'skin:Switch retro palette skin or auto circadian'
-                'mood:Switch CyberPet behavioral chapter'
-                'name:View or rename your CyberPet companion'
-                'journal:Display companion stats and collectibles'
-                'eye:[experimental] Camera eye tracking and animation export'
-              )
-              _describe -t pet-actions 'pet action' pet_actions
-              ;;
-            pet_arg)
-              case "${line[1]}" in
-                trick)
-                  local -a pet_tricks
-                  pet_tricks=(random nap_curl groom_paw big_stretch yawn_big tail_swish ear_twitch_blink loaf_mode sip_coffee ramen_nom synth_headphones chase_laser butterfly_watch reading_manual bonsai_trim campfire_warm rain_umbrella stargaze_blanket firefly_jar telescope_sky vinyl_spin cassette_tape paper_plane origami_crane fishing_bobber laptop_hack keytar_shred dj_turntable wizard_cast skateboard_ollie jetpack_hover meditate_levitate juggle_tokens solder_pcb oscilloscope_tune rubber_duck synth_patchbay server_rack_blink whiteboard_math espresso_double floppy_save radar_sweep terminal_matrix flag_wave megaphone_shout siren_hat jump_jacks laser_eyes drum_roll knock_glass hourglass_flip spotlight_beam tap_foot pager_buzz nyan_sprint backflip_spin moonwalk_glide ufo_abduct_beam fireworks_cheer matrix_shades aurora_curtain shooting_star trophy_lift confetti_pop constellation_draw)
-                  _describe -t pet-tricks 'pet animation' pet_tricks
-                  ;;
-                feed)
-                  _values 'snack' random coffee ramen pizza boba battery floppy sushi
-                  ;;
-                play)
-                  _values 'toy' random ball laser yarn drone
-                  ;;
-                skin)
-                  _values 'skin' auto synth amber gameboy matrix vapor frost solar
-                  ;;
-                quip)
-                  _values 'category' window any idle working alert celebrate overdrive night petted snack boot
-                  ;;
-                talk)
-                  _values 'mode' on off quiet normal chatty
-                  ;;
-                game)
-                  _values 'game_mode' missile missile-auto breakout auto toggle off status
-                  ;;
-                mood)
-                  _values 'chapter' observer tinkerer explorer groover cozy
-                  ;;
-                eye)
-                  _values 'eye_action' status on eyes follow focus reticle off toggle cameras tracks calibrate export setup engine
-                  ;;
-              esac
-              ;;
-          esac
+          _mog_pet
           ;;
         vibe)
           _arguments \
@@ -1021,7 +972,7 @@ _mog() {
         diverge)
           _arguments \
             '(-h --help)'{-h,--help}'[Show help]' \
-            '1:action:(start 3d zoom zoom-out split prune crown pause graph status list clean)' \
+            '1:action:(start 3d zoom zoom-out split prune crown pause stop steer merge graph status list clean audit)' \
             '*::arg:_default'
           ;;
       esac

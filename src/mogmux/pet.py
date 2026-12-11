@@ -31,8 +31,11 @@ from mogmux.mouse_daemon import (
     get_frontmost_window_info_if_owner,
     get_left_click_count,
     get_mouse_location,
+    is_mouse_button_down,
     query_wezterm_active_pane,
 )
+
+_DICTATION_HOLD_BUTTONS: tuple[int, ...] = (2, 3, 4, 5, 6, 7)
 
 _ORIG_GET_FRONTMOST_WINDOW = get_frontmost_window_if_owner
 from mogmux.pet_brain import (
@@ -1904,17 +1907,30 @@ def run_pet_daemon(
                             if p.get("is_focused") and not p.get("is_plugin"):
                                 cur_focused = normalize_pane_id(p.get("id"))
                                 break
-                        focus_id, dwell = gaze_focus_tracker.step(
-                            now,
-                            hit_id,
-                            current_focused_id=cur_focused,
+                        dictation_hold = any(
+                            is_mouse_button_down(btn) for btn in _DICTATION_HOLD_BUTTONS
                         )
-                        if hit_rect is not None:
-                            target_fx = round(hit_rect[0] + hit_rect[2] * 0.5, 1)
-                            target_fy = round(hit_rect[1] + hit_rect[3] * 0.5, 1)
-                            last_focus_center = (target_fx, target_fy)
-                        elif last_focus_center is not None:
-                            target_fx, target_fy = last_focus_center
+                        if dictation_hold:
+                            gaze_focus_tracker.reset()
+                            focus_id, dwell = None, 0.0
+                            if last_focus_center is not None:
+                                target_fx, target_fy = last_focus_center
+                            elif hit_rect is not None:
+                                target_fx = round(hit_rect[0] + hit_rect[2] * 0.5, 1)
+                                target_fy = round(hit_rect[1] + hit_rect[3] * 0.5, 1)
+                                last_focus_center = (target_fx, target_fy)
+                        else:
+                            focus_id, dwell = gaze_focus_tracker.step(
+                                now,
+                                hit_id,
+                                current_focused_id=cur_focused,
+                            )
+                            if hit_rect is not None:
+                                target_fx = round(hit_rect[0] + hit_rect[2] * 0.5, 1)
+                                target_fy = round(hit_rect[1] + hit_rect[3] * 0.5, 1)
+                                last_focus_center = (target_fx, target_fy)
+                            elif last_focus_center is not None:
+                                target_fx, target_fy = last_focus_center
                         payload["x"] = target_fx
                         payload["y"] = target_fy
                         payload["eye_dwell"] = round(dwell, 3)
