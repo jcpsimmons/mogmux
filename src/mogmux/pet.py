@@ -81,6 +81,8 @@ from mogmux.pet_eye import (
     resolve_eye_track_path,
     resolve_eye_tracker_cmd,
     run_eye_calibration_tui,
+    run_eye_pursuit_calibration_tui,
+    run_eye_topbar_tui,
     save_pet_eye_config,
     setup_sota_eye_runtime,
     sota_runtime_status,
@@ -100,7 +102,7 @@ from mogmux.zellij import (
     list_tabs,
     new_pane,
     set_pane_border_style,
-    set_pane_color,
+    set_session_theme_mode,
 )
 
 _PET_ACTIONS = (
@@ -1238,6 +1240,9 @@ def run_pet_daemon(
     last_click_count: int | None = None
     gaze_focus_tracker = GazePaneFocusTracker(dwell_seconds=0.28, cooldown_seconds=0.22)
     styled_focus_pane: str | None = None
+    eye_theme_active = False
+    eye_topbar_pane_id: str | None = None
+    last_eye_topbar_ts = -10.0
     eye_spawned_fps: float | None = None
     eye_error_whispered = False
 
@@ -1247,11 +1252,63 @@ def run_pet_daemon(
             return
         if styled_focus_pane is not None:
             set_pane_border_style(session, f"terminal_{styled_focus_pane}", "single")
-            set_pane_color(session, f"terminal_{styled_focus_pane}", reset=True)
         if pane_norm is not None:
             set_pane_border_style(session, f"terminal_{pane_norm}", "double")
-            set_pane_color(session, f"terminal_{pane_norm}", bg="#26081f")
         styled_focus_pane = pane_norm
+
+    def _set_eye_theme(active: bool) -> None:
+        nonlocal eye_theme_active
+        if active == eye_theme_active:
+            return
+        set_session_theme_mode(session, "light" if active else "dark")
+        eye_theme_active = active
+
+    def _sync_eye_topbar(show: bool) -> None:
+        nonlocal eye_topbar_pane_id, last_eye_topbar_ts, last_panes_ts
+        if not show:
+            if eye_topbar_pane_id is not None:
+                close_pane(session, eye_topbar_pane_id)
+                eye_topbar_pane_id = None
+            return
+        if spawn_eye_fn is not None or eye_topbar_pane_id is not None:
+            return
+        if (now - last_eye_topbar_ts) < 3.0:
+            return
+        last_eye_topbar_ts = now
+        prev_focused: str | None = None
+        for p in cached_panes:
+            if p.get("is_focused") and not p.get("is_plugin") and not p.get("is_floating"):
+                prev_focused = normalize_pane_id(p.get("id"))
+                break
+        if prev_focused is None:
+            for p in cached_panes:
+                if not p.get("is_plugin") and not p.get("is_floating"):
+                    prev_focused = normalize_pane_id(p.get("id"))
+                    break
+        mog_bin = shutil.which("mog")
+        if not mog_bin and sys.argv and os.path.isfile(sys.argv[0]) and os.access(sys.argv[0], os.X_OK):
+            mog_bin = os.path.abspath(sys.argv[0])
+        bar_cmd = [mog_bin] if mog_bin else [sys.executable, "-m", "mogmux"]
+        bar_cmd.extend(["pet", "eye", "topbar", "-s", session])
+        ok, pane_res = new_pane(
+            session,
+            bar_cmd,
+            name="eye-topbar",
+            floating=True,
+            close_on_exit=True,
+            x=0,
+            y=0,
+            width="100%",
+            height=1,
+            borderless=True,
+            pinned=True,
+        )
+        if ok:
+            norm_bar = normalize_pane_id(pane_res)
+            eye_topbar_pane_id = f"terminal_{norm_bar}" if norm_bar else (pane_res.strip() or None)
+            last_panes_ts = -1.0
+        if prev_focused:
+            focus_pane_id(session, f"terminal_{prev_focused}")
     eye_follow_x: float | None = None
     eye_follow_y: float | None = None
 
@@ -1890,6 +1947,20 @@ def run_pet_daemon(
             if (cal_stream_path is not None and now <= cal_stream_until) or calibrating_until > now:
                 payload["hide"] = True
 
+            calibrating_now = (cal_stream_path is not None and now <= cal_stream_until) or calibrating_until > now
+            _set_eye_theme(
+                eye_mode == "focus"
+                and front_rect is not None
+                and not payload.get("hide")
+                and not calibrating_now
+            )
+            _sync_eye_topbar(
+                eye_mode != "off"
+                and front_rect is not None
+                and not payload.get("hide")
+                and not calibrating_now
+            )
+
             has_oneshot = bool(
                 queued_trick is not None
                 or queued_actions
@@ -1930,6 +2001,8 @@ def run_pet_daemon(
                 time.sleep(0.1 if front_rect is not None else 0.3)
     finally:
         _set_focus_border(None)
+        _set_eye_theme(False)
+        _sync_eye_topbar(False)
         if eye_recorder is not None:
             try:
                 eye_recorder.finish()
@@ -2171,8 +2244,12 @@ def _handle_pet_eye(
                 print(f"  {p}")
         return 0
 
+    if sub == "topbar":
+        return run_eye_topbar_tui(session)
+
     if sub == "calibrate":
         opt = tokens[1].strip().lower() if len(tokens) >= 2 else ""
+        static_mode = bool(getattr(args, "static", False)) or opt in ("static", "center")
         if getattr(args, "if_active", False) and str(eye_cfg.get("mode") or "off") == "off":
             if use_json:
                 print(json.dumps({"ok": True, "session": session, "skipped": True, "reason": "eye_mode_off"}, indent=2))
@@ -2233,17 +2310,25 @@ def _handle_pet_eye(
                     targets_file.unlink()
                 except OSError:
                     pass
-            if loaded_targets is None:
-                loaded_targets = _snapshot_targets()
             try:
-                run_eye_calibration_tui(
-                    session,
-                    queue_calibrate_fn=_queue_cal,
-                    is_daemon_running_fn=_daemon_up,
-                    targets=loaded_targets,
-                    start_stream_fn=_start_cal_stream,
-                    stop_stream_fn=_stop_cal_stream,
-                )
+                if static_mode:
+                    if loaded_targets is None:
+                        loaded_targets = _snapshot_targets()
+                    run_eye_calibration_tui(
+                        session,
+                        queue_calibrate_fn=_queue_cal,
+                        is_daemon_running_fn=_daemon_up,
+                        targets=loaded_targets,
+                        start_stream_fn=_start_cal_stream,
+                        stop_stream_fn=_stop_cal_stream,
+                    )
+                else:
+                    run_eye_pursuit_calibration_tui(
+                        session,
+                        is_daemon_running_fn=_daemon_up,
+                        start_stream_fn=_start_cal_stream,
+                        stop_stream_fn=_stop_cal_stream,
+                    )
             finally:
                 raw_pane = os.environ.get("ZELLIJ_PANE_ID", "").strip()
                 if raw_pane:
@@ -2257,13 +2342,19 @@ def _handle_pet_eye(
             return 0
 
         if not use_json and not getattr(args, "no_tui", False):
-            cal_targets = _snapshot_targets()
-            _eye_atomic_write(targets_file, json.dumps(cal_targets) + "\n")
+            cal_targets = _snapshot_targets() if static_mode else []
+            if static_mode:
+                _eye_atomic_write(targets_file, json.dumps(cal_targets) + "\n")
             mog_bin = shutil.which("mog")
             if not mog_bin and sys.argv and os.path.isfile(sys.argv[0]) and os.access(sys.argv[0], os.X_OK):
                 mog_bin = os.path.abspath(sys.argv[0])
             cal_cmd = [mog_bin] if mog_bin else [sys.executable, "-m", "mogmux"]
-            cal_cmd.extend(["pet", "eye", "calibrate", "--tui", "-s", session])
+            cal_cmd.extend(["pet", "eye", "calibrate"])
+            if opt == "center":
+                cal_cmd.append("center")
+            cal_cmd.extend(["--tui", "-s", session])
+            if static_mode:
+                cal_cmd.append("--static")
             if config_override:
                 cal_cmd.extend(["--config", str(config_override)])
             ok, pane_res = new_pane(
@@ -2280,8 +2371,9 @@ def _handle_pet_eye(
                 pinned=True,
             )
             if ok:
+                mode_desc = f"{len(cal_targets)} points" if static_mode else "smooth pursuit"
                 print(EYE_CALIBRATION_DISCLAIMER)
-                print(f"Opened Zellij eye calibration pane ({pane_res}, {len(cal_targets)} points).")
+                print(f"Opened Zellij eye calibration pane ({pane_res}, {mode_desc}).")
                 return 0
             try:
                 targets_file.unlink()
@@ -2902,7 +2994,8 @@ def configure_pet_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     parser.add_argument("--flip-y", action="store_true", help="Flip vertical camera gaze axis")
     parser.add_argument("--width", type=int, default=1920, help="Export canvas width (default: 1920)")
     parser.add_argument("--height", type=int, default=1080, help="Export canvas height (default: 1080)")
-    parser.add_argument("--tui", action="store_true", help="Run fullscreen black X calibration TUI in current terminal")
+    parser.add_argument("--tui", action="store_true", help="Run fullscreen black calibration TUI in current terminal")
+    parser.add_argument("--static", action="store_true", help="Use static multi-point X calibration instead of smooth pursuit")
     parser.add_argument("--no-tui", action="store_true", help="Queue calibration without opening a Zellij calibration pane")
     parser.add_argument("--if-active", action="store_true", help="Only run eye calibration when eye tracking is active")
     return parser

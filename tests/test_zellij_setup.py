@@ -67,6 +67,11 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
         self.assertTrue(full.endswith(BLOCK_END + "\n"))
         self.assertIn("mouse_hover_effects false", full)
         self.assertIn("support_kitty_graphics_protocol true", full)
+        self.assertIn("mogmux_eye {", full)
+        self.assertIn("frame_selected {", full)
+        self.assertIn("255 62 181", full)
+        self.assertIn('theme_dark "default"', full)
+        self.assertIn('theme_light "mogmux_eye"', full)
         self.assertIn('shared_except "locked" {', full)
         for key, subcmd in (
             ("Alt Shift n", "next"),
@@ -98,7 +103,16 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
         self.assertNotIn("mouse_hover_effects", keep_hover)
         self.assertIn('bind "Alt Shift n"', keep_hover)
 
-        neither = render_zellij_block("/usr/local/bin/mog", disable_hover=False, keys=False)
+        no_switch = render_zellij_block("/usr/local/bin/mog", eye_theme=True, eye_theme_switch=False)
+        self.assertIn("mogmux_eye {", no_switch)
+        self.assertNotIn('theme_light "mogmux_eye"', no_switch)
+
+        neither = render_zellij_block(
+            "/usr/local/bin/mog",
+            disable_hover=False,
+            keys=False,
+            eye_theme=False,
+        )
         self.assertEqual(neither, "")
 
     def test_render_escapes_mogmux_bin(self) -> None:

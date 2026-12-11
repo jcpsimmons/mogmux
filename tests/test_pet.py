@@ -99,12 +99,9 @@ class PetOverlaySwiftTests(unittest.TestCase):
         self.assertIn(".moveToActiveSpace", src)
         self.assertIn("activeSpaceDidChangeNotification", src)
         self.assertIn(".fullScreenAuxiliary", src)
-        self.assertIn("EyeHudCanvasView", src)
-        self.assertIn("eyeHudWindow", src)
-        self.assertIn("CMD+R", src)
-        self.assertIn("RECALIBRATE", src)
-        self.assertIn("CMD+E", src)
-        self.assertIn("STOP", src)
+        self.assertIn("EyeReticleCanvasView", src)
+        self.assertNotIn("EyeHudCanvasView", src)
+        self.assertNotIn("eyeHudWindow", src)
 
     def test_swiftc_compiles_cleanly_and_exits_on_eof(self) -> None:
         swiftc = "/usr/bin/swiftc"

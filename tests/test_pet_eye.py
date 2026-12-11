@@ -38,6 +38,7 @@ from mogmux.pet_eye import (
     build_layout_calibration_targets,
     compute_calibration_offset,
     ensure_eye_tracker_binary,
+    evaluate_pursuit_path,
     expand_eye_features,
     export_eye_track,
     fit_affine_calibration,
@@ -48,10 +49,13 @@ from mogmux.pet_eye import (
     load_pet_eye_config,
     locate_gaze_pane,
     render_calibration_frame,
+    render_eye_topbar_line,
+    render_pursuit_frame,
     resample_eye_samples,
     resolve_eye_track_path,
     resolve_eye_tracker_cmd,
     run_eye_calibration_tui,
+    run_eye_pursuit_calibration_tui,
     save_pet_eye_config,
     sota_models_dir,
     sota_runtime_status,
@@ -959,7 +963,7 @@ class TestPetEyeCLI(unittest.TestCase):
                     mock.patch("mogmux.pet.focus_pane_id", return_value=True) as mock_focus,
                     mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True) as mock_ack,
                     mock.patch("mogmux.pet.set_pane_border_style", return_value=True) as mock_border,
-                    mock.patch("mogmux.pet.set_pane_color", return_value=True) as mock_color,
+                    mock.patch("mogmux.pet.set_session_theme_mode", return_value=True) as mock_theme,
                     mock.patch("mogmux.pet.get_left_click_count", return_value=1),
                     mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
                     mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
@@ -991,12 +995,10 @@ class TestPetEyeCLI(unittest.TestCase):
                     ],
                 )
                 self.assertEqual(
-                    mock_color.call_args_list,
+                    mock_theme.call_args_list,
                     [
-                        mock.call("demo", "terminal_1", bg="#26081f"),
-                        mock.call("demo", "terminal_1", reset=True),
-                        mock.call("demo", "terminal_2", bg="#26081f"),
-                        mock.call("demo", "terminal_2", reset=True),
+                        mock.call("demo", "light"),
+                        mock.call("demo", "dark"),
                     ],
                 )
 
@@ -1144,7 +1146,7 @@ class TestPetEyeCLI(unittest.TestCase):
                     mock.patch("mogmux.pet.focus_pane_id", return_value=True),
                     mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True),
                     mock.patch("mogmux.pet.set_pane_border_style", return_value=True),
-                    mock.patch("mogmux.pet.set_pane_color", return_value=True),
+                    mock.patch("mogmux.pet.set_session_theme_mode", return_value=True),
                     mock.patch("mogmux.pet.get_left_click_count", side_effect=lambda: next(clicks, 6)),
                     mock.patch("mogmux.pet.get_mouse_location", return_value=(750.0, 400.0)),
                     mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: c_clock[0]),
@@ -1212,19 +1214,28 @@ class TestPetEyeCLI(unittest.TestCase):
                 m_pane.assert_called_once()
 
     def test_sota_10d_features_calibration_and_runtime_resolution(self) -> None:
-        # 1. SOTA 10-D feature flips (no Z-depth quadratic re-expansion)
+        # 1. SOTA 10-D->15-D feature expansion & axis flips (with Y-curvature + corner coupling)
         sota10 = [0.2, -0.3, 0.15, -0.05, 0.1, -0.2, 0.25, -0.1, 0.08, -0.04]
-        self.assertEqual(expand_eye_features(sota10), sota10)
+        exp = expand_eye_features(sota10)
+        self.assertEqual(len(exp), 15)
+        self.assertEqual(exp[:10], sota10)
+        self.assertAlmostEqual(exp[10], (-0.3) ** 2, places=6)
+        self.assertAlmostEqual(exp[11], (-0.2) ** 2, places=6)
+        self.assertAlmostEqual(exp[12], (-0.1) ** 2, places=6)
+        self.assertAlmostEqual(exp[13], 0.2 * (-0.3), places=6)
+        self.assertAlmostEqual(exp[14], 0.1 * (-0.2), places=6)
         fx = expand_eye_features(sota10, flip_x=True, flip_y=False)
-        self.assertEqual(fx, [-0.2, -0.3, -0.15, -0.05, -0.1, -0.2, -0.25, -0.1, -0.08, -0.04])
+        self.assertEqual(fx[:10], [-0.2, -0.3, -0.15, -0.05, -0.1, -0.2, -0.25, -0.1, -0.08, -0.04])
+        self.assertAlmostEqual(fx[13], (-0.2) * (-0.3), places=6)
         fy = expand_eye_features(sota10, flip_x=False, flip_y=True)
-        self.assertEqual(fy, [0.2, 0.3, 0.15, 0.05, 0.1, 0.2, 0.25, 0.1, 0.08, 0.04])
+        self.assertEqual(fy[:10], [0.2, 0.3, 0.15, 0.05, 0.1, 0.2, 0.25, 0.1, 0.08, 0.04])
+        self.assertAlmostEqual(fy[14], 0.1 * 0.2, places=6)
 
-        # 2. Multi-modal 10-D SOTA fusion regression fits curved 3D+iris+blendshape data
+        # 2. Multi-modal 15-D SOTA fusion regression fits nonlinear Y-curvature + corner coupling
         sota_pairs = []
-        for idx in range(12):
-            a = -0.5 + idx * (1.0 / 11.0)
-            b = -0.4 + ((idx * 5) % 9) * 0.1
+        for idx in range(28):
+            a = -0.5 + idx * (1.0 / 27.0)
+            b = -0.4 + ((idx * 5) % 11) * 0.08
             f = [
                 a * 0.8,
                 b * 0.7,
@@ -1237,11 +1248,12 @@ class TestPetEyeCLI(unittest.TestCase):
                 a * 0.15,
                 b * 0.12,
             ]
-            tnx = max(0.05, min(0.95, 0.5 + 0.45 * f[0] + 0.15 * f[4] + 0.10 * f[6]))
-            tny = max(0.05, min(0.95, 0.5 + 0.40 * f[1] - 0.15 * f[5] - 0.10 * f[7]))
-            sota_pairs.append((f, tnx, tny))
+            fv = expand_eye_features(f)
+            tnx = max(0.05, min(0.95, 0.5 + 0.45 * fv[0] + 0.15 * fv[4] + 0.10 * fv[6] - 0.18 * fv[13]))
+            tny = max(0.05, min(0.95, 0.5 + 0.40 * fv[1] - 0.15 * fv[5] + 0.55 * fv[10] + 0.20 * fv[11]))
+            sota_pairs.append((fv, tnx, tny))
         sota_model, sota_err = fit_feature_calibration(sota_pairs, ridge=1e-4)
-        self.assertEqual(len(sota_model["wx"]), 11)
+        self.assertEqual(len(sota_model["wx"]), 16)
         self.assertLess(sota_err, 0.02)
 
         # 3. Runtime readiness + engine resolution (auto, sota, vision)
@@ -1336,6 +1348,102 @@ class TestPetEyeCLI(unittest.TestCase):
         payload = json.loads(res.stdout.strip().splitlines()[-1])
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["engine"], "sota")
+
+    def test_smooth_pursuit_path_render_calibration_and_topbar(self) -> None:
+        # 1. Pursuit path starts and ends at center and sweeps corners
+        self.assertEqual(evaluate_pursuit_path(0.0), (0.50, 0.50))
+        self.assertEqual(evaluate_pursuit_path(1.0), (0.50, 0.50))
+        sampled = [evaluate_pursuit_path(i / 40.0) for i in range(41)]
+        self.assertLess(min(p[0] for p in sampled), 0.10)
+        self.assertGreater(max(p[0] for p in sampled), 0.90)
+        self.assertLess(min(p[1] for p in sampled), 0.10)
+        self.assertGreater(max(p[1] for p in sampled), 0.90)
+
+        # 2. Pursuit TUI frame renders glowing orb, trail, progress bar, and disclaimer
+        frame = render_pursuit_frame(
+            100,
+            30,
+            progress=0.5,
+            target_nx=0.9,
+            target_ny=0.2,
+            trail=[(0.82, 0.2), (0.86, 0.2)],
+        )
+        self.assertIn(EYE_CALIBRATION_DISCLAIMER, frame)
+        self.assertIn("◉", frame)
+        self.assertIn("50%", frame)
+
+        # 3. Topbar line renders hotkey strip cleanly without wrapping
+        wide = render_eye_topbar_line(120, mode="focus", rec=True, engine="sota")
+        self.assertIn("EYE FOCUS", wide)
+        self.assertIn("Cmd+R", wide)
+        self.assertIn("RECALIBRATE", wide)
+        self.assertIn("Cmd+E", wide)
+        self.assertIn("STOP", wide)
+        narrow = render_eye_topbar_line(24, mode="focus", rec=False, engine="vision")
+        self.assertIn("EYE FOCUS", narrow)
+
+        # 4. Realtime smooth-pursuit calibration compensates lag and fits 15-D SOTA model
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                stream_file = Path(tmp) / "pursuit_stream.jsonl"
+                clock = [100.0]
+                sweep_dur = 2.0
+                lag = 0.10
+
+                def _sleep_and_emit(sec: float) -> None:
+                    clock[0] += sec
+                    t_now = clock[0]
+                    frac_lag = max(0.0, min(1.0, (t_now - lag - 100.0) / sweep_dur))
+                    tx, ty = evaluate_pursuit_path(frac_lag)
+                    dx = (tx - 0.5) / 0.45
+                    dy = (ty - 0.5) / 0.40
+                    # Invert curved Y response lightly so 10-D->15-D fit learns target directly
+                    f = [
+                        dx * 0.9,
+                        dy * 0.8 - 0.12 * (dy ** 2),
+                        -dx * 0.4,
+                        -dy * 0.3,
+                        dx * 0.3,
+                        -dy * 0.25,
+                        dx * 0.35,
+                        -dy * 0.2,
+                        0.0,
+                        0.0,
+                    ]
+                    row = {
+                        "ts": t_now,
+                        "detected": True,
+                        "gaze_x": tx * 2.0 - 1.0,
+                        "gaze_y": 1.0 - ty * 2.0,
+                        "left_ear": 0.3,
+                        "right_ear": 0.3,
+                        "blink": False,
+                        "features": f,
+                    }
+                    with stream_file.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps(row) + "\n")
+
+                tui_out = io.StringIO()
+                rc = run_eye_pursuit_calibration_tui(
+                    "demo",
+                    is_daemon_running_fn=lambda _s: True,
+                    settle_seconds=0.0,
+                    pursuit_seconds=sweep_dur,
+                    hold_done_seconds=0.0,
+                    lag_seconds=lag,
+                    stream=tui_out,
+                    start_stream_fn=lambda _s, _p: None,
+                    stop_stream_fn=lambda _s: None,
+                    stream_path=stream_file,
+                    clock_fn=lambda: clock[0],
+                    sleep_fn=_sleep_and_emit,
+                )
+                self.assertEqual(rc, 0)
+                saved = load_pet_eye_config("demo")
+                self.assertIsNotNone(saved["cal_model"])
+                self.assertEqual(len(saved["cal_model"]["wx"]), 16)
+                self.assertEqual(len(saved["cal_anchors"]), 16)
+                self.assertEqual(len(saved["cal_anchors"][0]["features"]), 10)
 
 
 if __name__ == "__main__":

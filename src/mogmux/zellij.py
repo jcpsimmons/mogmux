@@ -97,6 +97,18 @@ def set_pane_frame_style(session: str | None, style: str) -> bool:
     return _run_quiet(cmd)
 
 
+def set_session_theme_mode(session: str | None, mode: str) -> bool:
+    """Switch live Zellij session theme polarity (``light`` or ``dark``)."""
+    if mode == "light":
+        action = "set-light-theme"
+    elif mode == "dark":
+        action = "set-dark-theme"
+    else:
+        return False
+    cmd = _base_cmd(session) + ["action", action]
+    return _run_quiet(cmd)
+
+
 def list_sessions() -> list[tuple[str, bool]]:
     """Return list of (session_name, is_exited) from `zellij list-sessions`."""
     binary = find_zellij()

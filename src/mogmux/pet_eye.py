@@ -11,6 +11,7 @@ import math
 import os
 import select
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -739,7 +740,7 @@ def expand_eye_features(
     flip_x: bool = False,
     flip_y: bool = False,
 ) -> list[float]:
-    """Flip raw features and normalize SOTA 10-D or Vision 6-D/8-D->10-D vectors."""
+    """Flip raw features and expand SOTA 10-D->15-D (Y-curvature/corner terms) or Vision 6-D/8-D->10-D."""
     if len(features) >= 10:
         f = [float(v) for v in features[:10]]
         if flip_x:
@@ -748,6 +749,16 @@ def expand_eye_features(
         if flip_y:
             for idx in (1, 3, 5, 7, 9):
                 f[idx] = -f[idx]
+        # 5 quadratic Y-curvature & X*Y corner-coupling features for SOTA 10-D input
+        f.extend(
+            (
+                f[1] * f[1],
+                f[5] * f[5],
+                f[7] * f[7],
+                f[0] * f[1],
+                f[4] * f[5],
+            )
+        )
         return f
     f = _apply_feature_flips(features, flip_x, flip_y)
     if len(f) >= 8:
@@ -871,6 +882,9 @@ def fit_feature_calibration(
         if j in (0, 1):
             stds[j] = max(0.10, raw_std)
             penalties[j] = r_val
+        elif j >= 10:
+            stds[j] = max(0.015, raw_std)
+            penalties[j] = r_val * (2.0 if raw_std >= 0.008 else 25.0)
         elif raw_std >= 0.06:
             stds[j] = max(0.08, raw_std)
             penalties[j] = r_val
@@ -2214,7 +2228,12 @@ def run_eye_calibration_tui(
                     )
                     pairs.append((med_x, med_y, tnx, tny))
                     raw_feat_rows = [
-                        [float(v) for v in s["features"][: (8 if len(s["features"]) >= 8 else 6)]]
+                        [
+                            float(v)
+                            for v in s["features"][
+                                : (10 if len(s["features"]) >= 10 else (8 if len(s["features"]) >= 8 else 6))
+                            ]
+                        ]
                         for s in usable
                         if isinstance(s.get("features"), (list, tuple)) and len(s["features"]) >= 6
                     ]
@@ -2347,6 +2366,563 @@ def run_eye_calibration_tui(
                 direct_proc.wait(timeout=1.0)
             except Exception:
                 pass
+        if temp_dir is not None:
+            try:
+                temp_dir.cleanup()
+            except Exception:
+                pass
+        if saved_termios is not None and stdin_fd is not None and termios is not None:
+            try:
+                termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_termios)
+            except Exception:
+                pass
+        try:
+            out.write("\x1b[0m\x1b[?25h\x1b[?1049l")
+            out.flush()
+        except Exception:
+            pass
+
+
+def render_eye_topbar_line(
+    cols: int,
+    *,
+    mode: str = "focus",
+    rec: bool = True,
+    engine: str = "sota",
+) -> str:
+    """Render a crisp 1-row native ANSI status/hotkey topbar for eye tracking."""
+    w = max(20, int(cols))
+    mode_u = str(mode or "focus").strip().upper()
+    eng_u = str(engine or "sota").strip().upper()
+    rec_tag = "● REC  " if rec else ""
+    left = f" ◉ EYE {mode_u}  {rec_tag}[{eng_u}] "
+    right = " Cmd+R RECALIBRATE   Cmd+E STOP "
+    bg = "\x1b[48;2;20;10;24m"
+    pink = "\x1b[1;38;2;255;62;181m"
+    cyan = "\x1b[1;38;2;120;245;255m"
+    dim = "\x1b[38;2;180;175;195m"
+    white = "\x1b[1;38;2;245;245;255m"
+
+    plain_len = len(left) + len(right)
+    if plain_len <= w:
+        gap = " " * (w - plain_len)
+        return (
+            f"\x1b[1;1H{bg}"
+            f"{pink} ◉ EYE {mode_u}{white}  {rec_tag}{dim}[{eng_u}]{gap}"
+            f"{cyan}Cmd+R {white}RECALIBRATE  {pink}Cmd+E {white}STOP \x1b[0m"
+        )
+    compact = f" ◉ EYE {mode_u} · Cmd+R CAL · Cmd+E STOP "
+    if len(compact) > w:
+        compact = compact[:w]
+    else:
+        compact = compact.ljust(w)
+    return f"\x1b[1;1H{bg}{pink}{compact}\x1b[0m"
+
+
+def run_eye_topbar_tui(
+    session: str,
+    *,
+    stream: Any = None,
+    is_eye_active_fn: Callable[[str], bool] | None = None,
+    base_dir: Path | str | None = None,
+    max_iterations: int | None = None,
+    refresh_seconds: float = 0.5,
+) -> int:
+    """Render the native 1-row eye-tracking topbar until eye mode turns off."""
+    out = stream if stream is not None else sys.stdout
+    stop_flag = [False]
+    prev_sigterm = None
+    prev_sigint = None
+    installed = False
+
+    def _on_sig(_signum: int, _frame: Any) -> None:
+        stop_flag[0] = True
+
+    try:
+        prev_sigterm = signal.signal(signal.SIGTERM, _on_sig)
+        prev_sigint = signal.signal(signal.SIGINT, _on_sig)
+        installed = True
+    except (ValueError, TypeError):
+        installed = False
+
+    try:
+        out.write("\x1b[?25l\x1b[2J")
+        out.flush()
+        iters = 0
+        last_line = ""
+        while not stop_flag[0]:
+            if max_iterations is not None and iters >= max_iterations:
+                break
+            eye_cfg = load_pet_eye_config(session, base_dir)
+            if is_eye_active_fn is not None:
+                active = bool(is_eye_active_fn(session))
+            else:
+                active = str(eye_cfg.get("mode") or "off") != "off"
+            if not active:
+                break
+            tsize = shutil.get_terminal_size(fallback=(100, 1))
+            eng_cfg = str(eye_cfg.get("engine") or "auto")
+            eff_eng = (
+                "sota"
+                if (eng_cfg in ("auto", "sota") and sota_runtime_status().get("ready"))
+                else "vision"
+            )
+            line = render_eye_topbar_line(
+                tsize.columns,
+                mode=str(eye_cfg.get("mode") or "focus"),
+                rec=bool(eye_cfg.get("record", True)),
+                engine=eff_eng,
+            )
+            if line != last_line:
+                out.write(line)
+                out.flush()
+                last_line = line
+            iters += 1
+            if max_iterations is not None and iters >= max_iterations:
+                break
+            time.sleep(max(0.05, float(refresh_seconds)))
+    finally:
+        if installed:
+            try:
+                if prev_sigterm is not None:
+                    signal.signal(signal.SIGTERM, prev_sigterm)
+                if prev_sigint is not None:
+                    signal.signal(signal.SIGINT, prev_sigint)
+            except (ValueError, TypeError):
+                pass
+        try:
+            out.write("\x1b[0m\x1b[?25h")
+            out.flush()
+        except Exception:
+            pass
+    return 0
+
+
+def build_smooth_pursuit_waypoints() -> list[tuple[float, float, float]]:
+    """Return normalized ``(t_frac, nx, ny)`` sweep keyframes covering corners and Y centerline."""
+    return [
+        (0.00, 0.50, 0.50),
+        (0.06, 0.50, 0.50),
+        (0.14, 0.08, 0.08),
+        (0.24, 0.92, 0.08),
+        (0.33, 0.92, 0.50),
+        (0.43, 0.92, 0.92),
+        (0.54, 0.08, 0.92),
+        (0.64, 0.08, 0.50),
+        (0.74, 0.50, 0.08),
+        (0.84, 0.50, 0.92),
+        (0.92, 0.24, 0.30),
+        (0.96, 0.76, 0.70),
+        (1.00, 0.50, 0.50),
+    ]
+
+
+def evaluate_pursuit_path(
+    progress: float,
+    waypoints: Sequence[tuple[float, float, float]] | None = None,
+) -> tuple[float, float]:
+    """Evaluate smooth cosine-eased ``(nx, ny)`` along pursuit keyframes at ``progress`` in ``[0, 1]``."""
+    pts = list(waypoints) if waypoints is not None else build_smooth_pursuit_waypoints()
+    if not pts:
+        return (0.5, 0.5)
+    t = _clamp(float(progress), 0.0, 1.0)
+    if t <= float(pts[0][0]) or len(pts) == 1:
+        return (float(pts[0][1]), float(pts[0][2]))
+    for idx in range(len(pts) - 1):
+        t0, x0, y0 = float(pts[idx][0]), float(pts[idx][1]), float(pts[idx][2])
+        t1, x1, y1 = float(pts[idx + 1][0]), float(pts[idx + 1][1]), float(pts[idx + 1][2])
+        if t <= t1 or idx == len(pts) - 2:
+            span = max(1e-6, t1 - t0)
+            u = _clamp((t - t0) / span, 0.0, 1.0)
+            ease = 0.5 - 0.5 * math.cos(math.pi * u)
+            return (x0 + (x1 - x0) * ease, y0 + (y1 - y0) * ease)
+    return (float(pts[-1][1]), float(pts[-1][2]))
+
+
+def render_pursuit_frame(
+    cols: int,
+    rows: int,
+    *,
+    progress: float = 0.0,
+    target_nx: float = 0.5,
+    target_ny: float = 0.5,
+    trail: Sequence[tuple[float, float]] = (),
+    status: str = "",
+    done: bool = False,
+    disclaimer: str = EYE_CALIBRATION_DISCLAIMER,
+) -> str:
+    """Render one fullscreen pitch-black Zellij frame with a glowing smooth-pursuit target."""
+    w = max(20, int(cols))
+    h = max(10, int(rows))
+    prog = _clamp(float(progress), 0.0, 1.0)
+    tnx = _clamp(float(target_nx), 0.02, 0.98)
+    tny = _clamp(float(target_ny), 0.02, 0.98)
+
+    black_bg = "\x1b[48;2;0;0;0m"
+    blank_row = " " * w
+    parts: list[str] = ["\x1b[H"]
+    for r in range(1, h + 1):
+        parts.append(f"\x1b[{r};1H{black_bg}{blank_row}")
+
+    usable_top = 2
+    usable_bot = max(usable_top + 1, h - 3)
+    usable_h = usable_bot - usable_top
+
+    trail_list = list(trail)[-8:]
+    t_len = max(1, len(trail_list))
+    for i, (px, py) in enumerate(trail_list):
+        tx = max(1, min(w, int(round(_clamp(px, 0.0, 1.0) * (w - 1))) + 1))
+        ty = max(usable_top, min(usable_bot, usable_top + int(round(_clamp(py, 0.0, 1.0) * usable_h))))
+        fade = (i + 1) / t_len
+        r_c = int(round(75 + 140 * fade))
+        g_c = int(round(20 + 30 * fade))
+        b_c = int(round(65 + 100 * fade))
+        parts.append(f"\x1b[{ty};{tx}H{black_bg}\x1b[38;2;{r_c};{g_c};{b_c}m•\x1b[0m")
+
+    cx = max(1, min(w, int(round(tnx * (w - 1))) + 1))
+    cy = max(usable_top, min(usable_bot, usable_top + int(round(tny * usable_h))))
+    halo_color = "\x1b[1;38;2;0;255;165m" if done else "\x1b[1;38;2;255;62;181m"
+    core_color = "\x1b[1;38;2;255;255;255m"
+    if w >= 24 and usable_h >= 3:
+        if cx > 1:
+            parts.append(f"\x1b[{cy};{cx - 1}H{black_bg}{halo_color}⟨\x1b[0m")
+        if cx < w:
+            parts.append(f"\x1b[{cy};{cx + 1}H{black_bg}{halo_color}⟩\x1b[0m")
+        if cy > usable_top:
+            parts.append(f"\x1b[{cy - 1};{cx}H{black_bg}{halo_color}·\x1b[0m")
+        if cy < usable_bot:
+            parts.append(f"\x1b[{cy + 1};{cx}H{black_bg}{halo_color}·\x1b[0m")
+    parts.append(f"\x1b[{cy};{cx}H{black_bg}{core_color}◉\x1b[0m")
+
+    parts.append(_center_text(1, disclaimer, w, "\x1b[1;38;2;255;196;64m"))
+
+    status_label = status or ("CALIBRATED ★" if done else "FOLLOW THE GLOWING ORB")
+    status_color = "\x1b[1;38;2;0;255;156m" if done else "\x1b[1;38;2;0;245;255m"
+    status_row = max(2, h - 2)
+    parts.append(_center_text(status_row, status_label, w, status_color))
+
+    bar_width = max(12, min(48, w - 16))
+    filled = int(round(bar_width * prog))
+    bar = "█" * filled + "░" * (bar_width - filled)
+    pct = int(round(prog * 100.0))
+    bar_text = f"[{bar}] {pct:3d}%"
+    bar_row = max(2, h - 1)
+    parts.append(_center_text(bar_row, bar_text, w, "\x1b[1;38;2;255;62;181m"))
+
+    hint_row = h
+    parts.append(_center_text(hint_row, "Esc / q  CANCEL", w, "\x1b[38;2;140;140;140m"))
+    return "".join(parts)
+
+
+def _lookup_target_at(
+    history: Sequence[tuple[float, float, float]],
+    query_ts: float,
+    *,
+    max_gap: float = 0.35,
+) -> tuple[float, float] | None:
+    """Linearly interpolate ``(nx, ny)`` at ``query_ts`` from time-ordered target history."""
+    if not history:
+        return None
+    if query_ts < history[0][0] - 0.02 or query_ts > history[-1][0] + max_gap:
+        return None
+    if query_ts <= history[0][0]:
+        return (float(history[0][1]), float(history[0][2]))
+    if query_ts >= history[-1][0]:
+        return (float(history[-1][1]), float(history[-1][2]))
+    lo = 0
+    hi = len(history) - 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if history[mid][0] <= query_ts:
+            lo = mid
+        else:
+            hi = mid
+    t0, x0, y0 = history[lo]
+    t1, x1, y1 = history[hi]
+    span = max(1e-6, t1 - t0)
+    u = _clamp((query_ts - t0) / span, 0.0, 1.0)
+    return (x0 + (x1 - x0) * u, y0 + (y1 - y0) * u)
+
+
+def _trim_pursuit_outliers(
+    pairs: Sequence[tuple[list[float], float, float]],
+    *,
+    trim_fraction: float = 0.15,
+    min_keep: int = 16,
+) -> list[tuple[list[float], float, float]]:
+    """Two-pass trim: remove highest-residual samples when enough data exists."""
+    pair_list = list(pairs)
+    if len(pair_list) < min_keep:
+        return pair_list
+    model, _ = fit_feature_calibration(pair_list, ridge=0.25)
+    wx = model.get("wx") or []
+    wy = model.get("wy") or []
+    if len(wx) < 2 or len(wx) != len(wy):
+        return pair_list
+    need_d = min(len(wx) - 1, len(pair_list[0][0]))
+    scored: list[tuple[float, int]] = []
+    for idx, (fv, tnx, tny) in enumerate(pair_list):
+        px = wx[0] + sum(wx[j + 1] * fv[j] for j in range(need_d))
+        py = wy[0] + sum(wy[j + 1] * fv[j] for j in range(need_d))
+        err = math.hypot(px - tnx, py - tny)
+        scored.append((err, idx))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    drop_n = min(len(pair_list) - min_keep, int(round(len(pair_list) * trim_fraction)))
+    if drop_n <= 0:
+        return pair_list
+    drop_idx = {idx for _, idx in scored[:drop_n]}
+    return [p for i, p in enumerate(pair_list) if i not in drop_idx]
+
+
+def run_eye_pursuit_calibration_tui(
+    session: str,
+    *,
+    is_daemon_running_fn: Callable[[str], bool] | None = None,
+    base_dir: Path | str | None = None,
+    settle_seconds: float = 0.75,
+    pursuit_seconds: float = 9.5,
+    hold_done_seconds: float = 0.65,
+    lag_seconds: float = 0.10,
+    stream: Any = None,
+    start_stream_fn: Callable[[str, Path], Any] | None = None,
+    stop_stream_fn: Callable[[str], Any] | None = None,
+    stream_path: Path | None = None,
+    clock_fn: Callable[[], float] | None = None,
+    sleep_fn: Callable[[float], Any] | None = None,
+) -> int:
+    """Display fullscreen realtime smooth-pursuit calibration and fit 15-D SOTA model."""
+    out = stream if stream is not None else sys.stdout
+    now_fn = clock_fn if clock_fn is not None else time.monotonic
+    wait_fn = sleep_fn if sleep_fn is not None else time.sleep
+    stdin_fd: int | None = None
+    saved_termios: Any = None
+    if stream is None and sleep_fn is None and clock_fn is None and termios is not None and tty is not None:
+        try:
+            if sys.stdin.isatty():
+                stdin_fd = sys.stdin.fileno()
+                saved_termios = termios.tcgetattr(stdin_fd)
+                tty.setcbreak(stdin_fd)
+        except Exception:
+            stdin_fd = None
+            saved_termios = None
+
+    def _draw(
+        progress: float,
+        target_nx: float,
+        target_ny: float,
+        trail: Sequence[tuple[float, float]],
+        status: str,
+        *,
+        done: bool = False,
+    ) -> None:
+        tsize = shutil.get_terminal_size(fallback=(100, 32))
+        frame = render_pursuit_frame(
+            tsize.columns,
+            tsize.lines,
+            progress=progress,
+            target_nx=target_nx,
+            target_ny=target_ny,
+            trail=trail,
+            status=status,
+            done=done,
+        )
+        out.write(frame)
+        out.flush()
+
+    direct_proc: Any = None
+    temp_dir: tempfile.TemporaryDirectory[str] | None = None
+    stream_started = False
+
+    try:
+        out.write("\x1b[?1049h\x1b[?25l\x1b[48;2;0;0;0m\x1b[2J")
+        out.flush()
+
+        if stream_path is None:
+            temp_dir = tempfile.TemporaryDirectory(prefix="mogmux-pursuit-cal-")
+            active_stream_path = Path(temp_dir.name) / "cal_stream.jsonl"
+        else:
+            active_stream_path = Path(stream_path)
+        active_stream_path.parent.mkdir(parents=True, exist_ok=True)
+        active_stream_path.touch(exist_ok=True)
+
+        eye_cfg = load_pet_eye_config(session, base_dir)
+        daemon_up = True if is_daemon_running_fn is None else bool(is_daemon_running_fn(session))
+        if daemon_up and start_stream_fn is not None:
+            start_stream_fn(session, active_stream_path)
+            stream_started = True
+        elif not daemon_up:
+            cmd_prefix, _eff = resolve_eye_tracker_cmd(eye_cfg)
+            if not cmd_prefix:
+                bin_path = ensure_eye_tracker_binary()
+                if bin_path is not None:
+                    cmd_prefix = [str(bin_path)]
+            if cmd_prefix:
+                cmd = list(cmd_prefix) + ["--fps", str(float(eye_cfg.get("fps") or 24.0))]
+                cam = str(eye_cfg.get("camera") or "").strip()
+                if cam:
+                    cmd.extend(["--camera", cam])
+                direct_proc = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=active_stream_path.open("a", encoding="utf-8", buffering=1),
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                )
+
+        flip_x = bool(eye_cfg.get("flip_x", False))
+        flip_y = bool(eye_cfg.get("flip_y", False))
+        waypoints = build_smooth_pursuit_waypoints()
+
+        settle_end = now_fn() + max(0.0, settle_seconds)
+        while True:
+            rem = settle_end - now_fn()
+            if rem <= 0:
+                break
+            _draw(0.0, 0.5, 0.5, (), f"LOOK AT THE ORB  •  STARTING IN {rem:.1f}s")
+            if stdin_fd is not None and sleep_fn is None:
+                key = _poll_tui_key(stdin_fd, min(0.05, rem))
+                if key == "cancel":
+                    return 1
+                if key == "skip":
+                    break
+            else:
+                wait_fn(min(0.05, rem))
+
+        byte_pos = active_stream_path.stat().st_size if active_stream_path.is_file() else 0
+        sweep_start = now_fn()
+        sweep_dur = max(0.5, float(pursuit_seconds))
+        sweep_end = sweep_start + sweep_dur
+        history: list[tuple[float, float, float]] = [(sweep_start, 0.5, 0.5)]
+        trail: list[tuple[float, float]] = []
+        raw_pairs: list[tuple[list[float], list[float], float, float, float, float]] = []
+
+        def _collect_new_samples(now_mono: float) -> None:
+            nonlocal byte_pos
+            new_rows, byte_pos = _read_new_stream_samples(active_stream_path, byte_pos)
+            for s in new_rows:
+                if s.get("blink"):
+                    continue
+                if (
+                    "left_ear" in s
+                    and "right_ear" in s
+                    and min(float(s.get("left_ear") or 0.3), float(s.get("right_ear") or 0.3)) < 0.19
+                ):
+                    continue
+                feats = s.get("features")
+                if not isinstance(feats, (list, tuple)) or len(feats) < 6:
+                    continue
+                sample_t = float(s.get("ts") or now_mono)
+                if sample_t < sweep_start - 1.0 or sample_t > now_mono + 0.5:
+                    sample_t = now_mono
+                pos = _lookup_target_at(history, sample_t - max(0.0, lag_seconds))
+                if pos is None:
+                    continue
+                f_len = 10 if len(feats) >= 10 else (8 if len(feats) >= 8 else 6)
+                raw_f = [float(v) for v in feats[:f_len]]
+                exp_f = expand_eye_features(raw_f, flip_x=flip_x, flip_y=flip_y)
+                gx = float(s.get("gaze_x", 0.0) or 0.0)
+                gy = float(s.get("gaze_y", 0.0) or 0.0)
+                if flip_x:
+                    gx = -gx
+                if flip_y:
+                    gy = -gy
+                raw_pairs.append((raw_f, exp_f, pos[0], pos[1], gx, gy))
+
+        while True:
+            now_t = now_fn()
+            frac = _clamp((now_t - sweep_start) / sweep_dur, 0.0, 1.0)
+            tx, ty = evaluate_pursuit_path(frac, waypoints)
+            history.append((now_t, tx, ty))
+            trail.append((tx, ty))
+            if len(trail) > 12:
+                trail = trail[-12:]
+            _collect_new_samples(now_t)
+            _draw(
+                frac,
+                tx,
+                ty,
+                trail,
+                f"SMOOTH PURSUIT  •  FOLLOW THE GLOWING ORB ({len(raw_pairs)} samples)",
+            )
+            if now_t >= sweep_end:
+                break
+            if stdin_fd is not None and sleep_fn is None:
+                key = _poll_tui_key(stdin_fd, 0.033)
+                if key == "cancel":
+                    return 1
+            else:
+                wait_fn(0.033)
+
+        _collect_new_samples(now_fn())
+
+        if len(raw_pairs) < 4:
+            _draw(1.0, 0.5, 0.5, (), "NO FACE SAMPLES CAPTURED — CHECK CAMERA PERMISSION", done=False)
+            if hold_done_seconds > 0:
+                wait_fn(hold_done_seconds)
+            return 1
+
+        min_raw_d = min(len(p[0]) for p in raw_pairs)
+        min_exp_d = min(len(p[1]) for p in raw_pairs)
+        clean_feat_pairs: list[tuple[list[float], float, float]] = [
+            (p[1][:min_exp_d], p[2], p[3]) for p in raw_pairs
+        ]
+        trimmed_pairs = _trim_pursuit_outliers(clean_feat_pairs, trim_fraction=0.15, min_keep=16)
+
+        model, feat_err = fit_feature_calibration(trimmed_pairs)
+        affine_src = [(p[4], p[5], p[2], p[3]) for p in raw_pairs]
+        coeffs, _aff_err = fit_affine_calibration(affine_src)
+
+        anchor_count = min(16, len(raw_pairs))
+        anchors: list[dict[str, Any]] = []
+        step_size = len(raw_pairs) / float(anchor_count)
+        for idx in range(anchor_count):
+            lo = int(idx * step_size)
+            hi = max(lo + 1, int((idx + 1) * step_size))
+            bucket = raw_pairs[lo:hi]
+            med_feat = [
+                round(statistics.median(row[0][j] for row in bucket), 5)
+                for j in range(min_raw_d)
+            ]
+            med_nx = round(statistics.median(row[2] for row in bucket), 4)
+            med_ny = round(statistics.median(row[3] for row in bucket), 4)
+            anchors.append({"features": med_feat, "nx": med_nx, "ny": med_ny})
+
+        eye_cfg["cal_model"] = model
+        eye_cfg["cal_affine"] = coeffs
+        eye_cfg["cal_anchors"] = anchors
+        eye_cfg["cal_x"] = round(statistics.median(row[4] for row in raw_pairs), 5)
+        eye_cfg["cal_y"] = round(statistics.median(row[5] for row in raw_pairs), 5)
+        save_pet_eye_config(session, eye_cfg, base_dir)
+
+        _draw(
+            1.0,
+            0.5,
+            0.5,
+            (),
+            f"CALIBRATED ★  ({len(trimmed_pairs)}/{len(raw_pairs)} samples · avg err {feat_err * 100.0:.1f}%)",
+            done=True,
+        )
+        if hold_done_seconds > 0:
+            wait_fn(hold_done_seconds)
+        return 0
+    finally:
+        if stream_started and stop_stream_fn is not None:
+            try:
+                stop_stream_fn(session)
+            except Exception:
+                pass
+        if direct_proc is not None:
+            try:
+                direct_proc.terminate()
+                direct_proc.wait(timeout=1.0)
+            except Exception:
+                pass
+            if direct_proc.stdout:
+                try:
+                    direct_proc.stdout.close()
+                except Exception:
+                    pass
         if temp_dir is not None:
             try:
                 temp_dir.cleanup()

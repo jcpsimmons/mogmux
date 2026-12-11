@@ -63,10 +63,14 @@ def render_zellij_block(
     disable_hover: bool = True,
     keys: bool = True,
     enable_kitty_graphics: bool | None = None,
+    eye_theme: bool | None = None,
+    eye_theme_switch: bool | None = None,
 ) -> str:
     """Render the delimited mogmux KDL configuration block."""
     eff_kitty = (disable_hover or keys) if enable_kitty_graphics is None else enable_kitty_graphics
-    if not disable_hover and not keys and not eff_kitty:
+    eff_theme = (disable_hover or keys) if eye_theme is None else eye_theme
+    eff_switch = eff_theme if eye_theme_switch is None else eye_theme_switch
+    if not disable_hover and not keys and not eff_kitty and not eff_theme:
         return ""
 
     lines: list[str] = [BLOCK_START]
@@ -74,6 +78,45 @@ def render_zellij_block(
         lines.append("mouse_hover_effects false")
     if eff_kitty:
         lines.append("support_kitty_graphics_protocol true")
+    if eff_theme:
+        lines.extend(
+            [
+                "themes {",
+                "    mogmux_eye {",
+                "        fg 0 255 102",
+                "        bg 0 0 0",
+                "        black 0 0 0",
+                "        red 255 62 120",
+                "        green 0 255 102",
+                "        yellow 255 210 64",
+                "        blue 80 180 255",
+                "        magenta 255 62 181",
+                "        cyan 0 240 255",
+                "        white 235 245 240",
+                "        orange 255 158 64",
+                "        frame_selected {",
+                "            base 255 62 181",
+                "            background 0 0 0",
+                "            emphasis_0 255 62 181",
+                "            emphasis_1 0 240 255",
+                "            emphasis_2 255 120 200",
+                "            emphasis_3 255 190 0",
+                "        }",
+                "        frame_unselected {",
+                "            base 0 155 45",
+                "            background 0 0 0",
+                "            emphasis_0 0 175 55",
+                "            emphasis_1 0 175 55",
+                "            emphasis_2 0 175 55",
+                "            emphasis_3 0 175 55",
+                "        }",
+                "    }",
+                "}",
+            ]
+        )
+        if eff_switch:
+            lines.append('theme_dark "default"')
+            lines.append('theme_light "mogmux_eye"')
     if keys:
         escaped_bin = kdl_escape(mogmux_bin or "mog")
         lines.append("keybinds {")
@@ -197,6 +240,11 @@ def _has_kitty_graphics_setting(text: str) -> bool:
     return _has_kdl_statement(text, r"^support_kitty_graphics_protocol\s+(?:true|false)(?:\s|$)")
 
 
+def _has_theme_setting(text: str) -> bool:
+    """Return True if KDL ``text`` already configures a custom ``theme`` or ``theme_light``."""
+    return _has_kdl_statement(text, r"^(?:theme|theme_light)\s+")
+
+
 def _has_kdl_statement(text: str, pattern: str) -> bool:
     cleaned = _strip_kdl_comments_and_strings(text)
     skip_next = False
@@ -256,11 +304,15 @@ def install_zellij_config(
     base_text, _ = _strip_managed_block(existing)
     emit_hover = disable_hover and not _has_uncommented_mouse_hover_false(base_text)
     emit_kitty = (emit_hover or keys) and not _has_kitty_graphics_setting(base_text)
+    emit_theme = bool(emit_hover or keys)
+    emit_theme_switch = emit_theme and not _has_theme_setting(base_text)
     rendered_block = render_zellij_block(
         mogmux_bin,
         disable_hover=emit_hover,
         keys=keys,
         enable_kitty_graphics=emit_kitty,
+        eye_theme=emit_theme,
+        eye_theme_switch=emit_theme_switch,
     )
 
     if rendered_block:
