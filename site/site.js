@@ -239,7 +239,7 @@
         if (focusedIdx !== idx) {
           focusedIdx = idx;
           SFX.hoverTick();
-          // Hover focuses the pane cleanly — never clears white `done` highlight!
+          // Hover focuses the pane cleanly, never clears white `done` highlight!
           Array.prototype.forEach.call(gridEl.querySelectorAll('.zpane'), function (el) {
             el.classList.toggle('is-focused', parseInt(el.getAttribute('data-pane-idx'), 10) === idx);
           });
@@ -513,7 +513,7 @@
         ctx.strokeStyle = '#00ccec';
         ctx.strokeRect(634, 12, 214, 214);
         ctx.fillStyle = '#fff';
-        ctx.fillText('INSPECTOR - [' + fn.id + ']', 642, 26);
+        ctx.fillText('INSPECTOR [' + fn.id + ']', 642, 26);
         ctx.fillStyle = '#9ce4f8';
         ctx.fillText(fn.status + ' | ' + fn.lane, 642, 48);
         ctx.fillStyle = '#fff';
@@ -649,7 +649,7 @@
       });
       var rowsHtml = '';
       if (!items.length) {
-        rowsHtml = '<div class="zfloat-row"><span class="zfloat-row-main">All clear &mdash; no panes waiting or ready.</span></div>';
+        rowsHtml = '<div class="zfloat-row"><span class="zfloat-row-main">All clear: zero panes cooked or waiting.</span></div>';
       } else {
         items.forEach(function (it) {
           var badge = it.pane.status === 'waiting' ? 'WAIT !' : (it.pane.status === 'done' ? 'READY' : 'IDLE');
@@ -670,9 +670,9 @@
       }
       overlayEl.innerHTML =
         '<div class="zfloat" role="dialog" aria-label="mog inbox floating popup">' +
-          '<div class="zfloat-bar"><span>mog inbox &mdash; Alt+Shift+i</span><button type="button" class="zfloat-close" id="zfloat-x">Esc / close</button></div>' +
+          '<div class="zfloat-bar"><span>mog inbox | Alt+Shift+i</span><button type="button" class="zfloat-close" id="zfloat-x">Esc / close</button></div>' +
           '<div class="zfloat-body">' + rowsHtml + '</div>' +
-          '<div class="zfloat-foot">Send y / n / /clear directly from the popup without hunting tabs</div>' +
+          '<div class="zfloat-foot">Slap y, n, or /clear right from the popup instead of hunting tabs like an unc</div>' +
         '</div>';
       overlayEl.hidden = false;
       d.getElementById('zfloat-x').addEventListener('click', function () { closePopup(); });
@@ -731,7 +731,7 @@
       });
       overlayEl.innerHTML =
         '<div class="zfloat" role="dialog" aria-label="mog top dashboard popup">' +
-          '<div class="zfloat-bar"><span>mog top &mdash; Alt+Shift+t</span><button type="button" class="zfloat-close" id="zfloat-x">Esc / close</button></div>' +
+          '<div class="zfloat-bar"><span>mog top | Alt+Shift+t</span><button type="button" class="zfloat-close" id="zfloat-x">Esc / close</button></div>' +
           '<div class="zfloat-body">' + rowsHtml + '</div>' +
           '<div class="zfloat-foot">[Enter] focus  [z] zoom  [p] peek  [c] clear  [x] close  [i] inbox  [b] bal  [q] quit</div>' +
         '</div>';
@@ -793,7 +793,7 @@
 
       overlayEl.innerHTML =
         '<div class="zfloat" role="dialog" aria-label="mog focus fuzzy popup">' +
-          '<div class="zfloat-bar"><span>mog focus / mog zoom &mdash; Alt+Shift+f</span><button type="button" class="zfloat-close" id="zfloat-x">Esc / close</button></div>' +
+          '<div class="zfloat-bar"><span>mog focus / mog zoom | Alt+Shift+f</span><button type="button" class="zfloat-close" id="zfloat-x">Esc / close</button></div>' +
           '<div class="zfloat-body">' +
             '<input type="search" class="zfloat-input" id="zfocus-q" placeholder="fuzzy filter by title, agent, branch..." value="' + escHtml(focusQuery) + '">' +
             rowsHtml +
@@ -862,7 +862,7 @@
       overlayEl.innerHTML =
         '<div class="zsplash" id="zsplash-box" title="Click or press Esc to skip">' +
           '<pre class="zpony" id="zsplash-pre" aria-label="A pony says: welcome to panemog. i love you."></pre>' +
-          '<div class="zpony-hint">click or press Esc to start panemaxxing</div>' +
+          '<div class="zpony-hint">click or press Esc to stop larping and panemaxx</div>' +
         '</div>';
       overlayEl.hidden = false;
       d.getElementById('zsplash-box').addEventListener('click', function () { closePopup(); renderGrid(); });
@@ -1129,15 +1129,15 @@
     ];
     function setPane(i, fields) { panesState[i] = Object.assign({}, panesState[i], fields); }
     var STORY = [
-      { text: 'Six coding agents, one terminal window. Zero NPC tabs called "claude".', cmd: 'mog',
+      { text: 'Six coding agents, one real terminal. Zero NPC tabs all named "claude".', cmd: 'mog',
         apply: function () { panesState = STORY_PANES.map(function (p) { return Object.assign({}, p); }); focusedIdx = 3; } },
-      { text: 'An agent finishes and flashes whitepilled READY mode so you catch it instantly.', cmd: 'mog',
+      { text: 'An agent finishes and blasts whitepilled READY mode so you catch it out of the corner of your eye.', cmd: 'mog',
         apply: function () { setPane(1, { status: 'done', prompt: '> all 14 tests passed', detail: 'finished in 3m' }); } },
-      { text: 'Another pane is cooked on a y/n prompt. It flashes WAIT until you answer.', cmd: 'mog',
+      { text: 'Another pane is cooked on a y/n prompt. It screams WAIT until you stop stalling and answer.', cmd: 'mog',
         apply: function () { setPane(4, { status: 'waiting', prompt: '? run pytest -q  [y/n]', detail: 'waiting for you' }); } },
-      { text: 'Type mog next to snap straight to the waiting pane. High IQ routing, zero tab-hunting.', cmd: 'mog next',
+      { text: 'Hit mog next to yank focus straight to the waiting pane. High-IQ routing, zero Alt-Tabbing.', cmd: 'mog next',
         apply: function () { focusedIdx = 4; } },
-      { text: 'Approve it and it gets back to shipping while you hold frame on the whole grid.', cmd: 'y',
+      { text: 'Approve it and it gets back to shipping while you hold frame on the entire 6-up grid.', cmd: 'y',
         apply: function () { setPane(4, { status: 'working', prompt: '> running pytest -q', detail: 'fix confirmed, 31 passed' }); } }
     ];
     var storyIdx = 0;
