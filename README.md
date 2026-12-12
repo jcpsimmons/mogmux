@@ -230,3 +230,18 @@ Run `mog init` to generate `~/.config/panemog/config.toml`. Highlights:
 ```sh
 ~/github/panemog/install.sh --uninstall
 ```
+
+
+<!-- PDL-NETWORK:START -->
+## More from Plausible Deniability Labs
+
+- [Plausible Deniability Labs](https://pdl.wtf?ref=gh-panemog) - Research reports, benchmarks, and open-source tools.
+- [meshmog](https://meshmog.pdl.wtf?ref=gh-panemog) - Split one Mixture-of-Experts model across your own GPUs over key-bound mTLS.
+- [BasedBench](https://basedbench.pdl.wtf?ref=gh-panemog) - Benchmark measuring how far you can push frontier and open-weight models.
+- [Inkling Halo](https://pdl.wtf/halo?ref=gh-panemog) - AppSec LoRA observatory: 0% frozen thinking loops to 59.5% patched in 8 minutes on 1x B200.
+- [skrrt](https://skrrt.pdl.wtf?ref=gh-panemog) - Find the single neuron that steers a language model into a persona.
+- [H-1B Guide](https://pdl.wtf/h1b?ref=gh-panemog) - Say vs. Do voter guide across 30 midterm races and 1,035 immigration bills.
+- [User Autonomy](https://pdl.wtf/reports/ai-user-autonomy.pdf?ref=gh-panemog) - Investment thesis on user autonomy as AI's next competitive advantage.
+- [Showreel 95](https://showreel95.com?ref=gh-panemog) - Native macOS screen recorder and editor with a Windows 95 desktop shell.
+- [Essays](https://drjoshcsimmons.com?ref=gh-panemog) - Essays on AI, technology, and the repricing of creative labor.
+<!-- PDL-NETWORK:END -->
