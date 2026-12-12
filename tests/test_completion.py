@@ -10,8 +10,8 @@ import subprocess
 import tempfile
 import unittest
 
-from mogmux.cli import _build_parser
-from mogmux.completion import ZSH_COMPLETION, render_completion
+from panemog.cli import _build_parser
+from panemog.completion import ZSH_COMPLETION, render_completion
 
 
 class CompletionParityTests(unittest.TestCase):

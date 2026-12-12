@@ -10,8 +10,8 @@ import io
 from pathlib import Path
 from unittest import mock
 
-from mogmux.history import read_history
-from mogmux.queue import (
+from panemog.history import read_history
+from panemog.queue import (
     DEFAULT_SETTLE_SECONDS,
     clear_queue,
     cmd_queue,
@@ -21,7 +21,7 @@ from mogmux.queue import (
     queue_path,
     set_queue_paused,
 )
-from mogmux.state import load_pane_state, save_pane_state
+from panemog.state import load_pane_state, save_pane_state
 
 
 def _run_cmd(args: argparse.Namespace) -> tuple[int, str, str]:
@@ -35,10 +35,10 @@ def _run_cmd(args: argparse.Namespace) -> tuple[int, str, str]:
 class QueueStorageTests(unittest.TestCase):
     def test_queue_path_uses_state_dir_and_sanitizes_session(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 self.assertEqual(
-                    queue_path("mogmux"),
-                    Path(tmp) / "queues" / "mogmux.json",
+                    queue_path("panemog"),
+                    Path(tmp) / "queues" / "panemog.json",
                 )
                 self.assertEqual(
                     queue_path(""),
@@ -51,22 +51,22 @@ class QueueStorageTests(unittest.TestCase):
 
     def test_load_queues_missing_and_corrupt_returns_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                self.assertEqual(load_queues("mogmux"), {"panes": {}})
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                self.assertEqual(load_queues("panemog"), {"panes": {}})
                 # Reading missing session should not leave empty queues directory behind.
-                self.assertFalse(queue_path("mogmux").parent.exists())
+                self.assertFalse(queue_path("panemog").parent.exists())
 
-                p = queue_path("mogmux")
+                p = queue_path("panemog")
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text("{corrupt json", encoding="utf-8")
-                self.assertEqual(load_queues("mogmux"), {"panes": {}})
+                self.assertEqual(load_queues("panemog"), {"panes": {}})
 
                 p.write_text('["not", "a", "dict"]', encoding="utf-8")
-                self.assertEqual(load_queues("mogmux"), {"panes": {}})
+                self.assertEqual(load_queues("panemog"), {"panes": {}})
 
     def test_enqueue_list_clear_pause_resume_and_normalization(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 it1 = enqueue_prompt("s1", "terminal_3", "first task", now=100.0)
                 it2 = enqueue_prompt("s1", "3", "second task", now=101.0)
                 it3 = enqueue_prompt("s1", "0", "pane zero task", now=102.0)
@@ -107,7 +107,7 @@ class QueueStorageTests(unittest.TestCase):
 
     def test_enqueue_validation_errors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 with self.assertRaises(ValueError):
                     enqueue_prompt("s1", "", "hello")
                 with self.assertRaises(ValueError):
@@ -117,8 +117,8 @@ class QueueStorageTests(unittest.TestCase):
 
     def test_flock_used_and_concurrent_enqueues_preserve_all_items(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                with mock.patch("mogmux.queue.fcntl.flock", wraps=fcntl.flock) as mock_flock:
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                with mock.patch("panemog.queue.fcntl.flock", wraps=fcntl.flock) as mock_flock:
                     enqueue_prompt("s1", "3", "locked check", now=10.0)
                 modes = [call.args[1] for call in mock_flock.call_args_list]
                 self.assertIn(fcntl.LOCK_EX, modes)
@@ -149,9 +149,9 @@ class QueueStorageTests(unittest.TestCase):
 class QueueProcessTests(unittest.TestCase):
     def test_process_dispatches_done_idle_fresh_after_settle_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {
                         "pane_id": "1",
@@ -166,7 +166,7 @@ class QueueProcessTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "terminal_2",
                     {
                         "pane_id": "terminal_2",
@@ -178,7 +178,7 @@ class QueueProcessTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "10",
                     {
                         "pane_id": "10",
@@ -190,10 +190,10 @@ class QueueProcessTests(unittest.TestCase):
                     },
                 )
 
-                enqueue_prompt("mogmux", "1", "prompt 1a", now=90.0)
-                enqueue_prompt("mogmux", "1", "prompt 1b", now=91.0)
-                enqueue_prompt("mogmux", "2", "prompt 2a", now=92.0)
-                enqueue_prompt("mogmux", "10", "prompt 10a", now=93.0)
+                enqueue_prompt("panemog", "1", "prompt 1a", now=90.0)
+                enqueue_prompt("panemog", "1", "prompt 1b", now=91.0)
+                enqueue_prompt("panemog", "2", "prompt 2a", now=92.0)
+                enqueue_prompt("panemog", "10", "prompt 10a", now=93.0)
 
                 sent: list[tuple[str, str, str]] = []
 
@@ -204,14 +204,14 @@ class QueueProcessTests(unittest.TestCase):
                 # Default settle_seconds is 2.5: at now=102.4 nothing is settled yet.
                 self.assertEqual(DEFAULT_SETTLE_SECONDS, 2.5)
                 early = process_queues_once(
-                    "mogmux", {}, now=102.4, sender_fn=fake_sender
+                    "panemog", {}, now=102.4, sender_fn=fake_sender
                 )
                 self.assertEqual(early, [])
                 self.assertEqual(sent, [])
 
                 # At now=102.5 (102.5 - 100.0 == 2.5), all three panes dispatch head item.
                 dispatched = process_queues_once(
-                    "mogmux", {}, now=102.5, sender_fn=fake_sender
+                    "panemog", {}, now=102.5, sender_fn=fake_sender
                 )
                 self.assertEqual(
                     [(d["pane_id"], d["text"]) for d in dispatched],
@@ -220,39 +220,39 @@ class QueueProcessTests(unittest.TestCase):
                 self.assertEqual(
                     sent,
                     [
-                        ("mogmux", "terminal_1", "prompt 1a"),
-                        ("mogmux", "terminal_2", "prompt 2a"),
-                        ("mogmux", "terminal_10", "prompt 10a"),
+                        ("panemog", "terminal_1", "prompt 1a"),
+                        ("panemog", "terminal_2", "prompt 2a"),
+                        ("panemog", "terminal_10", "prompt 10a"),
                     ],
                 )
 
                 # State updated to working & flash fields cleared, preserving storage key.
-                st1 = load_pane_state("mogmux", "1")
+                st1 = load_pane_state("panemog", "1")
                 self.assertEqual(st1["status"], "working")
                 self.assertEqual(st1["status_since"], 102.5)
                 self.assertNotIn("flash_token", st1)
                 self.assertNotIn("flash_mode", st1)
                 self.assertNotIn("focus_source", st1)
 
-                st2 = load_pane_state("mogmux", "terminal_2")
+                st2 = load_pane_state("panemog", "terminal_2")
                 self.assertEqual(st2["status"], "working")
-                st10 = load_pane_state("mogmux", "10")
+                st10 = load_pane_state("panemog", "10")
                 self.assertEqual(st10["status"], "working")
 
                 # Pane 1 still has prompt 1b queued, but now it's working so next tick skips it.
-                q_after = load_queues("mogmux")
+                q_after = load_queues("panemog")
                 self.assertEqual(
                     [it["text"] for it in q_after["panes"]["1"]["items"]],
                     ["prompt 1b"],
                 )
                 self.assertEqual(q_after["panes"]["2"]["items"], [])
                 self.assertEqual(
-                    process_queues_once("mogmux", {}, now=200.0, sender_fn=fake_sender),
+                    process_queues_once("panemog", {}, now=200.0, sender_fn=fake_sender),
                     [],
                 )
 
                 # History recorded queue_dispatch events.
-                events = read_history(session="mogmux")
+                events = read_history(session="panemog")
                 self.assertEqual(len(events), 3)
                 self.assertEqual(
                     [ev["kind"] for ev in events],
@@ -262,19 +262,19 @@ class QueueProcessTests(unittest.TestCase):
 
     def test_custom_settle_seconds_and_missing_timestamp_blocking(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {"pane_id": "3", "agent": "claude", "status": "idle", "status_since": 100.0},
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "4",
                     {"pane_id": "4", "agent": "claude", "status": "idle"},
                 )
-                enqueue_prompt("mogmux", "3", "custom settle", now=50.0)
-                enqueue_prompt("mogmux", "4", "missing since", now=50.0)
+                enqueue_prompt("panemog", "3", "custom settle", now=50.0)
+                enqueue_prompt("panemog", "4", "missing since", now=50.0)
 
                 cfg = {"queue": {"settle_seconds": 5.0}}
                 sent: list[tuple[str, str]] = []
@@ -284,36 +284,36 @@ class QueueProcessTests(unittest.TestCase):
                     return True
 
                 self.assertEqual(
-                    process_queues_once("mogmux", cfg, now=104.9, sender_fn=two_arg_sender),
+                    process_queues_once("panemog", cfg, now=104.9, sender_fn=two_arg_sender),
                     [],
                 )
-                res = process_queues_once("mogmux", cfg, now=105.0, sender_fn=two_arg_sender)
+                res = process_queues_once("panemog", cfg, now=105.0, sender_fn=two_arg_sender)
                 self.assertEqual(len(res), 1)
                 self.assertEqual(res[0]["pane_id"], "3")
                 self.assertEqual(sent, [("terminal_3", "custom settle")])
                 # Pane 4 lacking status_since/updated must never dispatch.
                 self.assertEqual(
-                    len(load_queues("mogmux")["panes"]["4"]["items"]),
+                    len(load_queues("panemog")["panes"]["4"]["items"]),
                     1,
                 )
 
     def test_settle_fallbacks_and_future_status_since_blocking(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # Updated fallback when status_since omitted.
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {"pane_id": "1", "agent": "agy", "status": "idle", "updated": 100.0},
                 )
                 # Clock skew / future status_since must not dispatch even with settle=0.
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "2",
                     {"pane_id": "2", "agent": "agy", "status": "idle", "status_since": 200.0},
                 )
-                enqueue_prompt("mogmux", "1", "fallback updated", now=50.0)
-                enqueue_prompt("mogmux", "2", "future since", now=50.0)
+                enqueue_prompt("panemog", "1", "fallback updated", now=50.0)
+                enqueue_prompt("panemog", "2", "future since", now=50.0)
 
                 # Invalid settle_seconds values safely fall back to DEFAULT_SETTLE_SECONDS (2.5).
                 for bad_cfg in (
@@ -323,12 +323,12 @@ class QueueProcessTests(unittest.TestCase):
                     {"queue": {"settle_seconds": True}},
                 ):
                     self.assertEqual(
-                        process_queues_once("mogmux", bad_cfg, now=102.4, sender_fn=lambda *_: True),
+                        process_queues_once("panemog", bad_cfg, now=102.4, sender_fn=lambda *_: True),
                         [],
                     )
 
                 res = process_queues_once(
-                    "mogmux",
+                    "panemog",
                     {"queue": {"settle_seconds": "bad"}},
                     now=102.5,
                     sender_fn=lambda *_: True,
@@ -336,7 +336,7 @@ class QueueProcessTests(unittest.TestCase):
                 self.assertEqual([d["pane_id"] for d in res], ["1"])
                 self.assertEqual(
                     process_queues_once(
-                        "mogmux",
+                        "panemog",
                         {"queue": {"settle_seconds": 0.0}},
                         now=150.0,
                         sender_fn=lambda *_: True,
@@ -346,9 +346,9 @@ class QueueProcessTests(unittest.TestCase):
 
     def test_waiting_safety_block_and_paused_block(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
@@ -359,7 +359,7 @@ class QueueProcessTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "4",
                     {
                         "pane_id": "4",
@@ -370,7 +370,7 @@ class QueueProcessTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "5",
                     {
                         "pane_id": "5",
@@ -380,30 +380,30 @@ class QueueProcessTests(unittest.TestCase):
                     },
                 )
 
-                enqueue_prompt("mogmux", "3", "do not interrupt waiting", now=2.0)
-                enqueue_prompt("mogmux", "4", "do not run while paused", now=2.0)
-                enqueue_prompt("mogmux", "5", "do not interrupt working", now=2.0)
-                enqueue_prompt("mogmux", "6", "untracked pane", now=2.0)
-                set_queue_paused("mogmux", "4", True)
+                enqueue_prompt("panemog", "3", "do not interrupt waiting", now=2.0)
+                enqueue_prompt("panemog", "4", "do not run while paused", now=2.0)
+                enqueue_prompt("panemog", "5", "do not interrupt working", now=2.0)
+                enqueue_prompt("panemog", "6", "untracked pane", now=2.0)
+                set_queue_paused("panemog", "4", True)
 
                 calls: list[str] = []
                 res = process_queues_once(
-                    "mogmux",
+                    "panemog",
                     {"queue": {"settle_seconds": 0.0}},
                     now=10000.0,
                     sender_fn=lambda _s, p, t: calls.append(f"{p}:{t}") or True,
                 )
                 self.assertEqual(res, [])
                 self.assertEqual(calls, [])
-                self.assertEqual(load_pane_state("mogmux", "3")["status"], "waiting")
-                self.assertEqual(len(load_queues("mogmux")["panes"]["3"]["items"]), 1)
-                self.assertEqual(len(load_queues("mogmux")["panes"]["4"]["items"]), 1)
-                self.assertEqual(read_history(session="mogmux"), [])
+                self.assertEqual(load_pane_state("panemog", "3")["status"], "waiting")
+                self.assertEqual(len(load_queues("panemog")["panes"]["3"]["items"]), 1)
+                self.assertEqual(len(load_queues("panemog")["panes"]["4"]["items"]), 1)
+                self.assertEqual(read_history(session="panemog"), [])
 
                 # Resuming pane 4 allows dispatch on next tick.
-                set_queue_paused("mogmux", "4", False)
+                set_queue_paused("panemog", "4", False)
                 res2 = process_queues_once(
-                    "mogmux",
+                    "panemog",
                     {},
                     now=10000.0,
                     sender_fn=lambda _s, p, t: calls.append(f"{p}:{t}") or True,
@@ -414,9 +414,9 @@ class QueueProcessTests(unittest.TestCase):
 
     def test_send_failure_and_exception_retain_item_and_leave_state_intact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
@@ -426,49 +426,49 @@ class QueueProcessTests(unittest.TestCase):
                         "title": "flaky pane",
                     },
                 )
-                it1 = enqueue_prompt("mogmux", "3", "first", now=101.0)
-                it2 = enqueue_prompt("mogmux", "3", "second", now=102.0)
+                it1 = enqueue_prompt("panemog", "3", "first", now=101.0)
+                it2 = enqueue_prompt("panemog", "3", "second", now=102.0)
 
                 # Case 1: sender returns False.
                 res_false = process_queues_once(
-                    "mogmux", {}, now=110.0, sender_fn=lambda _s, _p, _t: False
+                    "panemog", {}, now=110.0, sender_fn=lambda _s, _p, _t: False
                 )
                 self.assertEqual(res_false, [])
-                items = load_queues("mogmux")["panes"]["3"]["items"]
+                items = load_queues("panemog")["panes"]["3"]["items"]
                 self.assertEqual([i["id"] for i in items], [it1["id"], it2["id"]])
-                self.assertEqual(load_pane_state("mogmux", "3")["status"], "idle")
-                self.assertEqual(read_history(session="mogmux"), [])
+                self.assertEqual(load_pane_state("panemog", "3")["status"], "idle")
+                self.assertEqual(read_history(session="panemog"), [])
 
                 # Case 2: default sender.send_to_pane raises RuntimeError.
                 with mock.patch(
-                    "mogmux.sender.send_to_pane",
+                    "panemog.sender.send_to_pane",
                     side_effect=RuntimeError("zellij disconnected"),
                 ):
-                    res_exc = process_queues_once("mogmux", {}, now=111.0)
+                    res_exc = process_queues_once("panemog", {}, now=111.0)
                 self.assertEqual(res_exc, [])
-                items_after_exc = load_queues("mogmux")["panes"]["3"]["items"]
+                items_after_exc = load_queues("panemog")["panes"]["3"]["items"]
                 self.assertEqual(
                     [i["id"] for i in items_after_exc],
                     [it1["id"], it2["id"]],
                 )
-                self.assertEqual(load_pane_state("mogmux", "3")["status"], "idle")
-                self.assertEqual(read_history(session="mogmux"), [])
+                self.assertEqual(load_pane_state("panemog", "3")["status"], "idle")
+                self.assertEqual(read_history(session="panemog"), [])
 
                 # Case 3: default sender.send_to_pane recovers and succeeds.
                 with mock.patch(
-                    "mogmux.sender.send_to_pane",
+                    "panemog.sender.send_to_pane",
                     return_value=True,
                 ) as mock_send:
-                    res_ok = process_queues_once("mogmux", {}, now=112.0)
-                mock_send.assert_called_once_with("mogmux", "terminal_3", "first")
+                    res_ok = process_queues_once("panemog", {}, now=112.0)
+                mock_send.assert_called_once_with("panemog", "terminal_3", "first")
                 self.assertEqual(len(res_ok), 1)
                 self.assertEqual(res_ok[0]["id"], it1["id"])
                 self.assertEqual(
-                    [i["id"] for i in load_queues("mogmux")["panes"]["3"]["items"]],
+                    [i["id"] for i in load_queues("panemog")["panes"]["3"]["items"]],
                     [it2["id"]],
                 )
-                self.assertEqual(load_pane_state("mogmux", "3")["status"], "working")
-                self.assertEqual(len(read_history(session="mogmux")), 1)
+                self.assertEqual(load_pane_state("panemog", "3")["status"], "working")
+                self.assertEqual(len(read_history(session="panemog")), 1)
 
 
 class CmdQueueCliTests(unittest.TestCase):
@@ -478,7 +478,7 @@ class CmdQueueCliTests(unittest.TestCase):
             cfg_path.write_text('[grid]\nsession = "work"\n', encoding="utf-8")
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": ""},
+                {"PANEMOG_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": ""},
                 clear=False,
             ):
                 # Add with multi-word prompt & --json
@@ -606,11 +606,11 @@ class CmdQueueCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": ""},
+                {"PANEMOG_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": ""},
                 clear=False,
             ):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "5",
                     {
                         "pane_id": "5",
@@ -620,20 +620,20 @@ class CmdQueueCliTests(unittest.TestCase):
                         "title": "auth refactor",
                     },
                 )
-                enqueue_prompt("mogmux", "5", "first forced", now=10.0)
-                enqueue_prompt("mogmux", "5", "second waiting", now=11.0)
-                set_queue_paused("mogmux", "5", True)
+                enqueue_prompt("panemog", "5", "first forced", now=10.0)
+                enqueue_prompt("panemog", "5", "second waiting", now=11.0)
+                set_queue_paused("panemog", "5", True)
 
                 # Failed send retains item and exits 1.
                 with (
-                    mock.patch("mogmux.queue.list_panes", return_value=[]),
-                    mock.patch("mogmux.sender.send_to_pane", return_value=False),
+                    mock.patch("panemog.queue.list_panes", return_value=[]),
+                    mock.patch("panemog.sender.send_to_pane", return_value=False),
                 ):
                     rc_fail, out_fail, _ = _run_cmd(
                         argparse.Namespace(
                             queue_action="next",
                             target="auth",
-                            session="mogmux",
+                            session="panemog",
                             json=True,
                         )
                     )
@@ -641,37 +641,37 @@ class CmdQueueCliTests(unittest.TestCase):
                 fail_payload = json.loads(out_fail)
                 self.assertFalse(fail_payload["dispatched"])
                 self.assertEqual(fail_payload["reason"], "send_failed")
-                self.assertEqual(len(load_queues("mogmux")["panes"]["5"]["items"]), 2)
+                self.assertEqual(len(load_queues("panemog")["panes"]["5"]["items"]), 2)
 
                 # Force-send bypasses pause and settle gate; title target resolved via states.
                 with (
-                    mock.patch("mogmux.queue.list_panes", return_value=[]),
-                    mock.patch("mogmux.sender.send_to_pane", return_value=True) as mock_send,
+                    mock.patch("panemog.queue.list_panes", return_value=[]),
+                    mock.patch("panemog.sender.send_to_pane", return_value=True) as mock_send,
                 ):
                     rc_ok, out_ok, err_ok = _run_cmd(
                         argparse.Namespace(
                             queue_action="next",
                             target="auth",
-                            session="mogmux",
+                            session="panemog",
                             json=True,
                         )
                     )
                 self.assertEqual(rc_ok, 0, err_ok)
-                mock_send.assert_called_once_with("mogmux", "terminal_5", "first forced")
+                mock_send.assert_called_once_with("panemog", "terminal_5", "first forced")
                 ok_payload = json.loads(out_ok)
                 self.assertTrue(ok_payload["dispatched"])
                 self.assertEqual(ok_payload["remaining"], 1)
-                self.assertEqual(load_pane_state("mogmux", "5")["status"], "working")
-                self.assertTrue(load_queues("mogmux")["panes"]["5"]["paused"])
-                self.assertEqual(len(read_history(session="mogmux")), 1)
+                self.assertEqual(load_pane_state("panemog", "5")["status"], "working")
+                self.assertTrue(load_queues("panemog")["panes"]["5"]["paused"])
+                self.assertEqual(len(read_history(session="panemog")), 1)
 
                 # Dispatch second via text mode then test empty queue next.
-                with mock.patch("mogmux.sender.send_to_pane", return_value=True):
+                with mock.patch("panemog.sender.send_to_pane", return_value=True):
                     rc_ok2, out_ok2, _ = _run_cmd(
                         argparse.Namespace(
                             queue_action="next",
                             target="5",
-                            session="mogmux",
+                            session="panemog",
                             json=False,
                         )
                     )
@@ -682,7 +682,7 @@ class CmdQueueCliTests(unittest.TestCase):
                     argparse.Namespace(
                         queue_action="next",
                         target="5",
-                        session="mogmux",
+                        session="panemog",
                         json=False,
                     )
                 )
@@ -693,7 +693,7 @@ class CmdQueueCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": "env-sess"},
+                {"PANEMOG_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": "env-sess"},
                 clear=False,
             ):
                 rc_none, _, err_none = _run_cmd(argparse.Namespace(queue_action=None))
@@ -719,19 +719,19 @@ class CmdQueueCliTests(unittest.TestCase):
                     {"id": 1, "is_plugin": False, "is_suppressed": False, "title": "claude task a"},
                     {"id": 2, "is_plugin": False, "is_suppressed": False, "title": "claude task b"},
                 ]
-                with mock.patch("mogmux.queue.list_panes", return_value=panes):
+                with mock.patch("panemog.queue.list_panes", return_value=panes):
                     rc_ambig, _, err_ambig = _run_cmd(
                         argparse.Namespace(
                             queue_action="add",
                             target="claude",
                             prompt="go",
-                            session="mogmux",
+                            session="panemog",
                         )
                     )
                 self.assertEqual(rc_ambig, 1)
                 self.assertIn("multiple panes", err_ambig)
 
-                with mock.patch("mogmux.queue.list_panes", return_value=panes):
+                with mock.patch("panemog.queue.list_panes", return_value=panes):
                     rc_one, out_one, err_one = _run_cmd(
                         argparse.Namespace(
                             queue_action="add",
@@ -774,7 +774,7 @@ class CmdQueueCliTests(unittest.TestCase):
                     {"id": 3, "is_plugin": False, "is_suppressed": False, "title": "idle watcher"},
                     {"id": 4, "is_plugin": False, "is_suppressed": False, "title": "build fix"},
                 ]
-                with mock.patch("mogmux.queue.list_panes", return_value=kw_panes):
+                with mock.patch("panemog.queue.list_panes", return_value=kw_panes):
                     rc_kw, out_kw, err_kw = _run_cmd(
                         argparse.Namespace(
                             queue_action="add",

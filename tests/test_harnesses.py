@@ -12,8 +12,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.config import load_config
-from mogmux.harnesses import (
+from panemog.config import load_config
+from panemog.harnesses import (
     HARNESS_REGISTRY,
     all_agent_executables,
     analyze_pane_screen,
@@ -26,7 +26,7 @@ from mogmux.harnesses import (
     poll_generic_watcher_panes,
     uses_generic_watcher,
 )
-from mogmux.state import load_pane_state, save_pane_state
+from panemog.state import load_pane_state, save_pane_state
 
 
 class HarnessRegistryTests(unittest.TestCase):
@@ -326,13 +326,13 @@ class GenericWatcherPollTests(unittest.TestCase):
             root = Path(tmp)
             cfg = load_config(root / "missing.toml")
             cfg["alerts"]["sound_enabled"] = False
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0"}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0"}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {
                         "pane_id": "1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "opencode",
                         "title": "opencode · 1",
                         "title_source": "fresh",
@@ -341,11 +341,11 @@ class GenericWatcherPollTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "2",
                     {
                         "pane_id": "2",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "title": "claude task",
                         "title_source": "llm",
@@ -363,23 +363,23 @@ class GenericWatcherPollTests(unittest.TestCase):
                 ]
 
                 with (
-                    mock.patch("mogmux.harnesses.list_panes", return_value=live_panes),
-                    mock.patch("mogmux.harnesses.dump_screen", side_effect=lambda _s, pid: screens[pid]) as mock_dump,
-                    mock.patch("mogmux.harnesses.apply_pane_appearance") as mock_apply,
-                    mock.patch("mogmux.alerts.trigger_alert") as mock_alert,
-                    mock.patch("mogmux.history.record_state_event") as mock_hist,
-                    mock.patch("mogmux.atari_sfx.play_cue") as mock_sfx,
+                    mock.patch("panemog.harnesses.list_panes", return_value=live_panes),
+                    mock.patch("panemog.harnesses.dump_screen", side_effect=lambda _s, pid: screens[pid]) as mock_dump,
+                    mock.patch("panemog.harnesses.apply_pane_appearance") as mock_apply,
+                    mock.patch("panemog.alerts.trigger_alert") as mock_alert,
+                    mock.patch("panemog.history.record_state_event") as mock_hist,
+                    mock.patch("panemog.atari_sfx.play_cue") as mock_sfx,
                 ):
                     # Poll 1: welcome screen stays fresh, no state write/appearance call.
-                    self.assertEqual(poll_generic_watcher_panes("mogmux", cfg, now=100.0), [])
-                    mock_dump.assert_called_once_with("mogmux", "terminal_1")
+                    self.assertEqual(poll_generic_watcher_panes("panemog", cfg, now=100.0), [])
+                    mock_dump.assert_called_once_with("panemog", "terminal_1")
                     mock_apply.assert_not_called()
 
                     # Poll 2: user submits prompt -> working + heuristic title summary.
                     screens["terminal_1"] = "> fix stripe webhook retries\n⠋ Thinking..."
-                    updated = poll_generic_watcher_panes("mogmux", cfg, now=101.0)
+                    updated = poll_generic_watcher_panes("panemog", cfg, now=101.0)
                     self.assertEqual(updated, ["1"])
-                    st1 = load_pane_state("mogmux", "1")
+                    st1 = load_pane_state("panemog", "1")
                     self.assertEqual(st1["status"], "working")
                     self.assertEqual(st1["title"], "fix stripe webhook")
                     self.assertEqual(st1["title_source"], "heuristic")
@@ -391,18 +391,18 @@ class GenericWatcherPollTests(unittest.TestCase):
 
                     # Poll 3: identical working screen -> no rewrite/appearance call.
                     mock_apply.reset_mock()
-                    self.assertEqual(poll_generic_watcher_panes("mogmux", cfg, now=102.0), [])
+                    self.assertEqual(poll_generic_watcher_panes("panemog", cfg, now=102.0), [])
                     mock_apply.assert_not_called()
 
                     # Poll 4: waiting prompt -> alert + waiting cue.
                     screens["terminal_1"] = "> fix stripe webhook retries\nAllow bash tool to run pytest? [y/N]"
-                    updated = poll_generic_watcher_panes("mogmux", cfg, now=105.0)
+                    updated = poll_generic_watcher_panes("panemog", cfg, now=105.0)
                     self.assertEqual(updated, ["1"])
-                    st1 = load_pane_state("mogmux", "1")
+                    st1 = load_pane_state("panemog", "1")
                     self.assertEqual(st1["status"], "waiting")
                     mock_alert.assert_called_once_with(
                         cfg,
-                        "mogmux",
+                        "panemog",
                         "1",
                         "waiting",
                         agent="opencode",
@@ -416,23 +416,23 @@ class GenericWatcherPollTests(unittest.TestCase):
                     mock_alert.reset_mock()
                     mock_sfx.reset_mock()
                     screens["terminal_1"] = "> fix stripe webhook retries\nRunning pytest...\n⠙ Working..."
-                    updated = poll_generic_watcher_panes("mogmux", cfg, now=110.0)
+                    updated = poll_generic_watcher_panes("panemog", cfg, now=110.0)
                     self.assertEqual(updated, ["1"])
-                    self.assertEqual(load_pane_state("mogmux", "1")["status"], "working")
+                    self.assertEqual(load_pane_state("panemog", "1")["status"], "working")
                     mock_hist.assert_called_once()
                     self.assertEqual(mock_hist.call_args.args[3], "waiting_resolved")
 
                     # Poll 6: returns to prompt -> idle + turn_done + done alert + done cue.
                     mock_hist.reset_mock()
                     screens["terminal_1"] = "> fix stripe webhook retries\nAll 8 tests pass.\n>"
-                    updated = poll_generic_watcher_panes("mogmux", cfg, now=120.0)
+                    updated = poll_generic_watcher_panes("panemog", cfg, now=120.0)
                     self.assertEqual(updated, ["1"])
-                    self.assertEqual(load_pane_state("mogmux", "1")["status"], "idle")
+                    self.assertEqual(load_pane_state("panemog", "1")["status"], "idle")
                     mock_hist.assert_called_once()
                     self.assertEqual(mock_hist.call_args.args[3], "turn_done")
                     mock_alert.assert_called_once_with(
                         cfg,
-                        "mogmux",
+                        "panemog",
                         "1",
                         "done",
                         agent="opencode",
@@ -444,24 +444,24 @@ class GenericWatcherPollTests(unittest.TestCase):
                     # Poll 7: identical idle screen -> no-op.
                     mock_apply.reset_mock()
                     mock_alert.reset_mock()
-                    self.assertEqual(poll_generic_watcher_panes("mogmux", cfg, now=121.0), [])
+                    self.assertEqual(poll_generic_watcher_panes("panemog", cfg, now=121.0), [])
                     mock_apply.assert_not_called()
                     mock_alert.assert_not_called()
 
                     # Claude hook-backed pane was never polled.
-                    self.assertEqual(load_pane_state("mogmux", "2")["status"], "working")
+                    self.assertEqual(load_pane_state("panemog", "2")["status"], "working")
 
     def test_detects_untracked_panes_and_respects_title_lock_and_debounce(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = load_config(root / "missing.toml")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0"}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0"}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "9",
                     {
                         "pane_id": "9",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "grok",
                         "title": "pinned task",
                         "title_source": "manual",
@@ -475,7 +475,7 @@ class GenericWatcherPollTests(unittest.TestCase):
                         "id": "terminal_4",
                         "is_plugin": False,
                         "is_focused": True,
-                        "terminal_command": "/usr/local/bin/mogmux _pane --agent cursor --slot 1 --cwd /tmp/repo",
+                        "terminal_command": "/usr/local/bin/panemog _pane --agent cursor --slot 1 --cwd /tmp/repo",
                     },
                     {
                         "id": "terminal_5",
@@ -496,42 +496,42 @@ class GenericWatcherPollTests(unittest.TestCase):
                 }
 
                 with (
-                    mock.patch("mogmux.harnesses.list_panes", return_value=live_panes),
-                    mock.patch("mogmux.harnesses.apply_pane_appearance") as mock_apply,
-                    mock.patch("mogmux.alerts.maybe_trigger_alert", create=True) as mock_maybe_alert,
-                    mock.patch("mogmux.history.record_state_event"),
-                    mock.patch("mogmux.atari_sfx.play_cue"),
+                    mock.patch("panemog.harnesses.list_panes", return_value=live_panes),
+                    mock.patch("panemog.harnesses.apply_pane_appearance") as mock_apply,
+                    mock.patch("panemog.alerts.maybe_trigger_alert", create=True) as mock_maybe_alert,
+                    mock.patch("panemog.history.record_state_event"),
+                    mock.patch("panemog.atari_sfx.play_cue"),
                 ):
                     updated = poll_generic_watcher_panes(
-                        "mogmux",
+                        "panemog",
                         cfg,
                         now=200.0,
                         dump_fn=lambda _s, pid: screens[pid],
                     )
                     self.assertEqual(sorted(updated), ["4", "9"])
-                    self.assertEqual(load_pane_state("mogmux", "4")["agent"], "cursor")
-                    self.assertEqual(load_pane_state("mogmux", "4")["cwd"], "/tmp/repo")
-                    self.assertEqual(load_pane_state("mogmux", "4")["status"], "working")
-                    self.assertEqual(load_pane_state("mogmux", "4")["title"], "inspect billing handler")
+                    self.assertEqual(load_pane_state("panemog", "4")["agent"], "cursor")
+                    self.assertEqual(load_pane_state("panemog", "4")["cwd"], "/tmp/repo")
+                    self.assertEqual(load_pane_state("panemog", "4")["status"], "working")
+                    self.assertEqual(load_pane_state("panemog", "4")["title"], "inspect billing handler")
                     # Locked title preserved on pane 9.
-                    self.assertEqual(load_pane_state("mogmux", "9")["title"], "pinned task")
+                    self.assertEqual(load_pane_state("panemog", "9")["title"], "pinned task")
                     # Plain zsh pane 5 was not tracked.
-                    self.assertEqual(load_pane_state("mogmux", "5"), {})
+                    self.assertEqual(load_pane_state("panemog", "5"), {})
 
                     # Debounce: 1 unchanged poll stays working; 2nd unchanged poll settles to idle.
                     self.assertEqual(
-                        poll_generic_watcher_panes("mogmux", cfg, now=201.0, dump_fn=lambda _s, pid: screens[pid]),
+                        poll_generic_watcher_panes("panemog", cfg, now=201.0, dump_fn=lambda _s, pid: screens[pid]),
                         [],
                     )
                     screens["terminal_9"] = "> different prompt\nStill spinning ⠙"
                     updated_idle = poll_generic_watcher_panes(
-                        "mogmux",
+                        "panemog",
                         cfg,
                         now=202.0,
                         dump_fn=lambda _s, pid: screens[pid],
                     )
                     self.assertEqual(updated_idle, ["4"])
-                    self.assertEqual(load_pane_state("mogmux", "4")["status"], "idle")
+                    self.assertEqual(load_pane_state("panemog", "4")["status"], "idle")
                     mock_maybe_alert.assert_called_once()
                     self.assertTrue(mock_maybe_alert.call_args.kwargs["is_focused"])
                     self.assertGreaterEqual(mock_apply.call_count, 3)
@@ -542,7 +542,7 @@ class GenericWatcherPollTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     detect_harness_from_command(
-                        'python3 -m mogmux _pane --agent opencode --slot 1 --cwd "/tmp/my app"',
+                        'python3 -m panemog _pane --agent opencode --slot 1 --cwd "/tmp/my app"',
                         cfg,
                     ),
                     ("opencode", "/tmp/my app"),
@@ -553,13 +553,13 @@ class GenericWatcherPollTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = load_config(root / "missing.toml")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0"}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0"}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "cursor",
                         "title": "cursor · 3",
                         "title_source": "fresh",
@@ -569,18 +569,18 @@ class GenericWatcherPollTests(unittest.TestCase):
                 )
                 screen_val = ["> build rate limiter\n⠋ Working..."]
                 with (
-                    mock.patch("mogmux.harnesses.list_panes", return_value=[]),
-                    mock.patch("mogmux.harnesses.apply_pane_appearance") as mock_apply,
-                    mock.patch("mogmux.summarizer.summarize_prompt", create=True, return_value=("rate limiter", "llm")),
-                    mock.patch("mogmux.alerts.trigger_alert", side_effect=RuntimeError("boom")),
-                    mock.patch("mogmux.history.record_state_event", side_effect=RuntimeError("boom")),
-                    mock.patch("mogmux.atari_sfx.play_cue", side_effect=RuntimeError("boom")),
+                    mock.patch("panemog.harnesses.list_panes", return_value=[]),
+                    mock.patch("panemog.harnesses.apply_pane_appearance") as mock_apply,
+                    mock.patch("panemog.summarizer.summarize_prompt", create=True, return_value=("rate limiter", "llm")),
+                    mock.patch("panemog.alerts.trigger_alert", side_effect=RuntimeError("boom")),
+                    mock.patch("panemog.history.record_state_event", side_effect=RuntimeError("boom")),
+                    mock.patch("panemog.atari_sfx.play_cue", side_effect=RuntimeError("boom")),
                 ):
                     updated = poll_generic_watcher_panes(
-                        "mogmux", cfg, now=300.0, dump_fn=lambda _s, _p: screen_val[0]
+                        "panemog", cfg, now=300.0, dump_fn=lambda _s, _p: screen_val[0]
                     )
                     self.assertEqual(updated, ["3"])
-                    st3 = load_pane_state("mogmux", "3")
+                    st3 = load_pane_state("panemog", "3")
                     self.assertEqual(st3["status"], "working")
                     self.assertEqual(st3["title"], "rate limiter")
                     self.assertEqual(st3["title_source"], "llm")
@@ -589,19 +589,19 @@ class GenericWatcherPollTests(unittest.TestCase):
                     screen_val[0] = ""
                     self.assertEqual(
                         poll_generic_watcher_panes(
-                            "mogmux", cfg, now=301.0, dump_fn=lambda _s, _p: screen_val[0]
+                            "panemog", cfg, now=301.0, dump_fn=lambda _s, _p: screen_val[0]
                         ),
                         [],
                     )
-                    self.assertEqual(load_pane_state("mogmux", "3")["status"], "working")
+                    self.assertEqual(load_pane_state("panemog", "3")["status"], "working")
 
                     # Returning to welcome screen (e.g. /clear) transitions back to fresh cleanly even if side effects throw.
                     screen_val[0] = "Cursor Agent\nReady.\n❯"
                     updated2 = poll_generic_watcher_panes(
-                        "mogmux", cfg, now=302.0, dump_fn=lambda _s, _p: screen_val[0]
+                        "panemog", cfg, now=302.0, dump_fn=lambda _s, _p: screen_val[0]
                     )
                     self.assertEqual(updated2, ["3"])
-                    st3_after = load_pane_state("mogmux", "3")
+                    st3_after = load_pane_state("panemog", "3")
                     self.assertEqual(st3_after["status"], "fresh")
                     self.assertEqual(st3_after["title"], "new session")
                     self.assertEqual(st3_after["title_source"], "fresh")
@@ -631,7 +631,7 @@ class CmdHarnessesTests(unittest.TestCase):
 
             out_json = io.StringIO()
             with (
-                mock.patch("mogmux.harnesses.shutil.which", side_effect=fake_bins.get),
+                mock.patch("panemog.harnesses.shutil.which", side_effect=fake_bins.get),
                 redirect_stdout(out_json),
             ):
                 rc = cmd_harnesses(
@@ -653,7 +653,7 @@ class CmdHarnessesTests(unittest.TestCase):
 
             out_table = io.StringIO()
             with (
-                mock.patch("mogmux.harnesses.shutil.which", side_effect=fake_bins.get),
+                mock.patch("panemog.harnesses.shutil.which", side_effect=fake_bins.get),
                 redirect_stdout(out_table),
             ):
                 rc2 = cmd_harnesses(

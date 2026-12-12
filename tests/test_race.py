@@ -1,4 +1,4 @@
-"""Unit tests for Parallel Race / Best-of-N Arena (`mogmux.race`)."""
+"""Unit tests for Parallel Race / Best-of-N Arena (`panemog.race`)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from mogmux.config import load_config
-from mogmux.race import (
+from panemog.config import load_config
+from panemog.race import (
     build_race_parser,
     clean_race,
     cmd_race,
@@ -27,7 +27,7 @@ from mogmux.race import (
     race_status,
     start_race,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -60,7 +60,7 @@ def _init_git_repo(path: Path) -> Path:
 class RaceStateAndAgentParseTests(unittest.TestCase):
     def test_race_state_path_sanitizes_session_and_respects_env(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 p1 = race_state_path("my-session")
                 p2 = race_state_path("bad/session name!")
                 p3 = race_state_path("")
@@ -69,11 +69,11 @@ class RaceStateAndAgentParseTests(unittest.TestCase):
         self.assertEqual(p3, Path(tmp) / "races" / "default.json")
 
     def test_atomic_write_cleans_up_temp_file_on_replace_failure(self) -> None:
-        from mogmux.race import _atomic_write_json
+        from panemog.race import _atomic_write_json
 
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "races" / "sess.json"
-            with mock.patch("mogmux.race.os.replace", side_effect=OSError("disk full")):
+            with mock.patch("panemog.race.os.replace", side_effect=OSError("disk full")):
                 with self.assertRaises(OSError):
                     _atomic_write_json(target, {"race_id": "x"})
             self.assertFalse(target.exists())
@@ -111,17 +111,17 @@ class PollPaneReadyTests(unittest.TestCase):
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp)}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp)}, clear=False)
             )
             stack.enter_context(
-                mock.patch("mogmux.race.list_panes", return_value=[{"id": 10}])
+                mock.patch("panemog.race.list_panes", return_value=[{"id": 10}])
             )
             m_dump = stack.enter_context(
-                mock.patch("mogmux.race.dump_screen", side_effect=["", "Claude Code\n❯ "])
+                mock.patch("panemog.race.dump_screen", side_effect=["", "Claude Code\n❯ "])
             )
             sleeps: list[float] = []
             ready = poll_pane_ready(
-                "mogmux",
+                "panemog",
                 "terminal_10",
                 timeout=2.0,
                 poll_interval=0.1,
@@ -136,17 +136,17 @@ class PollPaneReadyTests(unittest.TestCase):
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp)}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp)}, clear=False)
             )
-            save_pane_state("mogmux", "7", {"pane_id": "7", "status": "idle"})
-            stack.enter_context(mock.patch("mogmux.race.dump_screen", return_value=""))
+            save_pane_state("panemog", "7", {"pane_id": "7", "status": "idle"})
+            stack.enter_context(mock.patch("panemog.race.dump_screen", return_value=""))
             self.assertTrue(
-                poll_pane_ready("mogmux", "terminal_7", timeout=1.0, sleep_fn=lambda _: None)
+                poll_pane_ready("panemog", "terminal_7", timeout=1.0, sleep_fn=lambda _: None)
             )
 
-            stack.enter_context(mock.patch("mogmux.race.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.race.list_panes", return_value=[]))
             self.assertFalse(
-                poll_pane_ready("mogmux", "terminal_99", timeout=1.0, sleep_fn=lambda _: None)
+                poll_pane_ready("panemog", "terminal_99", timeout=1.0, sleep_fn=lambda _: None)
             )
 
 
@@ -157,8 +157,8 @@ class StartRaceTests(unittest.TestCase):
             mock.patch.dict(
                 os.environ,
                 {
-                    "MOGMUX_STATE_DIR": str(tmp / "state"),
-                    "MOGMUX_SOUND": "0",
+                    "PANEMOG_STATE_DIR": str(tmp / "state"),
+                    "PANEMOG_SOUND": "0",
                     "ZELLIJ_SESSION_NAME": "",
                 },
                 clear=False,
@@ -172,7 +172,7 @@ class StartRaceTests(unittest.TestCase):
             start_race(cfg, "s", "   ")
         with self.assertRaises(ValueError):
             start_race(cfg, "s", "fix bug", stagger_ms=-1)
-        with mock.patch("mogmux.race.find_repo_root", return_value=None):
+        with mock.patch("panemog.race.find_repo_root", return_value=None):
             with self.assertRaises(ValueError):
                 start_race(cfg, "s", "fix bug", cwd="/tmp/not-git")
 
@@ -182,15 +182,15 @@ class StartRaceTests(unittest.TestCase):
             repo = (tmp / "myrepo").resolve()
             repo.mkdir()
             cfg = load_config(tmp / "nonexistent.toml")
-            stack.enter_context(mock.patch("mogmux.race.find_repo_root", return_value=repo))
-            m_run = stack.enter_context(mock.patch("mogmux.race.subprocess.run"))
-            m_new = stack.enter_context(mock.patch("mogmux.race.new_pane"))
-            m_chars = stack.enter_context(mock.patch("mogmux.race.write_chars"))
-            m_bytes = stack.enter_context(mock.patch("mogmux.race.write_bytes"))
+            stack.enter_context(mock.patch("panemog.race.find_repo_root", return_value=repo))
+            m_run = stack.enter_context(mock.patch("panemog.race.subprocess.run"))
+            m_new = stack.enter_context(mock.patch("panemog.race.new_pane"))
+            m_chars = stack.enter_context(mock.patch("panemog.race.write_chars"))
+            m_bytes = stack.enter_context(mock.patch("panemog.race.write_bytes"))
 
             plan = start_race(
                 cfg,
-                "mogmux",
+                "panemog",
                 "fix auth bug",
                 agents="claude:2,my/agent@v1",
                 cwd=repo,
@@ -219,7 +219,7 @@ class StartRaceTests(unittest.TestCase):
         m_new.assert_not_called()
         m_chars.assert_not_called()
         m_bytes.assert_not_called()
-        self.assertFalse(race_state_path("mogmux").exists())
+        self.assertFalse(race_state_path("panemog").exists())
 
     def test_start_race_executes_git_zellij_poll_send_and_saves_state(self) -> None:
         with ExitStack() as stack:
@@ -228,35 +228,35 @@ class StartRaceTests(unittest.TestCase):
             repo.mkdir()
             cfg = load_config(tmp / "nonexistent.toml")
 
-            stack.enter_context(mock.patch("mogmux.race.find_repo_root", return_value=repo))
+            stack.enter_context(mock.patch("panemog.race.find_repo_root", return_value=repo))
 
             def fake_git(cmd, **_kwargs):
                 if "rev-parse" in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout="deadbeef1234\n", stderr="")
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-            m_run = stack.enter_context(mock.patch("mogmux.race.subprocess.run", side_effect=fake_git))
+            m_run = stack.enter_context(mock.patch("panemog.race.subprocess.run", side_effect=fake_git))
             m_new = stack.enter_context(
                 mock.patch(
-                    "mogmux.race.new_pane",
+                    "panemog.race.new_pane",
                     side_effect=[(True, "terminal_11"), (True, "12")],
                 )
             )
             m_poll = stack.enter_context(
-                mock.patch("mogmux.race.poll_pane_ready", return_value=True)
+                mock.patch("panemog.race.poll_pane_ready", return_value=True)
             )
             m_chars = stack.enter_context(
-                mock.patch("mogmux.race.write_chars", return_value=True)
+                mock.patch("panemog.race.write_chars", return_value=True)
             )
             m_bytes = stack.enter_context(
-                mock.patch("mogmux.race.write_bytes", return_value=True)
+                mock.patch("panemog.race.write_bytes", return_value=True)
             )
-            m_cue = stack.enter_context(mock.patch("mogmux.race._play_cue_safe"))
+            m_cue = stack.enter_context(mock.patch("panemog.race._play_cue_safe"))
             sleeps: list[float] = []
 
             res = start_race(
                 cfg,
-                "mogmux",
+                "panemog",
                 "implement caching",
                 agents="claude,codex",
                 cwd=repo,
@@ -264,7 +264,7 @@ class StartRaceTests(unittest.TestCase):
                 stagger_ms=150,
                 sleep_fn=sleeps.append,
             )
-            saved = json.loads(race_state_path("mogmux").read_text(encoding="utf-8"))
+            saved = json.loads(race_state_path("panemog").read_text(encoding="utf-8"))
 
         self.assertFalse(res["dry_run"])
         self.assertEqual(res["base_commit"], "deadbeef1234")
@@ -272,10 +272,10 @@ class StartRaceTests(unittest.TestCase):
         self.assertTrue(all(c["ready"] and c["prompt_sent"] for c in res["contestants"]))
         self.assertEqual(m_new.call_count, 2)
         self.assertEqual(m_poll.call_count, 2)
-        self.assertEqual(m_chars.call_args_list[0].args, ("mogmux", "terminal_11", "implement caching"))
-        self.assertEqual(m_chars.call_args_list[1].args, ("mogmux", "terminal_12", "implement caching"))
-        self.assertEqual(m_bytes.call_args_list[0].args, ("mogmux", "terminal_11", 13))
-        self.assertEqual(m_bytes.call_args_list[1].args, ("mogmux", "terminal_12", 13))
+        self.assertEqual(m_chars.call_args_list[0].args, ("panemog", "terminal_11", "implement caching"))
+        self.assertEqual(m_chars.call_args_list[1].args, ("panemog", "terminal_12", "implement caching"))
+        self.assertEqual(m_bytes.call_args_list[0].args, ("panemog", "terminal_11", 13))
+        self.assertEqual(m_bytes.call_args_list[1].args, ("panemog", "terminal_12", 13))
         self.assertEqual(sleeps, [0.15])
         self.assertEqual([c.args[0] for c in m_cue.call_args_list], ["pane_add", "working"])
 
@@ -294,29 +294,29 @@ class StartRaceTests(unittest.TestCase):
             repo.mkdir()
             cfg = load_config(tmp / "nonexistent.toml")
 
-            stack.enter_context(mock.patch("mogmux.race.find_repo_root", return_value=repo))
+            stack.enter_context(mock.patch("panemog.race.find_repo_root", return_value=repo))
             git_calls: list[list[str]] = []
 
             def fake_git(cmd, **_kwargs):
                 git_calls.append(list(cmd))
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-            stack.enter_context(mock.patch("mogmux.race.subprocess.run", side_effect=fake_git))
+            stack.enter_context(mock.patch("panemog.race.subprocess.run", side_effect=fake_git))
             stack.enter_context(
                 mock.patch(
-                    "mogmux.race.new_pane",
+                    "panemog.race.new_pane",
                     side_effect=[(True, "terminal_21"), (False, "zellij error")],
                 )
             )
-            m_close = stack.enter_context(mock.patch("mogmux.race.close_pane", return_value=True))
+            m_close = stack.enter_context(mock.patch("panemog.race.close_pane", return_value=True))
 
             with self.assertRaises(RuntimeError):
-                start_race(cfg, "mogmux", "do work", agents="claude,codex", cwd=repo)
+                start_race(cfg, "panemog", "do work", agents="claude,codex", cwd=repo)
 
-        m_close.assert_called_once_with("mogmux", "terminal_21")
+        m_close.assert_called_once_with("panemog", "terminal_21")
         self.assertTrue(any("remove" in cmd and "--force" in cmd for cmd in git_calls))
         self.assertTrue(any("branch" in cmd and "-D" in cmd for cmd in git_calls))
-        self.assertFalse(race_state_path("mogmux").exists())
+        self.assertFalse(race_state_path("panemog").exists())
 
 
 class RaceStatusAndJudgeTests(unittest.TestCase):
@@ -327,7 +327,7 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
         wt2.mkdir(parents=True)
         record = {
             "race_id": "r1",
-            "session": "mogmux",
+            "session": "panemog",
             "repo_root": str(tmp / "app"),
             "base_ref": "HEAD",
             "base_commit": "abc1234",
@@ -359,7 +359,7 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
                 },
             ],
         }
-        path = race_state_path("mogmux")
+        path = race_state_path("panemog")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(record), encoding="utf-8")
         return record
@@ -368,17 +368,17 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False)
             )
             record = self._seed_race(tmp)
             wt1 = Path(record["contestants"][0]["worktree"])
             (wt1 / "new_file.py").write_text("line1\nline2\nline3\n", encoding="utf-8")
 
-            save_pane_state("mogmux", "1", {"pane_id": "1", "status": "working"})
-            save_pane_state("mogmux", "2", {"pane_id": "2", "status": "idle"})
+            save_pane_state("panemog", "1", {"pane_id": "1", "status": "working"})
+            save_pane_state("panemog", "2", {"pane_id": "2", "status": "idle"})
             stack.enter_context(
                 mock.patch(
-                    "mogmux.race.list_panes",
+                    "panemog.race.list_panes",
                     return_value=[{"id": 1, "is_plugin": False, "is_suppressed": False}],
                 )
             )
@@ -399,8 +399,8 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
                     return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-            stack.enter_context(mock.patch("mogmux.race.subprocess.run", side_effect=fake_git))
-            status = race_status({}, "mogmux")
+            stack.enter_context(mock.patch("panemog.race.subprocess.run", side_effect=fake_git))
+            status = race_status({}, "panemog")
 
         self.assertEqual(status["race_id"], "r1")
         c1, c2 = status["contestants"]
@@ -423,7 +423,7 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False)
             )
             record = self._seed_race(tmp, test_cmd="pytest -q")
             wt3 = tmp / "app.worktrees" / "race-r1-3-agy"
@@ -438,7 +438,7 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
                     "pane_id": "terminal_3",
                 }
             )
-            race_state_path("mogmux").write_text(json.dumps(record), encoding="utf-8")
+            race_state_path("panemog").write_text(json.dumps(record), encoding="utf-8")
 
             long_out = "\n".join(f"line {i}" for i in range(1, 31))
             wt1 = str(record["contestants"][0]["worktree"])
@@ -462,14 +462,14 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
                     cmd, 1, stdout="=== 1 failed, 4 passed ===", stderr=""
                 )
 
-            stack.enter_context(mock.patch("mogmux.race.subprocess.run", side_effect=fake_sub))
-            m_cue = stack.enter_context(mock.patch("mogmux.race._play_cue_safe"))
+            stack.enter_context(mock.patch("panemog.race.subprocess.run", side_effect=fake_sub))
+            m_cue = stack.enter_context(mock.patch("panemog.race._play_cue_safe"))
             # Deterministic monotonic durations: wt1=20ms, wt2=50ms, wt3=30ms
             mono = iter([10.0, 10.02, 20.0, 20.05, 30.0, 30.03])
-            stack.enter_context(mock.patch("mogmux.race.time.monotonic", side_effect=lambda: next(mono)))
+            stack.enter_context(mock.patch("panemog.race.time.monotonic", side_effect=lambda: next(mono)))
 
-            res = judge_race({}, "mogmux")
-            saved = load_race_state("mogmux")
+            res = judge_race({}, "panemog")
+            saved = load_race_state("panemog")
 
         self.assertTrue(res["any_passed"])
         self.assertEqual([r["agent"] for r in res["ranked"]], ["codex", "agy", "claude"])
@@ -489,7 +489,7 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False)
             )
             record = self._seed_race(tmp, test_cmd="")
             wt1 = str(record["contestants"][0]["worktree"])
@@ -503,13 +503,13 @@ class RaceStatusAndJudgeTests(unittest.TestCase):
                     cmd, 1, stdout="", stderr="FAILED (failures=1, errors=1)"
                 )
 
-            stack.enter_context(mock.patch("mogmux.race.subprocess.run", side_effect=fake_sub))
-            m_cue = stack.enter_context(mock.patch("mogmux.race._play_cue_safe"))
+            stack.enter_context(mock.patch("panemog.race.subprocess.run", side_effect=fake_sub))
+            m_cue = stack.enter_context(mock.patch("panemog.race._play_cue_safe"))
 
             with self.assertRaises(ValueError):
-                judge_race({}, "mogmux")
+                judge_race({}, "panemog")
 
-            res = judge_race({}, "mogmux", test_cmd="python3 -m unittest", timeout=5.0)
+            res = judge_race({}, "panemog", test_cmd="python3 -m unittest", timeout=5.0)
 
         self.assertFalse(res["any_passed"])
         self.assertIsNone(res["recommended_winner"])
@@ -526,7 +526,7 @@ class PickAndCleanRaceTests(unittest.TestCase):
         wt2 = tmp / "app.worktrees" / "race-r2-2-codex"
         record = {
             "race_id": "r2",
-            "session": "mogmux",
+            "session": "panemog",
             "repo_root": str(repo),
             "base_ref": "HEAD",
             "prompt": "add mul",
@@ -552,7 +552,7 @@ class PickAndCleanRaceTests(unittest.TestCase):
                 },
             ],
         }
-        path = race_state_path("mogmux")
+        path = race_state_path("panemog")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(record), encoding="utf-8")
         return record
@@ -561,7 +561,7 @@ class PickAndCleanRaceTests(unittest.TestCase):
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False)
             )
             repo = tmp / "app"
             repo.mkdir()
@@ -578,11 +578,11 @@ class PickAndCleanRaceTests(unittest.TestCase):
                     "pane_id": "terminal_13",
                 }
             )
-            race_state_path("mogmux").write_text(json.dumps(record), encoding="utf-8")
+            race_state_path("panemog").write_text(json.dumps(record), encoding="utf-8")
             with self.assertRaises(ValueError):
-                pick_race_winner({}, "mogmux", "claude")
+                pick_race_winner({}, "panemog", "claude")
             with self.assertRaises(ValueError):
-                pick_race_winner({}, "mogmux", "nonexistent")
+                pick_race_winner({}, "panemog", "nonexistent")
 
             # Dirty main repo fails clearly without calling merge
             def fake_dirty(cmd, **_kwargs):
@@ -590,28 +590,28 @@ class PickAndCleanRaceTests(unittest.TestCase):
                     return subprocess.CompletedProcess(cmd, 0, stdout=" M dirty.py\n", stderr="")
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-            m_run = stack.enter_context(mock.patch("mogmux.race.subprocess.run", side_effect=fake_dirty))
-            dry = pick_race_winner({}, "mogmux", "codex", dry_run=True)
+            m_run = stack.enter_context(mock.patch("panemog.race.subprocess.run", side_effect=fake_dirty))
+            dry = pick_race_winner({}, "panemog", "codex", dry_run=True)
             self.assertTrue(dry["repo_dirty"])
             self.assertFalse(dry["merged"])
             self.assertEqual(dry["winner"]["index"], 2)
 
             with self.assertRaises(RuntimeError):
-                pick_race_winner({}, "mogmux", "terminal_12")
+                pick_race_winner({}, "panemog", "terminal_12")
             self.assertFalse(any("merge" in c.args[0] for c in m_run.call_args_list))
 
             # Selectors by index ("1"), numeric pane ID ("12"), terminal pane ID ("terminal_12"), and unique agent
             def fake_clean(cmd, **_kwargs):
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-            with mock.patch("mogmux.race.subprocess.run", side_effect=fake_clean):
+            with mock.patch("panemog.race.subprocess.run", side_effect=fake_clean):
                 # Restore 2-contestant race so "claude" is unique too
                 record["contestants"] = record["contestants"][:2]
-                race_state_path("mogmux").write_text(json.dumps(record), encoding="utf-8")
-                self.assertEqual(pick_race_winner({}, "mogmux", "1", dry_run=True)["winner"]["index"], 1)
-                self.assertEqual(pick_race_winner({}, "mogmux", "12", dry_run=True)["winner"]["index"], 2)
-                self.assertEqual(pick_race_winner({}, "mogmux", "terminal_12", dry_run=True)["winner"]["index"], 2)
-                self.assertEqual(pick_race_winner({}, "mogmux", "CODEX", dry_run=True)["winner"]["index"], 2)
+                race_state_path("panemog").write_text(json.dumps(record), encoding="utf-8")
+                self.assertEqual(pick_race_winner({}, "panemog", "1", dry_run=True)["winner"]["index"], 1)
+                self.assertEqual(pick_race_winner({}, "panemog", "12", dry_run=True)["winner"]["index"], 2)
+                self.assertEqual(pick_race_winner({}, "panemog", "terminal_12", dry_run=True)["winner"]["index"], 2)
+                self.assertEqual(pick_race_winner({}, "panemog", "CODEX", dry_run=True)["winner"]["index"], 2)
 
     def test_real_git_end_to_end_race_judge_pick_and_clean(self) -> None:
         with ExitStack() as stack:
@@ -620,8 +620,8 @@ class PickAndCleanRaceTests(unittest.TestCase):
                 mock.patch.dict(
                     os.environ,
                     {
-                        "MOGMUX_STATE_DIR": str(tmp / "state"),
-                        "MOGMUX_SOUND": "0",
+                        "PANEMOG_STATE_DIR": str(tmp / "state"),
+                        "PANEMOG_SOUND": "0",
                     },
                     clear=False,
                 )
@@ -631,15 +631,15 @@ class PickAndCleanRaceTests(unittest.TestCase):
 
             pane_ids = iter(["terminal_1", "terminal_2"])
             stack.enter_context(
-                mock.patch("mogmux.race.new_pane", side_effect=lambda *_a, **_kw: (True, next(pane_ids)))
+                mock.patch("panemog.race.new_pane", side_effect=lambda *_a, **_kw: (True, next(pane_ids)))
             )
-            stack.enter_context(mock.patch("mogmux.race.poll_pane_ready", return_value=True))
-            stack.enter_context(mock.patch("mogmux.race.write_chars", return_value=True))
-            stack.enter_context(mock.patch("mogmux.race.write_bytes", return_value=True))
+            stack.enter_context(mock.patch("panemog.race.poll_pane_ready", return_value=True))
+            stack.enter_context(mock.patch("panemog.race.write_chars", return_value=True))
+            stack.enter_context(mock.patch("panemog.race.write_bytes", return_value=True))
 
             started = start_race(
                 cfg,
-                "mogmux",
+                "panemog",
                 "add multiply function",
                 agents="claude,codex",
                 cwd=repo,
@@ -666,43 +666,43 @@ class PickAndCleanRaceTests(unittest.TestCase):
             _git(wt2, "add", "app.py")
             _git(wt2, "commit", "-m", "correct mul")
 
-            status = race_status(cfg, "mogmux")
+            status = race_status(cfg, "panemog")
             self.assertEqual(status["contestants"][0]["files_changed"], 1)
             self.assertEqual(status["contestants"][1]["files_changed"], 1)
 
-            judged = judge_race(cfg, "mogmux")
+            judged = judge_race(cfg, "panemog")
             self.assertTrue(judged["any_passed"])
             self.assertEqual(judged["recommended_winner"]["agent"], "codex")
 
             with (
-                mock.patch("mogmux.race.list_panes", return_value=[{"id": 1}, {"id": 2}]),
-                mock.patch("mogmux.race.close_pane", return_value=True) as m_close,
+                mock.patch("panemog.race.list_panes", return_value=[{"id": 1}, {"id": 2}]),
+                mock.patch("panemog.race.close_pane", return_value=True) as m_close,
             ):
-                picked = pick_race_winner(cfg, "mogmux", "codex", clean_losers=True)
+                picked = pick_race_winner(cfg, "panemog", "codex", clean_losers=True)
 
             self.assertTrue(picked["merged"])
             self.assertEqual(picked["winner"]["agent"], "codex")
             self.assertIn("def mul", (repo / "app.py").read_text(encoding="utf-8"))
             self.assertFalse(wt1.exists())
             self.assertTrue(wt2.exists())
-            m_close.assert_called_once_with("mogmux", "terminal_1")
+            m_close.assert_called_once_with("panemog", "terminal_1")
 
             with (
-                mock.patch("mogmux.race.list_panes", return_value=[{"id": 2}]),
-                mock.patch("mogmux.race.close_pane", return_value=True) as m_close_clean,
+                mock.patch("panemog.race.list_panes", return_value=[{"id": 2}]),
+                mock.patch("panemog.race.close_pane", return_value=True) as m_close_clean,
             ):
-                cleaned = clean_race(cfg, "mogmux")
+                cleaned = clean_race(cfg, "panemog")
 
             self.assertTrue(cleaned["record_removed"])
             self.assertFalse(wt2.exists())
-            self.assertFalse(race_state_path("mogmux").exists())
-            m_close_clean.assert_called_once_with("mogmux", "terminal_2")
+            self.assertFalse(race_state_path("panemog").exists())
+            m_close_clean.assert_called_once_with("panemog", "terminal_2")
 
     def test_clean_race_preserves_record_if_dirty_worktree_without_force(self) -> None:
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False)
             )
             repo = _init_git_repo(tmp / "proj")
             wt1 = tmp / "proj.worktrees" / "race-r3-1-claude"
@@ -712,7 +712,7 @@ class PickAndCleanRaceTests(unittest.TestCase):
 
             record = {
                 "race_id": "r3",
-                "session": "mogmux",
+                "session": "panemog",
                 "repo_root": str(repo),
                 "base_ref": "HEAD",
                 "prompt": "wip",
@@ -729,18 +729,18 @@ class PickAndCleanRaceTests(unittest.TestCase):
                     }
                 ],
             }
-            path = race_state_path("mogmux")
+            path = race_state_path("panemog")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(record), encoding="utf-8")
 
-            stack.enter_context(mock.patch("mogmux.race.list_panes", side_effect=RuntimeError("no zellij")))
-            res_no_force = clean_race({}, "mogmux", force=False)
+            stack.enter_context(mock.patch("panemog.race.list_panes", side_effect=RuntimeError("no zellij")))
+            res_no_force = clean_race({}, "panemog", force=False)
             self.assertFalse(res_no_force["record_removed"])
             self.assertTrue(res_no_force["errors"])
             self.assertTrue(wt1.exists())
             self.assertTrue(path.exists())
 
-            res_force = clean_race({}, "mogmux", force=True)
+            res_force = clean_race({}, "panemog", force=True)
             self.assertTrue(res_force["record_removed"])
             self.assertFalse(wt1.exists())
             self.assertFalse(path.exists())
@@ -754,7 +754,7 @@ class CmdRaceCliTests(unittest.TestCase):
             stack.enter_context(
                 mock.patch.dict(
                     os.environ,
-                    {"MOGMUX_STATE_DIR": str(tmp), "MOGMUX_SOUND": "0"},
+                    {"PANEMOG_STATE_DIR": str(tmp), "PANEMOG_SOUND": "0"},
                     clear=False,
                 )
             )
@@ -778,7 +778,7 @@ class CmdRaceCliTests(unittest.TestCase):
                 ]
             )
             with (
-                mock.patch("mogmux.race.find_repo_root", return_value=tmp),
+                mock.patch("panemog.race.find_repo_root", return_value=tmp),
                 redirect_stdout(out),
             ):
                 rc = cmd_race(args)
@@ -792,7 +792,7 @@ class CmdRaceCliTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "mogmux.race.race_status",
+                    "panemog.race.race_status",
                     return_value={"race_id": "r1", "session": "mysess", "contestants": []},
                 ) as m_st,
                 redirect_stdout(out),
@@ -806,7 +806,7 @@ class CmdRaceCliTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "mogmux.race.judge_race",
+                    "panemog.race.judge_race",
                     return_value={
                         "race_id": "r1",
                         "session": "mysess",
@@ -824,7 +824,7 @@ class CmdRaceCliTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "mogmux.race.pick_race_winner",
+                    "panemog.race.pick_race_winner",
                     return_value={
                         "race_id": "r1",
                         "session": "mysess",
@@ -850,7 +850,7 @@ class CmdRaceCliTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "mogmux.race.clean_race",
+                    "panemog.race.clean_race",
                     return_value={
                         "race_id": "r1",
                         "session": "mysess",
@@ -886,7 +886,7 @@ class CmdRaceCliTests(unittest.TestCase):
             # Subparser-style namespace + --prompt override
             out = io.StringIO()
             with (
-                mock.patch("mogmux.race.find_repo_root", return_value=tmp),
+                mock.patch("panemog.race.find_repo_root", return_value=tmp),
                 redirect_stdout(out),
             ):
                 rc = cmd_race(
@@ -904,7 +904,7 @@ class CmdRaceCliTests(unittest.TestCase):
             stack.enter_context(
                 mock.patch.dict(
                     os.environ,
-                    {"MOGMUX_STATE_DIR": str(tmp), "MOGMUX_SOUND": "0"},
+                    {"PANEMOG_STATE_DIR": str(tmp), "PANEMOG_SOUND": "0"},
                     clear=False,
                 )
             )
@@ -913,10 +913,10 @@ class CmdRaceCliTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "mogmux.race.race_status",
+                    "panemog.race.race_status",
                     return_value={
                         "race_id": "r1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "base_ref": "HEAD",
                         "prompt": "fix bug",
                         "contestants": [
@@ -959,10 +959,10 @@ class CmdRaceCliTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "mogmux.race.judge_race",
+                    "panemog.race.judge_race",
                     return_value={
                         "race_id": "r1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "test_cmd": "pytest",
                         "any_passed": True,
                         "recommended_winner": {"index": 1, "agent": "claude", "branch": "mog/race-r1-1-claude"},
@@ -988,10 +988,10 @@ class CmdRaceCliTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "mogmux.race.pick_race_winner",
+                    "panemog.race.pick_race_winner",
                     return_value={
                         "race_id": "r1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "repo_root": str(tmp),
                         "dry_run": False,
                         "merged": True,
@@ -1009,10 +1009,10 @@ class CmdRaceCliTests(unittest.TestCase):
             out = io.StringIO()
             with (
                 mock.patch(
-                    "mogmux.race.clean_race",
+                    "panemog.race.clean_race",
                     return_value={
                         "race_id": "r1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "record_removed": True,
                         "contestants": [
                             {

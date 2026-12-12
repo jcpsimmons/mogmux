@@ -8,8 +8,8 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.mouse_clear import (
+from panemog.cli import main
+from panemog.mouse_clear import (
     WEZTERM_BLOCK_END,
     WEZTERM_BLOCK_START,
     _select_matching_window,
@@ -22,8 +22,8 @@ from mogmux.mouse_clear import (
     screen_point_to_cell,
     setup_wezterm_config,
 )
-from mogmux.state import save_pane_state
-from mogmux.zellij import list_tabs
+from panemog.state import save_pane_state
+from panemog.zellij import list_tabs
 
 
 class ListTabsTests(unittest.TestCase):
@@ -35,45 +35,45 @@ class ListTabsTests(unittest.TestCase):
             stderr="",
         )
         with (
-            mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=ok_res) as mock_run,
+            mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            mock.patch("panemog.zellij.subprocess.run", return_value=ok_res) as mock_run,
         ):
-            tabs = list_tabs("mogmux")
+            tabs = list_tabs("panemog")
         self.assertEqual(len(tabs), 1)
         self.assertTrue(tabs[0]["active"])
         self.assertEqual(
             mock_run.call_args.args[0],
-            ["/usr/bin/zellij", "--session", "mogmux", "action", "list-tabs", "-j"],
+            ["/usr/bin/zellij", "--session", "panemog", "action", "list-tabs", "-j"],
         )
 
         # Error exit code, invalid JSON, dict root, timeout, missing binary all -> []
         bad_cases = [
             mock.patch(
-                "mogmux.zellij.subprocess.run",
+                "panemog.zellij.subprocess.run",
                 return_value=subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="err"),
             ),
             mock.patch(
-                "mogmux.zellij.subprocess.run",
+                "panemog.zellij.subprocess.run",
                 return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout="{not json", stderr=""),
             ),
             mock.patch(
-                "mogmux.zellij.subprocess.run",
+                "panemog.zellij.subprocess.run",
                 return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout='{"not":"list"}', stderr=""),
             ),
             mock.patch(
-                "mogmux.zellij.subprocess.run",
+                "panemog.zellij.subprocess.run",
                 side_effect=subprocess.TimeoutExpired(cmd="zellij", timeout=5),
             ),
         ]
         for patch_run in bad_cases:
             with (
-                mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
+                mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
                 patch_run,
             ):
-                self.assertEqual(list_tabs("mogmux"), [])
+                self.assertEqual(list_tabs("panemog"), [])
 
-        with mock.patch("mogmux.zellij.find_zellij", return_value=None):
-            self.assertEqual(list_tabs("mogmux"), [])
+        with mock.patch("panemog.zellij.find_zellij", return_value=None):
+            self.assertEqual(list_tabs("panemog"), [])
 
 
 class FindPaneAtCellTests(unittest.TestCase):
@@ -250,10 +250,10 @@ class IsAgentPaneTests(unittest.TestCase):
             is_agent_pane({"id": 1, "terminal_command": "/Users/u/.local/bin/mog _pane --agent agy"})
         )
         self.assertTrue(
-            is_agent_pane({"id": 1, "pane_command": "mogmux _pane --agent codex"})
+            is_agent_pane({"id": 1, "pane_command": "panemog _pane --agent codex"})
         )
         self.assertTrue(
-            is_agent_pane({"id": 1, "terminal_command": "/usr/bin/python3 -m mogmux _pane --agent agy"})
+            is_agent_pane({"id": 1, "terminal_command": "/usr/bin/python3 -m panemog _pane --agent agy"})
         )
         self.assertTrue(is_agent_pane({"id": 1, "terminal_command": "/opt/homebrew/bin/agy"}))
         self.assertTrue(is_agent_pane({"id": 1, "terminal_command": "agy-censor --yes"}))
@@ -398,12 +398,12 @@ class GeometryAndMacosTests(unittest.TestCase):
             (900.0, 50.0, 900.0, 800.0),
         )
 
-        with mock.patch("mogmux.mouse_clear.sys.platform", "linux"):
+        with mock.patch("panemog.mouse_clear.sys.platform", "linux"):
             self.assertIsNone(get_macos_mouse_and_window())
 
         with (
-            mock.patch("mogmux.mouse_clear.sys.platform", "darwin"),
-            mock.patch("mogmux.mouse_clear._query_macos_cg", return_value=((200.0, 200.0), windows)),
+            mock.patch("panemog.mouse_clear.sys.platform", "darwin"),
+            mock.patch("panemog.mouse_clear._query_macos_cg", return_value=((200.0, 200.0), windows)),
         ):
             self.assertEqual(
                 get_macos_mouse_and_window(),
@@ -413,9 +413,9 @@ class GeometryAndMacosTests(unittest.TestCase):
 
 class TitleParseAndClearPaneTests(unittest.TestCase):
     def test_parse_session_from_title(self) -> None:
-        self.assertEqual(parse_session_from_title("mogmux | Tab #1"), "mogmux")
+        self.assertEqual(parse_session_from_title("panemog | Tab #1"), "panemog")
         self.assertEqual(parse_session_from_title("work-2 | 🔵 ● fix auth"), "work-2")
-        self.assertEqual(parse_session_from_title("mogmux | "), "mogmux")
+        self.assertEqual(parse_session_from_title("panemog | "), "panemog")
         self.assertIsNone(parse_session_from_title(""))
         self.assertIsNone(parse_session_from_title(None))
         self.assertIsNone(parse_session_from_title("plain zsh"))
@@ -435,46 +435,46 @@ class TitleParseAndClearPaneTests(unittest.TestCase):
             return True
 
         with (
-            mock.patch("mogmux.mouse_clear.write_bytes", side_effect=_wb),
-            mock.patch("mogmux.mouse_clear.write_chars", side_effect=_wc),
-            mock.patch("mogmux.mouse_clear.time.sleep") as mock_sleep,
+            mock.patch("panemog.mouse_clear.write_bytes", side_effect=_wb),
+            mock.patch("panemog.mouse_clear.write_chars", side_effect=_wc),
+            mock.patch("panemog.mouse_clear.time.sleep") as mock_sleep,
         ):
-            ok = clear_pane_by_id("mogmux", 2, command="/clear", delay=0.08, clear_line=True)
+            ok = clear_pane_by_id("panemog", 2, command="/clear", delay=0.08, clear_line=True)
 
         self.assertTrue(ok)
         mock_sleep.assert_called_once_with(0.08)
         self.assertEqual(
             calls,
             [
-                ("wb", ("mogmux", "terminal_2", (21,))),
-                ("wc", ("mogmux", "terminal_2", "/clear")),
-                ("wb", ("mogmux", "terminal_2", (13,))),
+                ("wb", ("panemog", "terminal_2", (21,))),
+                ("wc", ("panemog", "terminal_2", "/clear")),
+                ("wb", ("panemog", "terminal_2", (13,))),
             ],
         )
 
         # Without clear_line
         calls.clear()
         with (
-            mock.patch("mogmux.mouse_clear.write_bytes", side_effect=_wb),
-            mock.patch("mogmux.mouse_clear.write_chars", side_effect=_wc),
-            mock.patch("mogmux.mouse_clear.time.sleep") as mock_sleep,
+            mock.patch("panemog.mouse_clear.write_bytes", side_effect=_wb),
+            mock.patch("panemog.mouse_clear.write_chars", side_effect=_wc),
+            mock.patch("panemog.mouse_clear.time.sleep") as mock_sleep,
         ):
-            ok2 = clear_pane_by_id("mogmux", "terminal_3", command="/compact", delay=0.0, clear_line=False)
+            ok2 = clear_pane_by_id("panemog", "terminal_3", command="/compact", delay=0.0, clear_line=False)
         self.assertTrue(ok2)
         mock_sleep.assert_not_called()
         self.assertEqual(
             calls,
             [
-                ("wc", ("mogmux", "terminal_3", "/compact")),
-                ("wb", ("mogmux", "terminal_3", (13,))),
+                ("wc", ("panemog", "terminal_3", "/compact")),
+                ("wb", ("panemog", "terminal_3", (13,))),
             ],
         )
 
         # Failure handling
-        with mock.patch("mogmux.mouse_clear.write_bytes", return_value=False):
-            self.assertFalse(clear_pane_by_id("mogmux", 2))
-        with mock.patch("mogmux.mouse_clear.write_bytes", side_effect=RuntimeError("no zellij")):
-            self.assertFalse(clear_pane_by_id("mogmux", 2))
+        with mock.patch("panemog.mouse_clear.write_bytes", return_value=False):
+            self.assertFalse(clear_pane_by_id("panemog", 2))
+        with mock.patch("panemog.mouse_clear.write_bytes", side_effect=RuntimeError("no zellij")):
+            self.assertFalse(clear_pane_by_id("panemog", 2))
 
 
 class ClearAtCliTests(unittest.TestCase):
@@ -513,14 +513,14 @@ class ClearAtCliTests(unittest.TestCase):
     def test_clear_at_col_row_and_dry_run_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
-            env = {"MOGMUX_STATE_DIR": tmp}
+            env = {"PANEMOG_STATE_DIR": tmp}
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.mouse_clear.list_panes", return_value=self.SAMPLE_PANES),
-                mock.patch("mogmux.mouse_clear.list_tabs", return_value=self.SAMPLE_TABS),
+                mock.patch("panemog.mouse_clear.list_panes", return_value=self.SAMPLE_PANES),
+                mock.patch("panemog.mouse_clear.list_tabs", return_value=self.SAMPLE_TABS),
             ):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "terminal_1",
                     {"pane_id": "terminal_1", "agent": "claude", "title": "fix login"},
                 )
@@ -528,8 +528,8 @@ class ClearAtCliTests(unittest.TestCase):
                 # Dry-run JSON
                 out_dry = io.StringIO()
                 with (
-                    mock.patch("mogmux.mouse_clear.write_bytes") as mock_wb,
-                    mock.patch("mogmux.mouse_clear.write_chars") as mock_wc,
+                    mock.patch("panemog.mouse_clear.write_bytes") as mock_wb,
+                    mock.patch("panemog.mouse_clear.write_chars") as mock_wc,
                     redirect_stdout(out_dry),
                 ):
                     rc = main(
@@ -553,7 +553,7 @@ class ClearAtCliTests(unittest.TestCase):
                     payload,
                     {
                         "ok": True,
-                        "session": "mogmux",
+                        "session": "panemog",
                         "col": 10,
                         "row": 5,
                         "pane_id": "terminal_1",
@@ -567,9 +567,9 @@ class ClearAtCliTests(unittest.TestCase):
                 # Live send JSON
                 out_send = io.StringIO()
                 with (
-                    mock.patch("mogmux.mouse_clear.write_bytes", return_value=True) as mock_wb,
-                    mock.patch("mogmux.mouse_clear.write_chars", return_value=True) as mock_wc,
-                    mock.patch("mogmux.mouse_clear.time.sleep"),
+                    mock.patch("panemog.mouse_clear.write_bytes", return_value=True) as mock_wb,
+                    mock.patch("panemog.mouse_clear.write_chars", return_value=True) as mock_wc,
+                    mock.patch("panemog.mouse_clear.time.sleep"),
                     redirect_stdout(out_send),
                 ):
                     rc_send = main(
@@ -585,7 +585,7 @@ class ClearAtCliTests(unittest.TestCase):
                         ]
                     )
                 self.assertEqual(rc_send, 0)
-                mock_wc.assert_called_once_with("mogmux", "terminal_1", "/clear")
+                mock_wc.assert_called_once_with("panemog", "terminal_1", "/clear")
                 self.assertEqual(mock_wb.call_count, 2)
                 send_payload = json.loads(out_send.getvalue())
                 self.assertTrue(send_payload["ok"])
@@ -595,29 +595,29 @@ class ClearAtCliTests(unittest.TestCase):
     def test_clear_at_from_cursor_session_precedence_and_non_agent_guard(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
-            env = {"MOGMUX_STATE_DIR": tmp}
+            env = {"PANEMOG_STATE_DIR": tmp}
             with ExitStack() as stack:
                 stack.enter_context(mock.patch.dict(os.environ, env, clear=False))
                 mock_lp = stack.enter_context(
-                    mock.patch("mogmux.mouse_clear.list_panes", return_value=self.SAMPLE_PANES)
+                    mock.patch("panemog.mouse_clear.list_panes", return_value=self.SAMPLE_PANES)
                 )
                 stack.enter_context(
-                    mock.patch("mogmux.mouse_clear.list_tabs", return_value=self.SAMPLE_TABS)
+                    mock.patch("panemog.mouse_clear.list_tabs", return_value=self.SAMPLE_TABS)
                 )
                 # Mouse at (50, 50) inside fullscreen 1600x240px (160x24 cells -> 10x10pt cells) -> (5, 5)
                 stack.enter_context(
                     mock.patch(
-                        "mogmux.mouse_clear.get_macos_mouse_and_window",
+                        "panemog.mouse_clear.get_macos_mouse_and_window",
                         return_value=((50.0, 50.0), (0.0, 0.0, 1600.0, 240.0)),
                     )
                 )
                 mock_wb = stack.enter_context(
-                    mock.patch("mogmux.mouse_clear.write_bytes", return_value=True)
+                    mock.patch("panemog.mouse_clear.write_bytes", return_value=True)
                 )
                 mock_wc = stack.enter_context(
-                    mock.patch("mogmux.mouse_clear.write_chars", return_value=True)
+                    mock.patch("panemog.mouse_clear.write_chars", return_value=True)
                 )
-                stack.enter_context(mock.patch("mogmux.mouse_clear.time.sleep"))
+                stack.enter_context(mock.patch("panemog.mouse_clear.time.sleep"))
 
                 out = io.StringIO()
                 with redirect_stdout(out):
@@ -709,8 +709,8 @@ class ClearAtCliTests(unittest.TestCase):
                         ]
                     )
                 self.assertEqual(rc_any, 0)
-                mock_wc.assert_called_once_with("mogmux", "terminal_2", "clear")
-                mock_wb.assert_called_once_with("mogmux", "terminal_2", 13)
+                mock_wc.assert_called_once_with("panemog", "terminal_2", "clear")
+                mock_wb.assert_called_once_with("panemog", "terminal_2", 13)
 
                 # Out-of-grid cell returns non-zero cleanly
                 err2 = io.StringIO()
@@ -778,7 +778,7 @@ class ClearAtCliTests(unittest.TestCase):
                     self.assertEqual(main(["clear-at", "--col", "1", "--from-cursor", "--config", missing_cfg]), 2)
 
                 with (
-                    mock.patch("mogmux.mouse_clear.get_macos_mouse_and_window", return_value=None),
+                    mock.patch("panemog.mouse_clear.get_macos_mouse_and_window", return_value=None),
                     redirect_stderr(io.StringIO()),
                 ):
                     self.assertEqual(
@@ -817,9 +817,9 @@ class ClearAtCliTests(unittest.TestCase):
                         "tab_id": 0,
                     }
                 ]
-                save_pane_state("mogmux", "7", {"agent": "agy", "title": "tracked pane"})
+                save_pane_state("panemog", "7", {"agent": "agy", "title": "tracked pane"})
                 with (
-                    mock.patch("mogmux.mouse_clear.list_panes", return_value=shell_but_tracked),
+                    mock.patch("panemog.mouse_clear.list_panes", return_value=shell_but_tracked),
                     redirect_stdout(io.StringIO()) as out_st,
                 ):
                     rc_st = main(
@@ -882,7 +882,7 @@ class SetupWeztermTests(unittest.TestCase):
 
             c1, _ = setup_wezterm_config(custom, mog_bin="/usr/local/bin/mog")
             self.assertTrue(c1)
-            bak = custom.with_name("custom.lua.bak-mogmux")
+            bak = custom.with_name("custom.lua.bak-panemog")
             self.assertTrue(bak.is_file())
             self.assertEqual(bak.read_text(encoding="utf-8"), original)
 
@@ -932,7 +932,7 @@ class SetupWeztermTests(unittest.TestCase):
             dry_target = Path(tmp) / "uncreated" / ".wezterm.lua"
             out_print = io.StringIO()
             with (
-                mock.patch("mogmux.mouse_clear.shutil.which", return_value="/usr/local/bin/mog"),
+                mock.patch("panemog.mouse_clear.shutil.which", return_value="/usr/local/bin/mog"),
                 redirect_stdout(out_print),
             ):
                 rc_p = main(["setup-wezterm", "--print"])
@@ -964,7 +964,7 @@ class SetupWeztermTests(unittest.TestCase):
             for key, action in (("K", "prune"), ("Y", "split"), ("W", "crown"), ("L", "pause"), ("V", "zoom-out")):
                 self.assertIn(f'key = "{key}"', snippet)
                 self.assertIn(f'"{action}"', snippet)
-            self.assertIn("_mogmux_eye_active", snippet)
+            self.assertIn("_panemog_eye_active", snippet)
             self.assertIn('key = "e"', snippet)
             self.assertIn('key = "r"', snippet)
             self.assertIn('mods = "SUPER"', snippet)

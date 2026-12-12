@@ -1,4 +1,4 @@
-/* mogmux interactive showcase: grid simulator, floating popups, pony splash & Atari SFX. */
+/* panemog interactive showcase: grid simulator, floating popups, pony splash & Atari SFX. */
 (function () {
   'use strict';
   var d = document;
@@ -343,7 +343,7 @@
       }
 
       if (tabLabelEl) {
-        tabLabelEl.textContent = 'Zellij (mogmux) | Tab #1' + (zoomedIdx !== null ? ' [FULLSCREEN]' : '');
+        tabLabelEl.textContent = 'Zellij (panemog) | Tab #1' + (zoomedIdx !== null ? ' [FULLSCREEN]' : '');
       }
       if (compactEl) {
         compactEl.textContent =
@@ -389,7 +389,7 @@
       overlayEl.innerHTML =
         '<div class="div3d-wrap" role="dialog" aria-label="mog diverge 3D Teletext viewer">' +
           '<div class="div3d-bar">' +
-            '<span>MOGMUX // DIVERGENCE [L3: TELETEXT 3D] &middot; gated mode (max_depth=3, max_live=6)</span>' +
+            '<span>PANEMOG // DIVERGENCE [L3: TELETEXT 3D] &middot; gated mode (max_depth=3, max_live=6)</span>' +
             '<button type="button" class="zfloat-close" id="div3d-close">Esc / close</button>' +
           '</div>' +
           '<div class="div3d-tools">' +
@@ -839,12 +839,12 @@
 
     var poniesPromise = null;
     function loadPonies() {
-      if (window.MOGMUX_PONIES) { return Promise.resolve(window.MOGMUX_PONIES); }
+      if (window.PANEMOG_PONIES) { return Promise.resolve(window.PANEMOG_PONIES); }
       if (!poniesPromise) {
         poniesPromise = new Promise(function (resolve, reject) {
           var s = d.createElement('script');
           s.src = '/ponies.js';
-          s.onload = function () { resolve(window.MOGMUX_PONIES); };
+          s.onload = function () { resolve(window.PANEMOG_PONIES); };
           s.onerror = reject;
           d.head.appendChild(s);
         });
@@ -856,12 +856,12 @@
       clearTimers(splashTimers);
       closePopup(true);
       activePopup = 'splash';
-      setCmdText('mog splash  # welcome to mogmux. i love you.');
+      setCmdText('mog splash  # welcome to panemog. i love you.');
       SFX.splashIntro();
 
       overlayEl.innerHTML =
         '<div class="zsplash" id="zsplash-box" title="Click or press Esc to skip">' +
-          '<pre class="zpony" id="zsplash-pre" aria-label="A pony says: welcome to mogmux. i love you."></pre>' +
+          '<pre class="zpony" id="zsplash-pre" aria-label="A pony says: welcome to panemog. i love you."></pre>' +
           '<div class="zpony-hint">click or press Esc to enter the grid</div>' +
         '</div>';
       overlayEl.hidden = false;
@@ -891,7 +891,7 @@
         }
       }).catch(function () {
         var preEl = d.getElementById('zsplash-pre');
-        if (preEl) { preEl.textContent = 'welcome to mogmux. i love you.'; }
+        if (preEl) { preEl.textContent = 'welcome to panemog. i love you.'; }
       });
 
       splashTimers.push(setTimeout(function () {
@@ -1050,7 +1050,7 @@
           title: 'new session',
           branch: 'wt-' + n + '*',
           age: '-',
-          prompt: 'git worktree .mogmux-wt/' + n,
+          prompt: 'git worktree .panemog-wt/' + n,
           detail: 'mog wt feat-' + n + ' -> auto-balanced'
         });
         SFX.balanceSnap();

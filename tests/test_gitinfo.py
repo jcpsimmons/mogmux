@@ -10,18 +10,18 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
-from mogmux.dashboard import _display_width, collect_dashboard_rows, render_dashboard_lines
-from mogmux.gitinfo import (
+from panemog.cli import main
+from panemog.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
+from panemog.dashboard import _display_width, collect_dashboard_rows, render_dashboard_lines
+from panemog.gitinfo import (
     clear_git_cache,
     format_git_badge,
     get_git_info,
     pane_title_with_git,
 )
-from mogmux.hooks import handle_hook
-from mogmux.state import load_pane_state, save_pane_state
-from mogmux.zellij import apply_pane_appearance
+from panemog.hooks import handle_hook
+from panemog.state import load_pane_state, save_pane_state
+from panemog.zellij import apply_pane_appearance
 
 
 def _git_env() -> dict[str, str]:
@@ -43,7 +43,7 @@ class GitInfoUnitTests(unittest.TestCase):
         clear_git_cache()
 
     def test_default_config_and_toml_include_show_git_branch(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.assertEqual(cfg["grid"]["show_git_branch"], "worktree")
         parsed = tomllib.loads(DEFAULT_CONFIG_TOML)
         self.assertEqual(parsed["grid"]["show_git_branch"], DEFAULT_CONFIG["grid"]["show_git_branch"])
@@ -57,7 +57,7 @@ class GitInfoUnitTests(unittest.TestCase):
             "# branch.ab +0 -0\n"
         )
         with mock.patch(
-            "mogmux.gitinfo.subprocess.run",
+            "panemog.gitinfo.subprocess.run",
             return_value=mock.Mock(returncode=0, stdout=clean_out, stderr=""),
         ):
             info = get_git_info("/tmp/nonexistent-repo-1", cache={})
@@ -86,7 +86,7 @@ class GitInfoUnitTests(unittest.TestCase):
             "! ignored.log\n"
         )
         with mock.patch(
-            "mogmux.gitinfo.subprocess.run",
+            "panemog.gitinfo.subprocess.run",
             return_value=mock.Mock(returncode=0, stdout=dirty_out, stderr=""),
         ):
             info_dirty = get_git_info("/tmp/nonexistent-repo-2", cache={})
@@ -109,7 +109,7 @@ class GitInfoUnitTests(unittest.TestCase):
             "? untracked.md\n"
         )
         with mock.patch(
-            "mogmux.gitinfo.subprocess.run",
+            "panemog.gitinfo.subprocess.run",
             return_value=mock.Mock(returncode=0, stdout=detached_out, stderr=""),
         ):
             info_det = get_git_info("/tmp/nonexistent-repo-3", cache={})
@@ -120,7 +120,7 @@ class GitInfoUnitTests(unittest.TestCase):
         # Unborn branch before initial commit
         unborn_out = "# branch.oid (initial)\n# branch.head master\n? README.md\n"
         with mock.patch(
-            "mogmux.gitinfo.subprocess.run",
+            "panemog.gitinfo.subprocess.run",
             return_value=mock.Mock(returncode=0, stdout=unborn_out, stderr=""),
         ):
             info_unborn = get_git_info("/tmp/nonexistent-repo-4", cache={})
@@ -132,19 +132,19 @@ class GitInfoUnitTests(unittest.TestCase):
         self.assertIsNone(get_git_info("   "))
 
         with mock.patch(
-            "mogmux.gitinfo.subprocess.run",
+            "panemog.gitinfo.subprocess.run",
             return_value=mock.Mock(returncode=128, stdout="", stderr="fatal: not a git repository"),
         ):
             self.assertIsNone(get_git_info("/tmp/not-a-repo", cache={}))
 
         with mock.patch(
-            "mogmux.gitinfo.subprocess.run",
+            "panemog.gitinfo.subprocess.run",
             side_effect=subprocess.TimeoutExpired(cmd=["git"], timeout=0.5),
         ):
             self.assertIsNone(get_git_info("/tmp/slow-repo", cache={}))
 
         with mock.patch(
-            "mogmux.gitinfo.subprocess.run",
+            "panemog.gitinfo.subprocess.run",
             side_effect=FileNotFoundError("git missing"),
         ):
             self.assertIsNone(get_git_info("/tmp/no-git-bin", cache={}))
@@ -155,9 +155,9 @@ class GitInfoUnitTests(unittest.TestCase):
         now = [100.0]
 
         with (
-            mock.patch("mogmux.gitinfo.time.monotonic", side_effect=lambda: now[0]),
+            mock.patch("panemog.gitinfo.time.monotonic", side_effect=lambda: now[0]),
             mock.patch(
-                "mogmux.gitinfo.subprocess.run",
+                "panemog.gitinfo.subprocess.run",
                 return_value=mock.Mock(returncode=0, stdout=out, stderr=""),
             ) as mock_run,
         ):
@@ -205,7 +205,7 @@ class GitInfoUnitTests(unittest.TestCase):
 
             out = "# branch.oid 1234567890abcdef\n# branch.head wt/feat\n"
             with mock.patch(
-                "mogmux.gitinfo.subprocess.run",
+                "panemog.gitinfo.subprocess.run",
                 return_value=mock.Mock(returncode=0, stdout=out, stderr=""),
             ):
                 self.assertTrue(get_git_info(str(wt_dir), cache={})["is_worktree"])
@@ -286,7 +286,7 @@ class GitInfoUnitTests(unittest.TestCase):
 
         cfg_off = load_config(Path("/nonexistent/c.toml"))
         cfg_off["grid"]["show_git_branch"] = "off"
-        with mock.patch("mogmux.gitinfo.get_git_info", return_value=wt_info) as mock_git:
+        with mock.patch("panemog.gitinfo.get_git_info", return_value=wt_info) as mock_git:
             self.assertEqual(pane_title_with_git(cfg_off, "fix auth", "/repo/wt"), "fix auth")
             mock_git.assert_not_called()
 
@@ -294,9 +294,9 @@ class GitInfoUnitTests(unittest.TestCase):
         self.assertEqual(cfg_wt["grid"]["show_git_branch"], "worktree")
         self.assertEqual(pane_title_with_git(cfg_wt, "fix auth", ""), "fix auth")
 
-        with mock.patch("mogmux.gitinfo.get_git_info", return_value=main_info):
+        with mock.patch("panemog.gitinfo.get_git_info", return_value=main_info):
             self.assertEqual(pane_title_with_git(cfg_wt, "fix auth", "/repo/main"), "fix auth")
-        with mock.patch("mogmux.gitinfo.get_git_info", return_value=wt_info):
+        with mock.patch("panemog.gitinfo.get_git_info", return_value=wt_info):
             self.assertEqual(
                 pane_title_with_git(cfg_wt, "fix auth", "/repo/wt"),
                 "fix auth [feat/auth* ↑1]",
@@ -316,12 +316,12 @@ class GitInfoUnitTests(unittest.TestCase):
         auth_info = dict(wt_info, branch="auth", dirty=False, ahead=0)
         cfg_always = load_config(Path("/nonexistent/c.toml"))
         cfg_always["grid"]["show_git_branch"] = "always"
-        with mock.patch("mogmux.gitinfo.get_git_info", return_value=main_info):
+        with mock.patch("panemog.gitinfo.get_git_info", return_value=main_info):
             self.assertEqual(
                 pane_title_with_git(cfg_always, "fix bug", "/repo/main"),
                 "fix bug [master]",
             )
-        with mock.patch("mogmux.gitinfo.get_git_info", return_value=auth_info):
+        with mock.patch("panemog.gitinfo.get_git_info", return_value=auth_info):
             self.assertEqual(
                 pane_title_with_git(cfg_always, "fix auth", "/repo/main"),
                 "fix auth [auth]",
@@ -338,18 +338,18 @@ class GitInfoUnitTests(unittest.TestCase):
         }
         cfg = load_config(Path("/nonexistent/c.toml"))
         with (
-            mock.patch("mogmux.gitinfo.get_git_info", return_value=wt_info),
-            mock.patch("mogmux.zellij.rename_pane", return_value=True) as mock_rename,
+            mock.patch("panemog.gitinfo.get_git_info", return_value=wt_info),
+            mock.patch("panemog.zellij.rename_pane", return_value=True) as mock_rename,
         ):
-            apply_pane_appearance(cfg, "mogmux", "terminal_0", "claude", "working", "fix oauth", cwd="/tmp/wt")
-        mock_rename.assert_called_once_with("mogmux", "terminal_0", "🟠 ● fix oauth [wt/login*]")
+            apply_pane_appearance(cfg, "panemog", "terminal_0", "claude", "working", "fix oauth", cwd="/tmp/wt")
+        mock_rename.assert_called_once_with("panemog", "terminal_0", "🟠 ● fix oauth [wt/login*]")
 
         # Hook integration: state["title"] stays clean, while Zellij pane gets [wt/login*]
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
-                "MOGMUX_CONFIG": missing_cfg,
+                "PANEMOG_STATE_DIR": tmp,
+                "PANEMOG_CONFIG": missing_cfg,
                 "ZELLIJ_PANE_ID": "9",
                 "ZELLIJ_SESSION_NAME": "git-grid",
             }
@@ -361,10 +361,10 @@ class GitInfoUnitTests(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, env, clear=False),
                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))),
-                mock.patch("mogmux.gitinfo.get_git_info", return_value=wt_info),
-                mock.patch("mogmux.zellij.rename_pane", return_value=True) as mock_rename2,
-                mock.patch("mogmux.zellij.set_pane_color"),
-                mock.patch("mogmux.hooks._spawn_worker"),
+                mock.patch("panemog.gitinfo.get_git_info", return_value=wt_info),
+                mock.patch("panemog.zellij.rename_pane", return_value=True) as mock_rename2,
+                mock.patch("panemog.zellij.set_pane_color"),
+                mock.patch("panemog.hooks._spawn_worker"),
             ):
                 rc = handle_hook("claude", "UserPromptSubmit", config_override=missing_cfg)
                 st = load_pane_state("git-grid", "9")
@@ -399,13 +399,13 @@ class GitInfoUnitTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             now = 2_000_000.0
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {
                         "pane_id": "1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "working",
                         "status_since": now - 20,
@@ -415,11 +415,11 @@ class GitInfoUnitTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "2",
                     {
                         "pane_id": "2",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "idle",
                         "status_since": now - 120,
@@ -429,11 +429,11 @@ class GitInfoUnitTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "codex",
                         "status": "fresh",
                         "status_since": now - 5,
@@ -451,12 +451,12 @@ class GitInfoUnitTests(unittest.TestCase):
                 # mog status text & json
                 text_buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.cli.list_panes", return_value=panes),
-                    mock.patch("mogmux.cli.get_git_info", side_effect=fake_git),
-                    mock.patch("mogmux.cli.time.time", return_value=now),
+                    mock.patch("panemog.cli.list_panes", return_value=panes),
+                    mock.patch("panemog.cli.get_git_info", side_effect=fake_git),
+                    mock.patch("panemog.cli.time.time", return_value=now),
                     redirect_stdout(text_buf),
                 ):
-                    rc = main(["status", "-s", "mogmux", "--config", "/nonexistent.toml"])
+                    rc = main(["status", "-s", "panemog", "--config", "/nonexistent.toml"])
                 self.assertEqual(rc, 0)
                 text_out = text_buf.getvalue()
                 self.assertIn("BRANCH", text_out)
@@ -465,12 +465,12 @@ class GitInfoUnitTests(unittest.TestCase):
 
                 json_buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.cli.list_panes", return_value=panes),
-                    mock.patch("mogmux.cli.get_git_info", side_effect=fake_git),
-                    mock.patch("mogmux.cli.time.time", return_value=now),
+                    mock.patch("panemog.cli.list_panes", return_value=panes),
+                    mock.patch("panemog.cli.get_git_info", side_effect=fake_git),
+                    mock.patch("panemog.cli.time.time", return_value=now),
                     redirect_stdout(json_buf),
                 ):
-                    rc_json = main(["status", "-s", "mogmux", "--json", "--config", "/nonexistent.toml"])
+                    rc_json = main(["status", "-s", "panemog", "--json", "--config", "/nonexistent.toml"])
                 self.assertEqual(rc_json, 0)
                 parsed = json.loads(json_buf.getvalue())
                 by_id = {p["pane_id"]: p for p in parsed["panes"]}
@@ -481,17 +481,17 @@ class GitInfoUnitTests(unittest.TestCase):
                 # mog top (collect_dashboard_rows + render_dashboard_lines)
                 cfg = load_config(Path("/nonexistent.toml"))
                 with (
-                    mock.patch("mogmux.dashboard.list_panes", return_value=panes),
-                    mock.patch("mogmux.dashboard.get_git_info", side_effect=fake_git),
-                    mock.patch("mogmux.gitinfo.get_git_info", side_effect=fake_git),
+                    mock.patch("panemog.dashboard.list_panes", return_value=panes),
+                    mock.patch("panemog.dashboard.get_git_info", side_effect=fake_git),
+                    mock.patch("panemog.gitinfo.get_git_info", side_effect=fake_git),
                 ):
-                    rows = collect_dashboard_rows("mogmux", cfg, now=now)
+                    rows = collect_dashboard_rows("panemog", cfg, now=now)
 
                 self.assertEqual(rows[0]["branch"], "feat/auth* ↑1")
                 self.assertEqual(rows[1]["branch"], "master")
                 self.assertEqual(rows[2]["branch"], "")
 
-                lines = render_dashboard_lines("mogmux", rows, width=110)
+                lines = render_dashboard_lines("panemog", rows, width=110)
                 self.assertIn("BRANCH", lines[1])
                 self.assertIn("feat/auth* ↑1", lines[2])
                 self.assertIn("master", lines[3])
@@ -500,14 +500,14 @@ class GitInfoUnitTests(unittest.TestCase):
                     self.assertLessEqual(_display_width(line), 110)
 
                 # Narrow width still respects display width cap
-                narrow = render_dashboard_lines("mogmux", rows, width=55)
+                narrow = render_dashboard_lines("panemog", rows, width=55)
                 self.assertIn("BRANCH", narrow[1])
                 for line in narrow:
                     self.assertLessEqual(_display_width(line), 55)
 
                 # When no rows have a git branch, BRANCH column is omitted
                 no_git_rows = [dict(r, branch="") for r in rows]
-                plain_lines = render_dashboard_lines("mogmux", no_git_rows, width=100)
+                plain_lines = render_dashboard_lines("panemog", no_git_rows, width=100)
                 self.assertNotIn("BRANCH", plain_lines[1])
 
 

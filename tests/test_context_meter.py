@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from mogmux.context_meter import (
+from panemog.context_meter import (
     DEFAULT_CONTEXT_WINDOW,
     DEFAULT_MODEL_CONTEXT_WINDOWS,
     cmd_context,
@@ -18,7 +18,7 @@ from mogmux.context_meter import (
     heat_tier,
     read_context_metrics,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 def _encode_claude_cwd(cwd: str) -> str:
@@ -53,7 +53,7 @@ class FindSessionLogTests(unittest.TestCase):
             os.utime(newer, (2000.0, 2000.0))
 
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CLAUDE_PROJECTS_DIR": str(projects_dir)}
+                os.environ, {"PANEMOG_CLAUDE_PROJECTS_DIR": str(projects_dir)}
             ):
                 self.assertEqual(
                     find_session_log("claude", session_id="sess-old"), older
@@ -89,7 +89,7 @@ class FindSessionLogTests(unittest.TestCase):
             log_file.write_text("{}\n", encoding="utf-8")
 
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CLAUDE_PROJECTS_DIR": str(projects_dir)}
+                os.environ, {"PANEMOG_CLAUDE_PROJECTS_DIR": str(projects_dir)}
             ):
                 self.assertEqual(
                     find_session_log("claude", cwd=str(link_repo)), log_file
@@ -126,7 +126,7 @@ class FindSessionLogTests(unittest.TestCase):
             os.utime(f2, (2000.0, 2000.0))
 
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CODEX_SESSIONS_DIR": str(Path(tmp) / "codex_sessions")}
+                os.environ, {"PANEMOG_CODEX_SESSIONS_DIR": str(Path(tmp) / "codex_sessions")}
             ):
                 self.assertEqual(find_session_log("codex", session_id=sid_2), f2)
                 self.assertEqual(find_session_log("codex", cwd=cwd), f1)
@@ -179,7 +179,7 @@ class FindSessionLogTests(unittest.TestCase):
             conn.commit()
             conn.close()
 
-            with mock.patch.dict(os.environ, {"MOGMUX_AGY_DIR": str(agy_dir)}):
+            with mock.patch.dict(os.environ, {"PANEMOG_AGY_DIR": str(agy_dir)}):
                 self.assertEqual(find_session_log("agy", session_id=conv_hist), t_hist)
                 self.assertEqual(
                     find_session_log("agy", cwd="/Users/dev/hist-proj"), t_hist
@@ -275,7 +275,7 @@ class ReadContextMetricsTests(unittest.TestCase):
             log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CLAUDE_PROJECTS_DIR": str(projects_dir)}
+                os.environ, {"PANEMOG_CLAUDE_PROJECTS_DIR": str(projects_dir)}
             ):
                 m = read_context_metrics("claude", session_id=sid)
 
@@ -307,7 +307,7 @@ class ReadContextMetricsTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CLAUDE_PROJECTS_DIR": str(projects_dir)}
+                os.environ, {"PANEMOG_CLAUDE_PROJECTS_DIR": str(projects_dir)}
             ):
                 m1 = read_context_metrics("claude", session_id=sid_1m)
             self.assertEqual(m1["window_tokens"], 1_000_000)
@@ -403,7 +403,7 @@ class ReadContextMetricsTests(unittest.TestCase):
             log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CODEX_SESSIONS_DIR": str(Path(tmp) / "sessions")}
+                os.environ, {"PANEMOG_CODEX_SESSIONS_DIR": str(Path(tmp) / "sessions")}
             ):
                 m = read_context_metrics("codex", session_id=sid)
 
@@ -446,7 +446,7 @@ class ReadContextMetricsTests(unittest.TestCase):
             ]
             tpath.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-            with mock.patch.dict(os.environ, {"MOGMUX_AGY_DIR": str(agy_dir)}):
+            with mock.patch.dict(os.environ, {"PANEMOG_AGY_DIR": str(agy_dir)}):
                 m = read_context_metrics("agy", session_id=cid)
 
             self.assertEqual(m["used_tokens"], 360_000)
@@ -497,7 +497,7 @@ class ReadContextMetricsTests(unittest.TestCase):
                 f.write(truncated_tail.encode("utf-8"))
 
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CLAUDE_PROJECTS_DIR": str(projects_dir)}
+                os.environ, {"PANEMOG_CLAUDE_PROJECTS_DIR": str(projects_dir)}
             ):
                 # tail_bytes=1024 excludes old_turn & filler, keeps tail_turn despite bad trailing lines.
                 m = read_context_metrics("claude", session_id=sid, tail_bytes=1024)
@@ -511,7 +511,7 @@ class ReadContextMetricsTests(unittest.TestCase):
             corrupt = proj / "corrupt.jsonl"
             corrupt.write_bytes(b"not json\n{broken\n")
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CLAUDE_PROJECTS_DIR": str(projects_dir)}
+                os.environ, {"PANEMOG_CLAUDE_PROJECTS_DIR": str(projects_dir)}
             ):
                 mc = read_context_metrics("claude", session_id="corrupt")
             self.assertEqual(mc["used_tokens"], 0)
@@ -522,7 +522,7 @@ class ReadContextMetricsTests(unittest.TestCase):
 
             # Missing log returns empty/zero metrics.
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CLAUDE_PROJECTS_DIR": str(projects_dir)}
+                os.environ, {"PANEMOG_CLAUDE_PROJECTS_DIR": str(projects_dir)}
             ):
                 mm = read_context_metrics("claude", session_id="nonexistent")
             self.assertEqual(
@@ -547,7 +547,7 @@ class ReadContextMetricsTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CLAUDE_PROJECTS_DIR": str(projects_dir)}
+                os.environ, {"PANEMOG_CLAUDE_PROJECTS_DIR": str(projects_dir)}
             ):
                 m = read_context_metrics("claude", session_id="over")
             self.assertEqual(m["pct"], 100.0)
@@ -587,7 +587,7 @@ class ReadContextMetricsTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with mock.patch.dict(
-                os.environ, {"MOGMUX_CODEX_SESSIONS_DIR": str(sessions_dir)}
+                os.environ, {"PANEMOG_CODEX_SESSIONS_DIR": str(sessions_dir)}
             ):
                 m = read_context_metrics("codex", session_id=sid)
             # cached_input_tokens is a subset of input_tokens (no double count).
@@ -723,18 +723,18 @@ class CmdContextTests(unittest.TestCase):
 
             now = 2_000_000.0
             env = {
-                "MOGMUX_STATE_DIR": str(state_dir),
-                "MOGMUX_CLAUDE_PROJECTS_DIR": str(claude_dir),
-                "MOGMUX_CODEX_SESSIONS_DIR": str(codex_dir),
-                "MOGMUX_AGY_DIR": str(agy_dir),
+                "PANEMOG_STATE_DIR": str(state_dir),
+                "PANEMOG_CLAUDE_PROJECTS_DIR": str(claude_dir),
+                "PANEMOG_CODEX_SESSIONS_DIR": str(codex_dir),
+                "PANEMOG_AGY_DIR": str(agy_dir),
             }
             with mock.patch.dict(os.environ, env):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {
                         "pane_id": "1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "idle",
                         "status_since": now - 400.0,  # warm
@@ -744,11 +744,11 @@ class CmdContextTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "2",
                     {
                         "pane_id": "2",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "codex",
                         "status": "working",
                         "status_since": now - 3600.0,  # working never escalates
@@ -758,11 +758,11 @@ class CmdContextTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "idle",
                         "status_since": now - 2000.0,  # cold
@@ -772,11 +772,11 @@ class CmdContextTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "4",
                     {
                         "pane_id": "4",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "fresh",
                         "status_since": now - 10.0,
@@ -787,16 +787,16 @@ class CmdContextTests(unittest.TestCase):
                     },
                 )
 
-                with mock.patch("mogmux.context_meter.list_panes", return_value=[]):
+                with mock.patch("panemog.context_meter.list_panes", return_value=[]):
                     out_table = io.StringIO()
                     with redirect_stdout(out_table):
                         rc = cmd_context(
-                            SimpleNamespace(session="mogmux", config=None, json=False),
+                            SimpleNamespace(session="panemog", config=None, json=False),
                             now=now,
                         )
                     self.assertEqual(rc, 0)
                     text = out_table.getvalue()
-                    self.assertIn("Session: mogmux", text)
+                    self.assertIn("Session: panemog", text)
                     self.assertIn("85%⚠", text)
                     self.assertIn("warm", text)
                     self.assertIn("40%", text)
@@ -808,12 +808,12 @@ class CmdContextTests(unittest.TestCase):
                     out_json = io.StringIO()
                     with redirect_stdout(out_json):
                         rc_json = cmd_context(
-                            SimpleNamespace(session="mogmux", config=None, json=True),
+                            SimpleNamespace(session="panemog", config=None, json=True),
                             now=now,
                         )
                     self.assertEqual(rc_json, 0)
                     payload = json.loads(out_json.getvalue())
-                    self.assertEqual(payload["session"], "mogmux")
+                    self.assertEqual(payload["session"], "panemog")
                     panes = payload["panes"]
                     self.assertEqual([p["pane_id"] for p in panes], ["1", "2", "3", "4"])
                     self.assertEqual(panes[0]["heat"], "warm")
@@ -827,9 +827,9 @@ class CmdContextTests(unittest.TestCase):
 
     def test_cmd_context_filters_live_panes_and_handles_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"MOGMUX_STATE_DIR": tmp}
+            env = {"PANEMOG_STATE_DIR": tmp}
             with mock.patch.dict(os.environ, env):
-                with mock.patch("mogmux.context_meter.list_panes", return_value=[]):
+                with mock.patch("panemog.context_meter.list_panes", return_value=[]):
                     out = io.StringIO()
                     with redirect_stdout(out):
                         rc = cmd_context(SimpleNamespace(session="empty-sess", json=False))
@@ -848,11 +848,11 @@ class CmdContextTests(unittest.TestCase):
                         "terminal_command": "mog _pane --agent claude --cwd /tmp/nonexistent-p5",
                     },
                 ]
-                with mock.patch("mogmux.context_meter.list_panes", return_value=live_panes):
+                with mock.patch("panemog.context_meter.list_panes", return_value=live_panes):
                     out_json = io.StringIO()
                     with redirect_stdout(out_json):
                         rc = cmd_context(
-                            SimpleNamespace(session="mogmux", json=True, pane="5")
+                            SimpleNamespace(session="panemog", json=True, pane="5")
                         )
                     self.assertEqual(rc, 0)
                     payload = json.loads(out_json.getvalue())
@@ -862,22 +862,22 @@ class CmdContextTests(unittest.TestCase):
                     self.assertEqual(payload["panes"][0]["cwd"], "/tmp/nonexistent-p5")
 
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "8",
                     {
                         "pane_id": "8",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "codex",
                         "status": "idle",
                         "status_since": 100.0,
                         "cwd": "/tmp/nonexistent-p8",
                     },
                 )
-                with mock.patch("mogmux.context_meter.list_panes", return_value=[]):
+                with mock.patch("panemog.context_meter.list_panes", return_value=[]):
                     out_agent = io.StringIO()
                     with redirect_stdout(out_agent):
                         rc = cmd_context(
-                            SimpleNamespace(session="mogmux", json=True, agent="codex"),
+                            SimpleNamespace(session="panemog", json=True, agent="codex"),
                             now=500.0,
                         )
                     self.assertEqual(rc, 0)

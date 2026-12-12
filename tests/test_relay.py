@@ -9,15 +9,15 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from mogmux.history import read_history
-from mogmux.relay import (
+from panemog.history import read_history
+from panemog.relay import (
     SelfRelayError,
     build_relay_payload,
     cmd_relay,
     configure_relay_parser,
     relay_between_panes,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 def _make_parser() -> argparse.ArgumentParser:
@@ -81,7 +81,7 @@ class BuildRelayPayloadTests(unittest.TestCase):
             "pane_id": "3",
             "agent": "agy",
             "title": "long task",
-            "cwd": "/Users/dev/mogmux",
+            "cwd": "/Users/dev/panemog",
         }
         lines = [f"scrollback line {i:03d}: " + ("x" * 40) for i in range(60)]
         diff = "\n".join(
@@ -164,7 +164,7 @@ class RelayBetweenPanesTests(unittest.TestCase):
         },
     ]
 
-    def _seed_states(self, session: str = "mogmux", *, pane2_cwd: str = "/tmp/oauth-repo") -> None:
+    def _seed_states(self, session: str = "panemog", *, pane2_cwd: str = "/tmp/oauth-repo") -> None:
         save_pane_state(
             session,
             "1",
@@ -205,29 +205,29 @@ class RelayBetweenPanesTests(unittest.TestCase):
     def test_relay_explicit_source_and_dest_logs_history_and_sends(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 mock_dump = stack.enter_context(
                     patch(
-                        "mogmux.relay.dump_screen",
+                        "panemog.relay.dump_screen",
                         return_value="\x1b[36mline A\x1b[0m\nline B\nline C\n────────\n\n",
                     )
                 )
-                mock_wc = stack.enter_context(patch("mogmux.sender.write_chars", return_value=True))
-                mock_wb = stack.enter_context(patch("mogmux.sender.write_bytes", return_value=True))
+                mock_wc = stack.enter_context(patch("panemog.sender.write_chars", return_value=True))
+                mock_wb = stack.enter_context(patch("panemog.sender.write_bytes", return_value=True))
 
                 result = relay_between_panes(
-                    "mogmux",
+                    "panemog",
                     "1",
                     "tests",
                     lines=2,
                     prompt_prefix="Verify this output.",
                 )
 
-                events = read_history(session="mogmux")
+                events = read_history(session="panemog")
 
-            mock_dump.assert_called_once_with("mogmux", "terminal_1", full=True)
+            mock_dump.assert_called_once_with("panemog", "terminal_1", full=True)
             self.assertTrue(result["ok"])
             self.assertEqual(result["source"]["pane_id"], "1")
             self.assertEqual(result["source"]["agent"], "agy")
@@ -237,8 +237,8 @@ class RelayBetweenPanesTests(unittest.TestCase):
             self.assertEqual(result["destinations"][0]["pane_id"], "terminal_3")
             self.assertTrue(result["destinations"][0]["sent"])
 
-            mock_wc.assert_called_once_with("mogmux", "terminal_3", result["payload"])
-            mock_wb.assert_called_once_with("mogmux", "terminal_3", 13)
+            mock_wc.assert_called_once_with("panemog", "terminal_3", result["payload"])
+            mock_wb.assert_called_once_with("panemog", "terminal_3", 13)
             self.assertIn("Verify this output.", result["payload"])
             self.assertIn("line B\nline C", result["payload"])
             self.assertNotIn("line A", result["payload"])
@@ -253,19 +253,19 @@ class RelayBetweenPanesTests(unittest.TestCase):
     def test_from_focused_resolves_focused_pane(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 mock_dump = stack.enter_context(
-                    patch("mogmux.relay.dump_screen", return_value="focused pane output\n")
+                    patch("panemog.relay.dump_screen", return_value="focused pane output\n")
                 )
-                mock_send = stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=True))
+                mock_send = stack.enter_context(patch("panemog.relay.send_to_pane", return_value=True))
 
-                result = relay_between_panes("mogmux", None, "3", press_enter=False)
+                result = relay_between_panes("panemog", None, "3", press_enter=False)
 
-            mock_dump.assert_called_once_with("mogmux", "terminal_2", full=True)
+            mock_dump.assert_called_once_with("panemog", "terminal_2", full=True)
             mock_send.assert_called_once_with(
-                "mogmux", "terminal_3", result["payload"], press_enter=False
+                "panemog", "terminal_3", result["payload"], press_enter=False
             )
             self.assertEqual(result["source"]["pane_id"], "2")
             self.assertEqual(result["source"]["title"], "oauth fix")
@@ -309,15 +309,15 @@ class RelayBetweenPanesTests(unittest.TestCase):
             tracked.write_text("after\n", encoding="utf-8")
 
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states(pane2_cwd=str(repo_dir))
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.relay.dump_screen", return_value="tests passed\n")
+                    patch("panemog.relay.dump_screen", return_value="tests passed\n")
                 )
-                stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=True))
+                stack.enter_context(patch("panemog.relay.send_to_pane", return_value=True))
 
-                result = relay_between_panes("mogmux", "2", "3", include_diff=True)
+                result = relay_between_panes("panemog", "2", "3", include_diff=True)
 
             self.assertTrue(result["include_diff"])
             self.assertTrue(result["diff_included"])
@@ -328,16 +328,16 @@ class RelayBetweenPanesTests(unittest.TestCase):
     def test_dry_run_skips_send_and_history(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.relay.dump_screen", return_value="preview line\n")
+                    patch("panemog.relay.dump_screen", return_value="preview line\n")
                 )
-                mock_send = stack.enter_context(patch("mogmux.relay.send_to_pane"))
+                mock_send = stack.enter_context(patch("panemog.relay.send_to_pane"))
 
-                result = relay_between_panes("mogmux", "1", "3", dry_run=True)
-                events = read_history(session="mogmux")
+                result = relay_between_panes("panemog", "1", "3", dry_run=True)
+                events = read_history(session="panemog")
 
             mock_send.assert_not_called()
             self.assertTrue(result["dry_run"])
@@ -350,42 +350,42 @@ class RelayBetweenPanesTests(unittest.TestCase):
     def test_self_relay_rejected_unless_forced(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.relay.dump_screen", return_value="self output\n")
+                    patch("panemog.relay.dump_screen", return_value="self output\n")
                 )
-                mock_send = stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=True))
+                mock_send = stack.enter_context(patch("panemog.relay.send_to_pane", return_value=True))
 
                 with self.assertRaises(SelfRelayError):
-                    relay_between_panes("mogmux", "2", "terminal_2")
+                    relay_between_panes("panemog", "2", "terminal_2")
 
                 with self.assertRaises(SelfRelayError):
-                    relay_between_panes("mogmux", None, "oauth fix")
+                    relay_between_panes("panemog", None, "oauth fix")
 
                 mock_send.assert_not_called()
-                self.assertEqual(read_history(session="mogmux"), [])
+                self.assertEqual(read_history(session="panemog"), [])
 
-                forced = relay_between_panes("mogmux", "2", "2", force=True)
+                forced = relay_between_panes("panemog", "2", "2", force=True)
                 self.assertTrue(forced["ok"])
                 self.assertTrue(forced["force"])
                 self.assertEqual(forced["destinations"][0]["pane_id"], "terminal_2")
                 mock_send.assert_called_once()
-                self.assertEqual(len(read_history(session="mogmux")), 1)
+                self.assertEqual(len(read_history(session="panemog")), 1)
 
     def test_broadcast_to_all_excludes_self_unless_forced(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.relay.dump_screen", return_value="broadcast output\n")
+                    patch("panemog.relay.dump_screen", return_value="broadcast output\n")
                 )
-                mock_send = stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=True))
+                mock_send = stack.enter_context(patch("panemog.relay.send_to_pane", return_value=True))
 
-                result = relay_between_panes("mogmux", "2", "all")
+                result = relay_between_panes("panemog", "2", "all")
 
             self.assertEqual(
                 [d["pane_id"] for d in result["destinations"]],
@@ -396,31 +396,31 @@ class RelayBetweenPanesTests(unittest.TestCase):
     def test_error_conditions_and_failed_send_skips_history(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.relay.dump_screen", return_value="out\n"))
-                stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=False))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.dump_screen", return_value="out\n"))
+                stack.enter_context(patch("panemog.relay.send_to_pane", return_value=False))
 
                 with self.assertRaises(ValueError):
-                    relay_between_panes("mogmux", "1", "3", lines=0)
+                    relay_between_panes("panemog", "1", "3", lines=0)
                 with self.assertRaises(ValueError):
-                    relay_between_panes("mogmux", "1", "3", max_chars=0)
+                    relay_between_panes("panemog", "1", "3", max_chars=0)
                 with self.assertRaises(ValueError):
-                    relay_between_panes("mogmux", "missing", "3")
+                    relay_between_panes("panemog", "missing", "3")
                 with self.assertRaises(ValueError):
-                    relay_between_panes("mogmux", "1", "missing")
+                    relay_between_panes("panemog", "1", "missing")
 
-                res = relay_between_panes("mogmux", "1", "3")
+                res = relay_between_panes("panemog", "1", "3")
                 self.assertFalse(res["ok"])
                 self.assertFalse(res["destinations"][0]["sent"])
-                self.assertEqual(read_history(session="mogmux"), [])
+                self.assertEqual(read_history(session="panemog"), [])
 
 
 class CmdRelayTests(unittest.TestCase):
     PANES = RelayBetweenPanesTests.PANES
 
-    def _seed_states(self, session: str = "mogmux") -> None:
+    def _seed_states(self, session: str = "panemog") -> None:
         save_pane_state(
             session,
             "1",
@@ -482,22 +482,22 @@ class CmdRelayTests(unittest.TestCase):
                 ]
             )
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states("dev")
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.relay.dump_screen", return_value="build ok\n")
+                    patch("panemog.relay.dump_screen", return_value="build ok\n")
                 )
                 mock_git = stack.enter_context(
                     patch(
-                        "mogmux.relay.subprocess.run",
+                        "panemog.relay.subprocess.run",
                         return_value=subprocess.CompletedProcess(
                             args=[], returncode=0, stdout="diff --git a/x b/x\n+ok\n", stderr=""
                         ),
                     )
                 )
-                mock_wc = stack.enter_context(patch("mogmux.sender.write_chars", return_value=True))
-                mock_wb = stack.enter_context(patch("mogmux.sender.write_bytes", return_value=True))
+                mock_wc = stack.enter_context(patch("panemog.sender.write_chars", return_value=True))
+                mock_wb = stack.enter_context(patch("panemog.sender.write_bytes", return_value=True))
                 out = io.StringIO()
                 stack.enter_context(redirect_stdout(out))
                 rc = cmd_relay(args)
@@ -527,13 +527,13 @@ class CmdRelayTests(unittest.TestCase):
                 ["--from-focused", "3", "--config", cfg_path, "--dry-run"]
             )
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
-                self._seed_states("mogmux")
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
+                self._seed_states("panemog")
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.relay.dump_screen", return_value="focused tail\n")
+                    patch("panemog.relay.dump_screen", return_value="focused tail\n")
                 )
-                mock_send = stack.enter_context(patch("mogmux.relay.send_to_pane"))
+                mock_send = stack.enter_context(patch("panemog.relay.send_to_pane"))
                 out = io.StringIO()
                 stack.enter_context(redirect_stdout(out))
                 rc = cmd_relay(args)
@@ -550,13 +550,13 @@ class CmdRelayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
-                self._seed_states("mogmux")
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
+                self._seed_states("panemog")
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.relay.dump_screen", return_value="self tail\n")
+                    patch("panemog.relay.dump_screen", return_value="self tail\n")
                 )
-                mock_send = stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=True))
+                mock_send = stack.enter_context(patch("panemog.relay.send_to_pane", return_value=True))
 
                 err = io.StringIO()
                 with redirect_stderr(err):
@@ -617,11 +617,11 @@ class CmdRelayTests(unittest.TestCase):
 
             # Manual Namespace with from_focused=True and target="3" (without source attr)
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
-                self._seed_states("mogmux")
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.relay.dump_screen", return_value="ns out\n"))
-                mock_send = stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=True))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
+                self._seed_states("panemog")
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.dump_screen", return_value="ns out\n"))
+                mock_send = stack.enter_context(patch("panemog.relay.send_to_pane", return_value=True))
                 out = io.StringIO()
                 stack.enter_context(redirect_stdout(out))
                 rc_ns = cmd_relay(
@@ -634,7 +634,7 @@ class CmdRelayTests(unittest.TestCase):
             # RuntimeError from list_panes returns 1
             err_rt = io.StringIO()
             with (
-                patch("mogmux.relay.list_panes", side_effect=RuntimeError("zellij missing")),
+                patch("panemog.relay.list_panes", side_effect=RuntimeError("zellij missing")),
                 redirect_stderr(err_rt),
             ):
                 rc_rt = cmd_relay(parser.parse_args(["1", "3", "--config", cfg_path]))
@@ -651,11 +651,11 @@ class CmdRelayTests(unittest.TestCase):
                 )
 
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
-                self._seed_states("mogmux")
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.relay.dump_screen", return_value="alt shape\n"))
-                mock_send = stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=True))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
+                self._seed_states("panemog")
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.dump_screen", return_value="alt shape\n"))
+                mock_send = stack.enter_context(patch("panemog.relay.send_to_pane", return_value=True))
                 with redirect_stdout(io.StringIO()):
                     self.assertEqual(
                         cmd_relay(argparse.Namespace(src="1", dst="3", config=cfg_path)), 0
@@ -673,13 +673,13 @@ class CmdRelayTests(unittest.TestCase):
             non_git_dir.mkdir()
 
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {
                         "pane_id": "1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "working",
                         "title": "plain",
@@ -687,20 +687,20 @@ class CmdRelayTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "codex",
                         "status": "idle",
                         "title": "dest",
                         "cwd": str(non_git_dir),
                     },
                 )
-                stack.enter_context(patch("mogmux.relay.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.relay.dump_screen", return_value="hello\n"))
-                stack.enter_context(patch("mogmux.relay.send_to_pane", return_value=False))
+                stack.enter_context(patch("panemog.relay.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.relay.dump_screen", return_value="hello\n"))
+                stack.enter_context(patch("panemog.relay.send_to_pane", return_value=False))
 
                 err = io.StringIO()
                 with redirect_stderr(err):

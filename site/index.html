@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>mogmux: run six coding agents in one terminal</title>
-<meta name="description" content="mogmux is an open-source CLI that runs Claude Code, Codex and agy side by side in a Zellij grid. Each pane names its own task and lights up when it needs you.">
+<title>panemog: run six coding agents in one terminal</title>
+<meta name="description" content="panemog is an open-source CLI that runs Claude Code, Codex and agy side by side in a Zellij grid. Each pane names its own task and lights up when it needs you.">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
-<link rel="canonical" href="https://mogmux.pdl.wtf/">
+<link rel="canonical" href="https://panemog.pdl.wtf/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="mogmux">
-<meta property="og:title" content="mogmux: run six coding agents in one terminal">
+<meta property="og:site_name" content="panemog">
+<meta property="og:title" content="panemog: run six coding agents in one terminal">
 <meta property="og:description" content="Run Claude Code, Codex and agy side by side in one terminal. Each pane names its own task and lights up when it needs you.">
-<meta property="og:url" content="https://mogmux.pdl.wtf/">
-<meta property="og:image" content="https://mogmux.pdl.wtf/og.png">
+<meta property="og:url" content="https://panemog.pdl.wtf/">
+<meta property="og:image" content="https://panemog.pdl.wtf/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="mogmux wordmark beside a real six-pane grid, one pane lit and waiting for approval">
+<meta property="og:image:alt" content="panemog wordmark beside a real six-pane grid, one pane lit and waiting for approval">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='3' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='12.5' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='22' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='3' y='18' width='7' height='10' fill='%23ffa700'/%3E%3Crect x='12.5' y='18' width='7' height='10' fill='%23ffff00'/%3E%3Crect x='22' y='18' width='7' height='10' fill='%23ffa700'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="home.css">
@@ -32,17 +32,17 @@
 <span class="reg tl" aria-hidden="true"></span><span class="reg tr" aria-hidden="true"></span>
 <header class="mast">
   <div class="mast-l micro">
-    <a class="brand" href="/">mogmux</a><br>
+    <a class="brand" href="/">panemog</a><br>
     <span class="dim">Plausible Deniability Labs</span><br>
     <span class="dim">Department of too many agents</span>
   </div>
   <nav class="mast-c micro" aria-label="Main">
     <a href="#install">install</a>
     <a href="/play">simulator</a>
-    <a href="https://github.com/jcpsimmons/mogmux" rel="noopener">github</a>
+    <a href="https://github.com/jcpsimmons/panemog" rel="noopener">github</a>
   </nav>
   <dl class="mast-r micro spec-mini">
-    <div><dt>version</dt><dd>0.6.0</dd></div>
+    <div><dt>version</dt><dd>0.7.0</dd></div>
     <div><dt>agents</dt><dd>claude, codex, agy</dd></div>
     <div><dt>grid</dt><dd>3&times;2 default</dd></div>
     <div><dt>dependencies</dt><dd>0</dd></div>
@@ -51,14 +51,14 @@
 </header>
 
 <main id="main">
-  <h1 class="display" data-text="mogmux">mogmux</h1>
+  <h1 class="display" data-text="panemog">panemog</h1>
 
   <div class="lede">
     <p class="hook">One of your agents has been waiting on you for ten minutes.</p>
-    <p class="pitch">mogmux runs every coding agent you've got in one terminal and lights up the one that needs you.</p>
-    <p class="sub">It finished, or it's stuck on a y/n prompt, in a tab called "claude" next to five other tabs called "claude". mogmux puts Claude Code, Codex and agy in one Zellij grid, names every pane after its task, and flashes the one that needs you. <code>mog next</code> takes you straight there. There's no new app to move into. It's the CLIs you already run, arranged so you can actually run six at once.</p>
+    <p class="pitch">panemog runs every coding agent you've got in one terminal and lights up the one that needs you.</p>
+    <p class="sub">It finished, or it's stuck on a y/n prompt, in a tab called "claude" next to five other tabs called "claude". panemog puts Claude Code, Codex and agy in one Zellij grid, names every pane after its task, and flashes the one that needs you. <code>mog next</code> takes you straight there. There's no new app to move into. It's the CLIs you already run, arranged so you can actually run six at once.</p>
     <div class="oneliner">
-      <code id="oneliner-cmd"><span class="dim">$</span> brew install jcpsimmons/tap/mogmux</code>
+      <code id="oneliner-cmd"><span class="dim">$</span> brew install jcpsimmons/tap/panemog</code>
       <button type="button" class="copybtn" data-copy="oneliner-cmd">copy</button>
     </div>
   </div>
@@ -67,7 +67,7 @@
     <div class="fig-stage">
       <div class="fig-frame" tabindex="0" aria-label="Screenshot, scrolls sideways on small screens">
         <div class="fig-canvas">
-          <video autoplay muted loop playsinline poster="/media/grid.webp" width="1720" height="736" aria-label="A mogmux grid of six agents. Two panes are lit: one finished, one waiting for approval.">
+          <video autoplay muted loop playsinline poster="/media/grid.webp" width="1720" height="736" aria-label="A panemog grid of six agents. Two panes are lit: one finished, one waiting for approval.">
             <source src="/media/grid.mp4" type="video/mp4">
           </video>
           <span class="dot" style="left:11%;top:6.5%"><b>1</b></span>
@@ -81,19 +81,19 @@
         <path d="M15 82 H25 L40.8 86"/>
       </svg>
       <ol class="notes micro">
-        <li class="n1"><span class="fig-no">fig. 1</span> <strong>Every pane says what it's on.</strong> mogmux writes the title from the agent's task, so you never squint at six tabs called "claude".</li>
+        <li class="n1"><span class="fig-no">fig. 1</span> <strong>Every pane says what it's on.</strong> panemog writes the title from the agent's task, so you never squint at six tabs called "claude".</li>
         <li class="n2"><span class="fig-no">fig. 2</span> <strong>Finished.</strong> The pane goes light and its title flashes <code>READY</code> until you look at it.</li>
         <li class="n3"><span class="fig-no">fig. 3</span> <strong>Waiting on you.</strong> It wants permission to run a command and flashes <code>WAIT</code> until you answer. <code>mog next</code> jumps straight there.</li>
       </ol>
     </div>
-    <figcaption id="fig-cap" class="micro dim">Specimen. mogmux 0.6 in Zellij, captured live, agent output staged. Want to poke at it? <a href="/play">Open the simulator</a>.</figcaption>
+    <figcaption id="fig-cap" class="micro dim">Specimen. panemog 0.7 in Zellij, captured live, agent output staged. Want to poke at it? <a href="/play">Open the simulator</a>.</figcaption>
   </figure>
 
   <section class="diverge" id="divergence" aria-labelledby="div-h">
     <div class="diverge-text">
       <p class="micro dim">experimental</p>
       <h2 id="div-h">Divergence</h2>
-      <p>When an agent finishes a turn, mogmux proposes an A branch and a B branch (gated by default, or opt into capped <code>--auto</code>) so you can steer prompts, fork up to 128 branches across topic-clustered main vs. tangent lanes, merge winners, or stop everything cleanly with one key. Fly the whole Teletext BBS 3D tree without leaving your terminal.</p>
+      <p>When an agent finishes a turn, panemog proposes an A branch and a B branch (gated by default, or opt into capped <code>--auto</code>) so you can steer prompts, fork up to 128 branches across topic-clustered main vs. tangent lanes, merge winners, or stop everything cleanly with one key. Fly the whole Teletext BBS 3D tree without leaving your terminal.</p>
       <div class="oneliner"><code><span class="dim">$</span> mog diverge 3d --demo</code></div>
     </div>
     <figure class="diverge-fig">
@@ -122,7 +122,7 @@
       <li>
         <h3>Install it</h3>
         <p>You need macOS or Linux, Python 3.11 or newer, and <a href="https://zellij.dev" rel="noopener">Zellij</a> (a terminal tool that splits one window into panes). Homebrew installs Zellij for you.</p>
-        <figure class="code"><div class="code-bar"><span>Terminal</span></div><pre tabindex="0"><code>brew install jcpsimmons/tap/mogmux
+        <figure class="code"><div class="code-bar"><span>Terminal</span></div><pre tabindex="0"><code>brew install jcpsimmons/tap/panemog
 mog init &amp;&amp; mog install</code></pre></figure>
       </li>
       <li>
@@ -134,13 +134,13 @@ mog init &amp;&amp; mog install</code></pre></figure>
         <p>When a pane lights up, type <code>mog next</code> to go straight to it. <code>mog balance</code> tidies the grid after you open or close panes.</p>
       </li>
     </ol>
-    <p class="more-link">Every command, the config file and other ways to install are in the <a href="https://github.com/jcpsimmons/mogmux#readme" rel="noopener">README on GitHub</a>.</p>
+    <p class="more-link">Every command, the config file and other ways to install are in the <a href="https://github.com/jcpsimmons/panemog#readme" rel="noopener">README on GitHub</a>.</p>
   </section>
 </main>
 
 <footer class="foot micro">
   <span>Made by <a href="https://drjoshcsimmons.com" rel="noopener">Josh Simmons</a> at <a href="https://pdl.wtf" rel="noopener">Plausible Deniability Labs</a>. MIT licensed. Splash ponies from ponysay (GPL-3.0).</span>
-  <span class="signal">mogmux 0.6.0 now in circulation</span>
+  <span class="signal">panemog 0.7.0 now in circulation</span>
 </footer>
 <span class="reg bl" aria-hidden="true"></span><span class="reg br" aria-hidden="true"></span>
 </div>

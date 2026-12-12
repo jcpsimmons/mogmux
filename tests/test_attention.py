@@ -8,15 +8,15 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.attention import (
+from panemog.attention import (
     apply_attention_visual,
     attention_colors,
     should_highlight_pane,
 )
-from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
-from mogmux.flasher import run_flasher
-from mogmux.hooks import handle_hook
-from mogmux.state import load_pane_state, save_pane_state
+from panemog.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
+from panemog.flasher import run_flasher
+from panemog.hooks import handle_hook
+from panemog.state import load_pane_state, save_pane_state
 
 
 def _write_toml(path: Path, content: str) -> Path:
@@ -26,7 +26,7 @@ def _write_toml(path: Path, content: str) -> Path:
 
 class AttentionVisualTests(unittest.TestCase):
     def test_default_config_and_toml_include_attention_settings(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         status = cfg["status"]
         self.assertEqual(status["attention_style"], "light")
         self.assertEqual(status["attention_bg"], "#F5F1E6")
@@ -51,14 +51,14 @@ class AttentionVisualTests(unittest.TestCase):
             self.assertEqual(parsed["status"][key], DEFAULT_CONFIG["status"][key])
 
     def test_attention_colors_all_styles_for_waiting_and_done(self) -> None:
-        base = load_config(Path("/nonexistent/mogmux-config.toml"))
+        base = load_config(Path("/nonexistent/panemog-config.toml"))
 
         # "light" (default)
         self.assertEqual(attention_colors(base, "waiting"), ("#F5F1E6", "#16181D"))
         self.assertEqual(attention_colors(base, "done"), ("#EBF2F7", "#16181D"))
 
         # "pulse" uses same palette as "light"
-        pulse_cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        pulse_cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         pulse_cfg["status"]["attention_style"] = "pulse"
         self.assertEqual(attention_colors(pulse_cfg, "waiting"), ("#F5F1E6", "#16181D"))
         self.assertEqual(attention_colors(pulse_cfg, "done"), ("#EBF2F7", "#16181D"))
@@ -76,7 +76,7 @@ class AttentionVisualTests(unittest.TestCase):
         self.assertEqual(attention_colors(fallback_cfg, "done"), ("#FAF5E8", "#20222A"))
 
         # "amber" uses waiting_bg / waiting_fg (defaulting waiting_bg to #3B2806 if empty)
-        amber_default = load_config(Path("/nonexistent/mogmux-config.toml"))
+        amber_default = load_config(Path("/nonexistent/panemog-config.toml"))
         amber_default["status"]["attention_style"] = "amber"
         self.assertEqual(attention_colors(amber_default, "waiting"), ("#241C08", ""))
         self.assertEqual(attention_colors(amber_default, "done"), ("#241C08", ""))
@@ -92,7 +92,7 @@ class AttentionVisualTests(unittest.TestCase):
             self.assertEqual(attention_colors(off_cfg, "done"), ("", ""))
 
     def test_should_highlight_pane_focus_and_flags(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
 
         # Never flashbangs focused pane by default
         self.assertFalse(should_highlight_pane(cfg, "waiting", "focused"))
@@ -106,21 +106,21 @@ class AttentionVisualTests(unittest.TestCase):
         self.assertFalse(should_highlight_pane(cfg, "done", "unknown"))
 
         # Respects attention_on_focused=True for waiting (still not done)
-        cfg_focused = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg_focused = load_config(Path("/nonexistent/panemog-config.toml"))
         cfg_focused["status"]["attention_on_focused"] = True
         self.assertTrue(should_highlight_pane(cfg_focused, "waiting", "focused"))
         self.assertTrue(should_highlight_pane(cfg_focused, "waiting", "unfocused"))
         self.assertFalse(should_highlight_pane(cfg_focused, "done", "focused"))
 
         # Respects attention_on_done=False
-        cfg_no_done = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg_no_done = load_config(Path("/nonexistent/panemog-config.toml"))
         cfg_no_done["status"]["attention_on_done"] = False
         self.assertFalse(should_highlight_pane(cfg_no_done, "done", "unfocused"))
         self.assertTrue(should_highlight_pane(cfg_no_done, "waiting", "unfocused"))
 
         # Disabled styles never highlight
         for disabled in ("none", "title"):
-            cfg_off = load_config(Path("/nonexistent/mogmux-config.toml"))
+            cfg_off = load_config(Path("/nonexistent/panemog-config.toml"))
             cfg_off["status"]["attention_style"] = disabled
             cfg_off["status"]["attention_on_focused"] = True
             self.assertFalse(should_highlight_pane(cfg_off, "waiting", "unfocused"))
@@ -128,27 +128,27 @@ class AttentionVisualTests(unittest.TestCase):
             self.assertFalse(should_highlight_pane(cfg_off, "done", "unfocused"))
 
     def test_apply_attention_visual_respects_pane_tint_on_restore(self) -> None:
-        cfg_untinted = load_config(Path("/nonexistent/mogmux-config.toml"))
-        with mock.patch("mogmux.attention.set_pane_color", return_value=True) as mock_color:
+        cfg_untinted = load_config(Path("/nonexistent/panemog-config.toml"))
+        with mock.patch("panemog.attention.set_pane_color", return_value=True) as mock_color:
             self.assertTrue(
-                apply_attention_visual(cfg_untinted, "mogmux", "3", "waiting", active=True)
+                apply_attention_visual(cfg_untinted, "panemog", "3", "waiting", active=True)
             )
-            mock_color.assert_called_with("mogmux", "3", bg="#F5F1E6", fg="#16181D")
+            mock_color.assert_called_with("panemog", "3", bg="#F5F1E6", fg="#16181D")
 
             mock_color.reset_mock()
             self.assertTrue(
                 apply_attention_visual(
-                    cfg_untinted, "mogmux", "3", "waiting", active=False, agent_name="claude"
+                    cfg_untinted, "panemog", "3", "waiting", active=False, agent_name="claude"
                 )
             )
-            mock_color.assert_called_once_with("mogmux", "3", reset=True)
+            mock_color.assert_called_once_with("panemog", "3", reset=True)
 
-        cfg_tinted = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg_tinted = load_config(Path("/nonexistent/panemog-config.toml"))
         cfg_tinted["grid"]["pane_tint"] = True
-        with mock.patch("mogmux.attention.set_pane_color", return_value=True) as mock_color:
+        with mock.patch("panemog.attention.set_pane_color", return_value=True) as mock_color:
             apply_attention_visual(
                 cfg_tinted,
-                "mogmux",
+                "panemog",
                 "3",
                 "waiting",
                 active=False,
@@ -158,15 +158,15 @@ class AttentionVisualTests(unittest.TestCase):
             self.assertEqual(
                 mock_color.call_args_list,
                 [
-                    mock.call("mogmux", "3", reset=True),
-                    mock.call("mogmux", "3", bg="#121018", fg=""),
+                    mock.call("panemog", "3", reset=True),
+                    mock.call("panemog", "3", bg="#121018", fg=""),
                 ],
             )
 
             mock_color.reset_mock()
             apply_attention_visual(
                 cfg_tinted,
-                "mogmux",
+                "panemog",
                 "3",
                 "waiting",
                 active=False,
@@ -176,8 +176,8 @@ class AttentionVisualTests(unittest.TestCase):
             self.assertEqual(
                 mock_color.call_args_list,
                 [
-                    mock.call("mogmux", "3", reset=True),
-                    mock.call("mogmux", "3", bg="#1B1626", fg=""),
+                    mock.call("panemog", "3", reset=True),
+                    mock.call("panemog", "3", bg="#1B1626", fg=""),
                 ],
             )
 
@@ -190,7 +190,7 @@ class AttentionVisualTests(unittest.TestCase):
             mock_color.reset_mock()
             apply_attention_visual(
                 cfg_tinted,
-                "mogmux",
+                "panemog",
                 "3",
                 "done",
                 active=False,
@@ -198,20 +198,20 @@ class AttentionVisualTests(unittest.TestCase):
                 status="idle",
             )
             mock_color.assert_called_once_with(
-                "mogmux", "3", bg="#101214", fg="#D8DEE9"
+                "panemog", "3", bg="#101214", fg="#D8DEE9"
             )
 
     def test_run_flasher_waiting_snaps_light_on_unfocused_and_resets_on_focus_while_keeping_title_flash(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "4",
                     {
                         "pane_id": "4",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "title": "approve bash",
@@ -233,9 +233,9 @@ class AttentionVisualTests(unittest.TestCase):
 
                 def fake_sleep(_sec: float) -> None:
                     if tick_idx[0] >= len(focus_seq):
-                        st = load_pane_state("mogmux", "4")
+                        st = load_pane_state("panemog", "4")
                         st.pop("flash_token", None)
-                        save_pane_state("mogmux", "4", st)
+                        save_pane_state("panemog", "4", st)
 
                 def fake_set_color(
                     session: str | None,
@@ -250,15 +250,15 @@ class AttentionVisualTests(unittest.TestCase):
                     return True
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", side_effect=fake_focus),
+                    mock.patch("panemog.flasher.pane_focus_state", side_effect=fake_focus),
                     mock.patch(
-                        "mogmux.flasher.rename_pane",
+                        "panemog.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
-                    mock.patch("mogmux.attention.set_pane_color", side_effect=fake_set_color),
+                    mock.patch("panemog.attention.set_pane_color", side_effect=fake_set_color),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "4",
                         "tok-wait",
                         mode="waiting",
@@ -273,14 +273,14 @@ class AttentionVisualTests(unittest.TestCase):
                     color_calls,
                     [
                         {
-                            "session": "mogmux",
+                            "session": "panemog",
                             "pane_id": "4",
                             "bg": "#F5F1E6",
                             "fg": "#16181D",
                             "reset": False,
                         },
                         {
-                            "session": "mogmux",
+                            "session": "panemog",
                             "pane_id": "4",
                             "bg": "",
                             "fg": "",
@@ -302,13 +302,13 @@ class AttentionVisualTests(unittest.TestCase):
 
     def test_run_flasher_done_snaps_cool_light_then_resets_on_focus(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "idle",
                         "title": "cua thing",
@@ -337,15 +337,15 @@ class AttentionVisualTests(unittest.TestCase):
                     return True
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", side_effect=focus_seq),
+                    mock.patch("panemog.flasher.pane_focus_state", side_effect=focus_seq),
                     mock.patch(
-                        "mogmux.flasher.rename_pane",
+                        "panemog.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
-                    mock.patch("mogmux.attention.set_pane_color", side_effect=fake_set_color),
+                    mock.patch("panemog.attention.set_pane_color", side_effect=fake_set_color),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "3",
                         "tok-done",
                         mode="done",
@@ -358,14 +358,14 @@ class AttentionVisualTests(unittest.TestCase):
                     color_calls,
                     [
                         {
-                            "session": "mogmux",
+                            "session": "panemog",
                             "pane_id": "3",
                             "bg": "#EBF2F7",
                             "fg": "#16181D",
                             "reset": False,
                         },
                         {
-                            "session": "mogmux",
+                            "session": "panemog",
                             "pane_id": "3",
                             "bg": "",
                             "fg": "",
@@ -381,7 +381,7 @@ class AttentionVisualTests(unittest.TestCase):
                         "🔵 ✓ cua thing",
                     ],
                 )
-                self.assertNotIn("flash_token", load_pane_state("mogmux", "3"))
+                self.assertNotIn("flash_token", load_pane_state("panemog", "3"))
 
     def test_run_flasher_pulse_mode_alternates_light_and_dark_each_tick(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -389,13 +389,13 @@ class AttentionVisualTests(unittest.TestCase):
                 Path(tmp) / "config.toml",
                 '[status]\nattention_style = "pulse"\n',
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "5",
                     {
                         "pane_id": "5",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "title": "run deploy",
@@ -409,9 +409,9 @@ class AttentionVisualTests(unittest.TestCase):
                 def fake_sleep(_sec: float) -> None:
                     ticks[0] += 1
                     if ticks[0] >= 4:
-                        st = load_pane_state("mogmux", "5")
+                        st = load_pane_state("panemog", "5")
                         st.pop("flash_token", None)
-                        save_pane_state("mogmux", "5", st)
+                        save_pane_state("panemog", "5", st)
 
                 def fake_set_color(
                     _s: str | None,
@@ -424,12 +424,12 @@ class AttentionVisualTests(unittest.TestCase):
                     return True
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
-                    mock.patch("mogmux.attention.set_pane_color", side_effect=fake_set_color),
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.attention.set_pane_color", side_effect=fake_set_color),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "5",
                         "tok-pulse",
                         mode="waiting",
@@ -454,13 +454,13 @@ class AttentionVisualTests(unittest.TestCase):
                 Path(tmp) / "config.toml",
                 '[status]\nattention_style = "none"\n',
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "6",
                     {
                         "pane_id": "6",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "idle",
                         "title": "done task",
@@ -470,12 +470,12 @@ class AttentionVisualTests(unittest.TestCase):
                 )
                 focus_seq = iter(["unfocused", "focused"])
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", side_effect=focus_seq),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
-                    mock.patch("mogmux.attention.set_pane_color") as mock_color,
+                    mock.patch("panemog.flasher.pane_focus_state", side_effect=focus_seq),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.attention.set_pane_color") as mock_color,
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "6",
                         "tok-none",
                         mode="done",
@@ -487,13 +487,13 @@ class AttentionVisualTests(unittest.TestCase):
 
     def test_run_flasher_superseded_token_does_not_clobber_replacement_flasher(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "7",
                     {
                         "pane_id": "7",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "title": "confirm edit",
@@ -504,15 +504,15 @@ class AttentionVisualTests(unittest.TestCase):
                 color_calls: list[tuple[str, str, bool]] = []
 
                 def fake_sleep(_sec: float) -> None:
-                    st = load_pane_state("mogmux", "7")
+                    st = load_pane_state("panemog", "7")
                     st["flash_token"] = "tok-2"
-                    save_pane_state("mogmux", "7", st)
+                    save_pane_state("panemog", "7", st)
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
                     mock.patch(
-                        "mogmux.attention.set_pane_color",
+                        "panemog.attention.set_pane_color",
                         side_effect=lambda _s, _p, bg="", fg="", reset=False: color_calls.append(
                             (bg, fg, reset)
                         )
@@ -520,7 +520,7 @@ class AttentionVisualTests(unittest.TestCase):
                     ),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "7",
                         "tok-1",
                         mode="waiting",
@@ -538,13 +538,13 @@ class AttentionVisualTests(unittest.TestCase):
                 Path(tmp) / "config.toml",
                 '[status]\nattention_style = "amber"\nwaiting_bg = "#3B2806"\nattention_clear_on_focus = false\n',
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "11",
                     {
                         "pane_id": "11",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "title": "approve",
@@ -563,15 +563,15 @@ class AttentionVisualTests(unittest.TestCase):
 
                 def fake_sleep(_sec: float) -> None:
                     if idx[0] >= len(focus_seq):
-                        st = load_pane_state("mogmux", "11")
+                        st = load_pane_state("panemog", "11")
                         st.pop("flash_token", None)
-                        save_pane_state("mogmux", "11", st)
+                        save_pane_state("panemog", "11", st)
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", side_effect=fake_focus),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.flasher.pane_focus_state", side_effect=fake_focus),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
                     mock.patch(
-                        "mogmux.attention.set_pane_color",
+                        "panemog.attention.set_pane_color",
                         side_effect=lambda _s, _p, bg="", fg="", reset=False: color_calls.append(
                             (bg, fg, reset)
                         )
@@ -579,7 +579,7 @@ class AttentionVisualTests(unittest.TestCase):
                     ),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "11",
                         "tok-amb",
                         mode="waiting",
@@ -600,13 +600,13 @@ class AttentionVisualTests(unittest.TestCase):
                 Path(tmp) / "config.toml",
                 "[status]\nflash_max_seconds = 1.0\n",
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "8",
                     {
                         "pane_id": "8",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "title": "approve",
@@ -617,10 +617,10 @@ class AttentionVisualTests(unittest.TestCase):
                 t = [0.0]
                 color_calls: list[tuple[str, str, bool]] = []
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
                     mock.patch(
-                        "mogmux.attention.set_pane_color",
+                        "panemog.attention.set_pane_color",
                         side_effect=lambda _s, _p, bg="", fg="", reset=False: color_calls.append(
                             (bg, fg, reset)
                         )
@@ -628,7 +628,7 @@ class AttentionVisualTests(unittest.TestCase):
                     ),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "8",
                         "tok-to",
                         mode="waiting",
@@ -640,23 +640,23 @@ class AttentionVisualTests(unittest.TestCase):
                     color_calls,
                     [("#F5F1E6", "#16181D", False), ("", "", True)],
                 )
-                self.assertNotIn("flash_token", load_pane_state("mogmux", "8"))
+                self.assertNotIn("flash_token", load_pane_state("panemog", "8"))
 
     def test_hooks_reset_pane_color_when_transitioning_out_of_waiting(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "10",
-                "ZELLIJ_SESSION_NAME": "mogmux",
+                "ZELLIJ_SESSION_NAME": "panemog",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.zellij.rename_pane", return_value=True),
-                mock.patch("mogmux.zellij.set_pane_color", return_value=True) as mock_color,
-                mock.patch("mogmux.hooks._spawn_flasher"),
-                mock.patch("mogmux.hooks._spawn_worker"),
-                mock.patch("mogmux.hooks._ensure_watcher"),
+                mock.patch("panemog.zellij.rename_pane", return_value=True),
+                mock.patch("panemog.zellij.set_pane_color", return_value=True) as mock_color,
+                mock.patch("panemog.hooks._spawn_flasher"),
+                mock.patch("panemog.hooks._spawn_worker"),
+                mock.patch("panemog.hooks._ensure_watcher"),
                 redirect_stdout(io.StringIO()),
             ):
                 # Claude: PermissionRequest -> waiting, then PreToolUse -> working resets color
@@ -670,7 +670,7 @@ class AttentionVisualTests(unittest.TestCase):
                     "sys.stdin", io.StringIO(json.dumps({"session_id": "s1", "cwd": "/tmp/app"}))
                 ):
                     handle_hook("claude", "PreToolUse", config_override=cfg_path)
-                mock_color.assert_called_once_with("mogmux", "10", reset=True)
+                mock_color.assert_called_once_with("panemog", "10", reset=True)
 
                 # Claude: Notification(permission_prompt) -> waiting, then UserPromptSubmit -> working resets
                 mock_color.reset_mock()
@@ -696,7 +696,7 @@ class AttentionVisualTests(unittest.TestCase):
                     ),
                 ):
                     handle_hook("claude", "UserPromptSubmit", config_override=cfg_path)
-                mock_color.assert_called_once_with("mogmux", "10", reset=True)
+                mock_color.assert_called_once_with("panemog", "10", reset=True)
 
                 # Claude: waiting -> Stop while focused resets color
                 mock_color.reset_mock()
@@ -705,13 +705,13 @@ class AttentionVisualTests(unittest.TestCase):
                 ):
                     handle_hook("claude", "PermissionRequest", config_override=cfg_path)
                 with (
-                    mock.patch("mogmux.hooks.pane_focus_state", return_value="focused"),
+                    mock.patch("panemog.hooks.pane_focus_state", return_value="focused"),
                     mock.patch(
                         "sys.stdin", io.StringIO(json.dumps({"session_id": "s1", "cwd": "/tmp/app"}))
                     ),
                 ):
                     handle_hook("claude", "Stop", config_override=cfg_path)
-                mock_color.assert_called_once_with("mogmux", "10", reset=True)
+                mock_color.assert_called_once_with("panemog", "10", reset=True)
 
                 # Agy: ask_question -> PostToolUse resets color; PreInvocation -> working resets color
                 mock_color.reset_mock()
@@ -743,7 +743,7 @@ class AttentionVisualTests(unittest.TestCase):
                     ),
                 ):
                     handle_hook("agy", config_override=cfg_path)
-                mock_color.assert_called_once_with("mogmux", "10", reset=True)
+                mock_color.assert_called_once_with("panemog", "10", reset=True)
 
                 mock_color.reset_mock()
                 with mock.patch(
@@ -774,17 +774,17 @@ class AttentionVisualTests(unittest.TestCase):
                     ),
                 ):
                     handle_hook("agy", config_override=cfg_path)
-                mock_color.assert_called_once_with("mogmux", "10", reset=True)
+                mock_color.assert_called_once_with("panemog", "10", reset=True)
 
     def test_run_flasher_done_preserves_light_while_hover_focused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "7",
                     {
                         "pane_id": "7",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "idle",
                         "title": "done work",
@@ -801,9 +801,9 @@ class AttentionVisualTests(unittest.TestCase):
                 def fake_focus(_s: str, _p: str) -> str:
                     cur = seq[min(idx[0], len(seq) - 1)]
                     if idx[0] == 1:
-                        st = load_pane_state("mogmux", "7")
+                        st = load_pane_state("panemog", "7")
                         st["focus_source"] = "hover"
-                        save_pane_state("mogmux", "7", st)
+                        save_pane_state("panemog", "7", st)
                     idx[0] += 1
                     return cur
 
@@ -818,12 +818,12 @@ class AttentionVisualTests(unittest.TestCase):
                     return True
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", side_effect=fake_focus),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
-                    mock.patch("mogmux.attention.set_pane_color", side_effect=fake_set_color),
+                    mock.patch("panemog.flasher.pane_focus_state", side_effect=fake_focus),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.attention.set_pane_color", side_effect=fake_set_color),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "7",
                         "tok-hover",
                         mode="done",
@@ -838,12 +838,12 @@ class AttentionVisualTests(unittest.TestCase):
                         {"bg": "", "fg": "", "reset": True},
                     ],
                 )
-                st_after = load_pane_state("mogmux", "7")
+                st_after = load_pane_state("panemog", "7")
                 self.assertNotIn("flash_token", st_after)
                 self.assertNotIn("focus_source", st_after)
 
     def test_duplicate_stop_and_late_worker_preserve_active_done_flash(self) -> None:
-        from mogmux.summarizer import run_worker
+        from panemog.summarizer import run_worker
 
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
@@ -851,23 +851,23 @@ class AttentionVisualTests(unittest.TestCase):
                 mock.patch.dict(
                     os.environ,
                     {
-                        "MOGMUX_STATE_DIR": tmp,
+                        "PANEMOG_STATE_DIR": tmp,
                         "ZELLIJ_PANE_ID": "12",
-                        "ZELLIJ_SESSION_NAME": "mogmux",
+                        "ZELLIJ_SESSION_NAME": "panemog",
                     },
                     clear=False,
                 ),
-                mock.patch("mogmux.hooks._ensure_watcher"),
-                mock.patch("mogmux.hooks._spawn_flasher"),
-                mock.patch("mogmux.hooks._spawn_worker"),
-                mock.patch("mogmux.hooks.pane_focus_state", return_value="unfocused"),
+                mock.patch("panemog.hooks._ensure_watcher"),
+                mock.patch("panemog.hooks._spawn_flasher"),
+                mock.patch("panemog.hooks._spawn_worker"),
+                mock.patch("panemog.hooks.pane_focus_state", return_value="unfocused"),
             ):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "12",
                     {
                         "pane_id": "12",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "session_id": "c-dup",
                         "title": "fix bug",
@@ -885,7 +885,7 @@ class AttentionVisualTests(unittest.TestCase):
                     },
                 )
                 with (
-                    mock.patch("mogmux.hooks.apply_pane_appearance") as mock_hook_app,
+                    mock.patch("panemog.hooks.apply_pane_appearance") as mock_hook_app,
                     mock.patch(
                         "sys.stdin",
                         io.StringIO(
@@ -902,34 +902,34 @@ class AttentionVisualTests(unittest.TestCase):
                     handle_hook("agy", config_override=cfg_path)
 
                 mock_hook_app.assert_not_called()
-                st1 = load_pane_state("mogmux", "12")
+                st1 = load_pane_state("panemog", "12")
                 self.assertEqual(st1.get("flash_token"), "tok-keep")
                 self.assertEqual(st1.get("flash_mode"), "done")
 
                 # Late summarizer worker must not overwrite pane color while flash_token is active
                 with (
                     mock.patch(
-                        "mogmux.summarizer.summarize_with_providers",
+                        "panemog.summarizer.summarize_with_providers",
                         return_value=("better title", "llm"),
                     ),
-                    mock.patch("mogmux.summarizer.apply_pane_appearance") as mock_sum_app,
+                    mock.patch("panemog.summarizer.apply_pane_appearance") as mock_sum_app,
                 ):
-                    run_worker("mogmux", "12", config_override=cfg_path)
+                    run_worker("panemog", "12", config_override=cfg_path)
 
                 mock_sum_app.assert_not_called()
-                st2 = load_pane_state("mogmux", "12")
+                st2 = load_pane_state("panemog", "12")
                 self.assertEqual(st2.get("title"), "better title")
                 self.assertEqual(st2.get("flash_token"), "tok-keep")
 
     def test_run_flasher_done_applies_white_even_if_hovered_from_tick_zero(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "8",
                     {
                         "pane_id": "8",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "idle",
                         "title": "done hovered",
@@ -945,9 +945,9 @@ class AttentionVisualTests(unittest.TestCase):
                     ticks[0] += 1
                     if ticks[0] >= 2:
                         # Simulate real click clearing focus_source -> exits next tick
-                        st = load_pane_state("mogmux", "8")
+                        st = load_pane_state("panemog", "8")
                         st.pop("focus_source", None)
-                        save_pane_state("mogmux", "8", st)
+                        save_pane_state("panemog", "8", st)
 
                 def fake_set_color(
                     session: str | None,
@@ -960,12 +960,12 @@ class AttentionVisualTests(unittest.TestCase):
                     return True
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="focused"),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
-                    mock.patch("mogmux.attention.set_pane_color", side_effect=fake_set_color),
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="focused"),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.attention.set_pane_color", side_effect=fake_set_color),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "8",
                         "tok-h0",
                         mode="done",

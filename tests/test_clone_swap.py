@@ -9,16 +9,16 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.clone_swap import cmd_clone, cmd_swap, resolve_source_pane
-from mogmux.state import load_pane_state, save_pane_state
-from mogmux.zellij import build_new_pane_cmd, new_pane
+from panemog.cli import main
+from panemog.clone_swap import cmd_clone, cmd_swap, resolve_source_pane
+from panemog.state import load_pane_state, save_pane_state
+from panemog.zellij import build_new_pane_cmd, new_pane
 
 
 class ZellijNewPaneInPlaceTests(unittest.TestCase):
     def test_build_new_pane_cmd_preserves_defaults_and_adds_in_place_flags(self) -> None:
         base_cmd = build_new_pane_cmd(
-            "mogmux",
+            "panemog",
             ["/usr/local/bin/mog", "_pane", "--agent", "claude"],
             cwd="/tmp/proj",
             name="○ claude · 2",
@@ -29,7 +29,7 @@ class ZellijNewPaneInPlaceTests(unittest.TestCase):
         self.assertNotIn("--pane-id", base_cmd)
 
         swap_cmd = build_new_pane_cmd(
-            "mogmux",
+            "panemog",
             ["/usr/local/bin/mog", "_pane", "--agent", "claude"],
             cwd="/tmp/proj",
             name="○ claude · 2",
@@ -43,7 +43,7 @@ class ZellijNewPaneInPlaceTests(unittest.TestCase):
             [
                 "/usr/bin/zellij",
                 "--session",
-                "mogmux",
+                "panemog",
                 "action",
                 "new-pane",
                 "--cwd",
@@ -77,8 +77,8 @@ class ZellijNewPaneInPlaceTests(unittest.TestCase):
             stderr="",
         )
         with (
-            mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=proc) as mock_run,
+            mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            mock.patch("panemog.zellij.subprocess.run", return_value=proc) as mock_run,
         ):
             ok, res = new_pane(
                 "work",
@@ -146,8 +146,8 @@ class ResolveSourcePaneTests(unittest.TestCase):
             }
         ]
 
-        res_num = resolve_source_pane("mogmux", "3", panes=panes, states=states)
-        res_term = resolve_source_pane("mogmux", "terminal_3", panes=panes, states=states)
+        res_num = resolve_source_pane("panemog", "3", panes=panes, states=states)
+        res_term = resolve_source_pane("panemog", "terminal_3", panes=panes, states=states)
 
         for res in (res_num, res_term):
             self.assertIsNotNone(res)
@@ -170,7 +170,7 @@ class ResolveSourcePaneTests(unittest.TestCase):
                 "terminal_command": "/usr/local/bin/mog _pane --agent codex --slot 2 --cwd /tmp/My Repo",
             }
         ]
-        res = resolve_source_pane("mogmux", None, panes=panes, states=[])
+        res = resolve_source_pane("panemog", None, panes=panes, states=[])
         self.assertIsNotNone(res)
         assert res is not None
         self.assertEqual(res["pane_id"], "5")
@@ -186,8 +186,8 @@ class ResolveSourcePaneTests(unittest.TestCase):
             {"id": 2, "is_plugin": False, "is_suppressed": True, "is_focused": True},
             {"id": 7, "is_plugin": False, "is_focused": True, "terminal_command": None},
         ]
-        with mock.patch("mogmux.clone_swap.os.getcwd", return_value="/tmp/fallback-cwd"):
-            res = resolve_source_pane("mogmux", None, panes=panes, states={})
+        with mock.patch("panemog.clone_swap.os.getcwd", return_value="/tmp/fallback-cwd"):
+            res = resolve_source_pane("panemog", None, panes=panes, states={})
 
         self.assertIsNotNone(res)
         assert res is not None
@@ -207,8 +207,8 @@ class ResolveSourcePaneTests(unittest.TestCase):
                 }
             ]
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.clone_swap.list_panes", return_value=panes),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.clone_swap.list_panes", return_value=panes),
             ):
                 save_pane_state(
                     "work",
@@ -243,8 +243,8 @@ class CloneSwapTestBase(unittest.TestCase):
     ) -> Path:
         tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         env = {
-            "MOGMUX_STATE_DIR": str(tmp / "state"),
-            "MOGMUX_CONFIG": str(tmp / "nonexistent.toml"),
+            "PANEMOG_STATE_DIR": str(tmp / "state"),
+            "PANEMOG_CONFIG": str(tmp / "nonexistent.toml"),
             "ZELLIJ_SESSION_NAME": "",
         }
         if extra:
@@ -304,24 +304,24 @@ class CloneTests(CloneSwapTestBase):
         with ExitStack() as stack:
             self._isolated_env(stack)
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
+                mock.patch("panemog.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(True, "terminal_9"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(True, "terminal_9"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
-            rc = main(["clone", "-s", "mogmux"])
+            rc = main(["clone", "-s", "panemog"])
 
         self.assertEqual(rc, 0)
         self.assertIn("Cloned pane 1 -> agy pane terminal_9 (slot 3) in /tmp/proj-b", buf.getvalue())
         mock_new.assert_called_once_with(
-            "mogmux",
+            "panemog",
             [
                 "/usr/local/bin/mog",
                 "_pane",
@@ -338,7 +338,7 @@ class CloneTests(CloneSwapTestBase):
         )
         mock_bal.assert_called_once()
         bal_args = mock_bal.call_args.args[0]
-        self.assertEqual(bal_args.session, "mogmux")
+        self.assertEqual(bal_args.session, "panemog")
         self.assertFalse(bal_args.dry_run)
 
     def test_clone_different_agent_with_target_pane_and_config(self) -> None:
@@ -355,14 +355,14 @@ class CloneTests(CloneSwapTestBase):
                 {"pane_id": "0", "agent": "agy", "status": "working", "cwd": "/tmp/state-cwd"},
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
+                mock.patch("panemog.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(True, "terminal_10"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(True, "terminal_10"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             stack.enter_context(redirect_stdout(io.StringIO()))
 
@@ -394,18 +394,18 @@ class CloneTests(CloneSwapTestBase):
             with self.subTest(flags=extra_flags), ExitStack() as stack:
                 self._isolated_env(stack)
                 stack.enter_context(
-                    mock.patch("mogmux.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
+                    mock.patch("panemog.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
                 )
                 mock_new = stack.enter_context(
-                    mock.patch("mogmux.clone_swap.new_pane", return_value=(True, "terminal_11"))
+                    mock.patch("panemog.clone_swap.new_pane", return_value=(True, "terminal_11"))
                 )
-                mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+                mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
                 stack.enter_context(
-                    mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                    mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
                 )
                 stack.enter_context(redirect_stdout(io.StringIO()))
 
-                rc = main(["clone", "codex", "-s", "mogmux", *extra_flags])
+                rc = main(["clone", "codex", "-s", "panemog", *extra_flags])
 
                 self.assertEqual(rc, 0)
                 self.assertEqual(mock_new.call_args.kwargs["floating"], expect_floating)
@@ -415,13 +415,13 @@ class CloneTests(CloneSwapTestBase):
         with ExitStack() as stack:
             self._isolated_env(stack)
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
+                mock.patch("panemog.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
             )
-            stack.enter_context(mock.patch("mogmux.zellij.find_zellij", return_value=None))
-            mock_new = stack.enter_context(mock.patch("mogmux.clone_swap.new_pane"))
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance"))
+            stack.enter_context(mock.patch("panemog.zellij.find_zellij", return_value=None))
+            mock_new = stack.enter_context(mock.patch("panemog.clone_swap.new_pane"))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance"))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
@@ -460,18 +460,18 @@ class CloneTests(CloneSwapTestBase):
         with ExitStack() as stack:
             self._isolated_env(stack)
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
+                mock.patch("panemog.clone_swap.list_panes", return_value=self.SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(False, "session missing"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(False, "session missing"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance"))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance"))
             err = io.StringIO()
             stack.enter_context(redirect_stderr(err))
 
             rc = cmd_clone(
                 argparse.Namespace(agent="claude", session="missing"),
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
                 balance_fn=mock_bal,
             )
 
@@ -482,10 +482,10 @@ class CloneTests(CloneSwapTestBase):
     def test_clone_missing_source_pane_returns_error(self) -> None:
         with ExitStack() as stack:
             self._isolated_env(stack)
-            stack.enter_context(mock.patch("mogmux.clone_swap.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.clone_swap.list_panes", return_value=[]))
             err = io.StringIO()
             stack.enter_context(redirect_stderr(err))
-            rc = main(["clone", "-s", "mogmux", "-p", "99"])
+            rc = main(["clone", "-s", "panemog", "-p", "99"])
 
         self.assertEqual(rc, 1)
         self.assertIn("99", err.getvalue())
@@ -521,30 +521,30 @@ class CloneTests(CloneSwapTestBase):
         with ExitStack() as stack:
             self._isolated_env(stack)
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=panes_before)
+                mock.patch("panemog.clone_swap.list_panes", return_value=panes_before)
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(True, "terminal_4"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(True, "terminal_4"))
             )
             stack.enter_context(
-                mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1"))
+                mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1"))
             )
             stack.enter_context(
-                mock.patch("mogmux.cli.current_tab_info", return_value={"tab_id": 0, "position": 0})
+                mock.patch("panemog.cli.current_tab_info", return_value={"tab_id": 0, "position": 0})
             )
-            stack.enter_context(mock.patch("mogmux.cli.list_panes", return_value=panes_after))
+            stack.enter_context(mock.patch("panemog.cli.list_panes", return_value=panes_after))
             mock_override = stack.enter_context(
-                mock.patch("mogmux.cli.override_layout", return_value=(True, ""))
+                mock.patch("panemog.cli.override_layout", return_value=(True, ""))
             )
-            stack.enter_context(mock.patch("mogmux.cli.close_pane"))
-            stack.enter_context(mock.patch("mogmux.cli.focus_pane_id"))
+            stack.enter_context(mock.patch("panemog.cli.close_pane"))
+            stack.enter_context(mock.patch("panemog.cli.focus_pane_id"))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
-            rc = main(["clone", "claude", "-s", "mogmux"])
+            rc = main(["clone", "claude", "-s", "panemog"])
 
         self.assertEqual(rc, 0)
         out = buf.getvalue()
@@ -569,7 +569,7 @@ class SwapTests(CloneSwapTestBase):
             with self.subTest(status=busy_status), ExitStack() as stack:
                 self._isolated_env(stack)
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
@@ -579,25 +579,25 @@ class SwapTests(CloneSwapTestBase):
                     },
                 )
                 stack.enter_context(
-                    mock.patch("mogmux.clone_swap.list_panes", return_value=self._sample_panes())
+                    mock.patch("panemog.clone_swap.list_panes", return_value=self._sample_panes())
                 )
-                mock_new = stack.enter_context(mock.patch("mogmux.clone_swap.new_pane"))
+                mock_new = stack.enter_context(mock.patch("panemog.clone_swap.new_pane"))
                 err = io.StringIO()
                 stack.enter_context(redirect_stderr(err))
 
-                rc = main(["swap", "claude", "-s", "mogmux"])
+                rc = main(["swap", "claude", "-s", "panemog"])
 
                 self.assertEqual(rc, 2)
                 mock_new.assert_not_called()
                 self.assertIn(busy_status, err.getvalue())
                 self.assertIn("--force", err.getvalue())
-                self.assertEqual(load_pane_state("mogmux", "3")["status"], busy_status)
+                self.assertEqual(load_pane_state("panemog", "3")["status"], busy_status)
 
     def test_swap_dry_run_allows_working_pane_without_mutating(self) -> None:
         with ExitStack() as stack:
             self._isolated_env(stack)
             save_pane_state(
-                "mogmux",
+                "panemog",
                 "3",
                 {
                     "pane_id": "3",
@@ -607,30 +607,30 @@ class SwapTests(CloneSwapTestBase):
                 },
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self._sample_panes())
+                mock.patch("panemog.clone_swap.list_panes", return_value=self._sample_panes())
             )
             stack.enter_context(
-                mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij")
+                mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij")
             )
-            mock_new = stack.enter_context(mock.patch("mogmux.clone_swap.new_pane"))
+            mock_new = stack.enter_context(mock.patch("panemog.clone_swap.new_pane"))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
-            rc = main(["swap", "claude", "-s", "mogmux", "--dry-run"])
+            rc = main(["swap", "claude", "-s", "panemog", "--dry-run"])
 
             self.assertEqual(rc, 0)
             mock_new.assert_not_called()
-            self.assertEqual(load_pane_state("mogmux", "3")["status"], "working")
+            self.assertEqual(load_pane_state("panemog", "3")["status"], "working")
         parsed = shlex.split(buf.getvalue().strip())
         self.assertEqual(
             parsed,
             [
                 "/usr/bin/zellij",
                 "--session",
-                "mogmux",
+                "panemog",
                 "action",
                 "new-pane",
                 "--cwd",
@@ -657,7 +657,7 @@ class SwapTests(CloneSwapTestBase):
         with ExitStack() as stack:
             self._isolated_env(stack)
             save_pane_state(
-                "mogmux",
+                "panemog",
                 "3",
                 {
                     "pane_id": "3",
@@ -667,24 +667,24 @@ class SwapTests(CloneSwapTestBase):
                 },
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self._sample_panes())
+                mock.patch("panemog.clone_swap.list_panes", return_value=self._sample_panes())
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(True, "terminal_12"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(True, "terminal_12"))
             )
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
-            rc = main(["swap", "claude", "-s", "mogmux", "--force"])
+            rc = main(["swap", "claude", "-s", "panemog", "--force"])
 
             self.assertEqual(rc, 0)
             self.assertIn("Swapped pane 3 (agy -> claude) -> terminal_12", buf.getvalue())
-            self.assertEqual(load_pane_state("mogmux", "3"), {})
+            self.assertEqual(load_pane_state("panemog", "3"), {})
         mock_new.assert_called_once_with(
-            "mogmux",
+            "panemog",
             [
                 "/usr/local/bin/mog",
                 "_pane",
@@ -716,10 +716,10 @@ class SwapTests(CloneSwapTestBase):
                 },
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self._sample_panes())
+                mock.patch("panemog.clone_swap.list_panes", return_value=self._sample_panes())
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(False, "boom"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(False, "boom"))
             )
             err = io.StringIO()
             stack.enter_context(redirect_stderr(err))
@@ -731,7 +731,7 @@ class SwapTests(CloneSwapTestBase):
             self.assertEqual(load_pane_state("work", "terminal_3")["agent"], "agy")
 
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(True, "terminal_18"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(True, "terminal_18"))
             )
             stack.enter_context(redirect_stdout(io.StringIO()))
             rc_ok = main(["-s", "work", "swap", "codex", "-p", "terminal_3"])
@@ -743,31 +743,31 @@ class SwapTests(CloneSwapTestBase):
         with ExitStack() as stack:
             self._isolated_env(stack)
             save_pane_state(
-                "mogmux",
+                "panemog",
                 "3",
                 {"pane_id": "3", "agent": "agy", "status": "idle", "cwd": "/tmp/swap-repo"},
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self._sample_panes())
+                mock.patch("panemog.clone_swap.list_panes", return_value=self._sample_panes())
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(True, "terminal_19"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(True, "terminal_19"))
             )
             fake_stdin = io.StringIO("2\n")
-            stack.enter_context(mock.patch("mogmux.clone_swap.sys.stdin", fake_stdin))
+            stack.enter_context(mock.patch("panemog.clone_swap.sys.stdin", fake_stdin))
             stack.enter_context(mock.patch.object(fake_stdin, "isatty", return_value=True))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
-            rc = main(["swap", "-s", "mogmux"])
+            rc = main(["swap", "-s", "panemog"])
 
             self.assertEqual(rc, 0)
             out = buf.getvalue()
             self.assertIn("1: agy  2: claude  3: codex", out)
-            self.assertEqual(load_pane_state("mogmux", "3"), {})
+            self.assertEqual(load_pane_state("panemog", "3"), {})
         self.assertEqual(
             mock_new.call_args.args[1],
             [
@@ -786,47 +786,47 @@ class SwapTests(CloneSwapTestBase):
         with ExitStack() as stack:
             self._isolated_env(stack)
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self._sample_panes())
+                mock.patch("panemog.clone_swap.list_panes", return_value=self._sample_panes())
             )
-            mock_new = stack.enter_context(mock.patch("mogmux.clone_swap.new_pane"))
+            mock_new = stack.enter_context(mock.patch("panemog.clone_swap.new_pane"))
 
             # Non-TTY without agent -> exit code 2
             fake_non_tty = io.StringIO("")
-            stack.enter_context(mock.patch("mogmux.clone_swap.sys.stdin", fake_non_tty))
+            stack.enter_context(mock.patch("panemog.clone_swap.sys.stdin", fake_non_tty))
             stack.enter_context(mock.patch.object(fake_non_tty, "isatty", return_value=False))
             err = io.StringIO()
             stack.enter_context(redirect_stderr(err))
             rc_nontty = cmd_swap(
-                argparse.Namespace(session="mogmux"),
-                mogmux_bin="/usr/local/bin/mog",
+                argparse.Namespace(session="panemog"),
+                panemog_bin="/usr/local/bin/mog",
             )
             self.assertEqual(rc_nontty, 2)
             self.assertIn("agent argument is required", err.getvalue())
 
             # Interactive TTY with out-of-range selection -> exit code 2
             fake_tty = io.StringIO("99\n")
-            stack.enter_context(mock.patch("mogmux.clone_swap.sys.stdin", fake_tty))
+            stack.enter_context(mock.patch("panemog.clone_swap.sys.stdin", fake_tty))
             stack.enter_context(mock.patch.object(fake_tty, "isatty", return_value=True))
             stack.enter_context(redirect_stdout(io.StringIO()))
             err2 = io.StringIO()
             stack.enter_context(redirect_stderr(err2))
             rc_bad = cmd_swap(
-                argparse.Namespace(session="mogmux"),
-                mogmux_bin="/usr/local/bin/mog",
+                argparse.Namespace(session="panemog"),
+                panemog_bin="/usr/local/bin/mog",
             )
             self.assertEqual(rc_bad, 2)
             self.assertIn("Invalid selection", err2.getvalue())
 
             # Interactive TTY with empty input / EOF -> cancelled (exit code 1)
             fake_eof = io.StringIO("")
-            stack.enter_context(mock.patch("mogmux.clone_swap.sys.stdin", fake_eof))
+            stack.enter_context(mock.patch("panemog.clone_swap.sys.stdin", fake_eof))
             stack.enter_context(mock.patch.object(fake_eof, "isatty", return_value=True))
             stack.enter_context(redirect_stdout(io.StringIO()))
             err3 = io.StringIO()
             stack.enter_context(redirect_stderr(err3))
             rc_eof = cmd_swap(
-                argparse.Namespace(session="mogmux"),
-                mogmux_bin="/usr/local/bin/mog",
+                argparse.Namespace(session="panemog"),
+                panemog_bin="/usr/local/bin/mog",
             )
             self.assertEqual(rc_eof, 1)
             self.assertIn("cancelled", err3.getvalue().lower())
@@ -842,16 +842,16 @@ class SwapTests(CloneSwapTestBase):
                 encoding="utf-8",
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.list_panes", return_value=self._sample_panes())
+                mock.patch("panemog.clone_swap.list_panes", return_value=self._sample_panes())
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.clone_swap.new_pane", return_value=(True, "terminal_22"))
+                mock.patch("panemog.clone_swap.new_pane", return_value=(True, "terminal_22"))
             )
             fake_tty = io.StringIO("gemini\n")
-            stack.enter_context(mock.patch("mogmux.clone_swap.sys.stdin", fake_tty))
+            stack.enter_context(mock.patch("panemog.clone_swap.sys.stdin", fake_tty))
             stack.enter_context(mock.patch.object(fake_tty, "isatty", return_value=True))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))

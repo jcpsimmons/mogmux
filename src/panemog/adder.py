@@ -1,0 +1,198 @@
+"""Spawn a new agent pane in the active Zellij tab and auto-balance the grid."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shlex
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from panemog.config import format_pane_title, get_agent_config, load_config
+from panemog.worktrees import spawn_worktree_pane
+from panemog.zellij import (
+    build_new_pane_cmd,
+    current_tab_info,
+    list_panes,
+    list_tabs,
+    new_pane,
+)
+
+
+def default_agent_from_config(cfg: dict[str, Any]) -> str:
+    """Pick the first agent listed in ``cfg['grid']['rows']``, falling back to ``'agy'``."""
+    rows = cfg.get("grid", {}).get("rows")
+    if isinstance(rows, list):
+        for row in rows:
+            if isinstance(row, list):
+                for agent in row:
+                    if isinstance(agent, str) and agent.strip():
+                        return agent.strip()
+    return "agy"
+
+
+def _count_active_tiled_panes(session: str) -> int:
+    """Return the count of non-plugin, non-floating, non-suppressed panes in the active tab."""
+    try:
+        tab = current_tab_info(session)
+        if tab is None:
+            tabs = list_tabs(session)
+            tab = next((t for t in tabs if t.get("active")), tabs[0] if tabs else None)
+        panes = list_panes(session)
+    except RuntimeError:
+        return 0
+
+    tab_id = tab.get("tab_id") if tab is not None else None
+    if tab_id is not None:
+        tab_panes = [p for p in panes if p.get("tab_id") == tab_id]
+    elif tab is not None and tab.get("position") is not None:
+        pos = tab["position"]
+        tab_panes = [p for p in panes if p.get("tab_position") == pos]
+    else:
+        tab_panes = panes
+
+    tiled = [
+        p
+        for p in tab_panes
+        if not p.get("is_plugin")
+        and not p.get("is_floating")
+        and not p.get("is_suppressed")
+    ]
+    if tiled:
+        return len(tiled)
+    if tab is not None:
+        return int(tab.get("selectable_tiled_panes_count") or 0)
+    return 0
+
+
+def cmd_add(
+    args: argparse.Namespace,
+    *,
+    panemog_bin: str,
+    balance_fn: Callable[[argparse.Namespace], Any],
+) -> int:
+    """Spawn a new agent pane in the active tab and optionally auto-balance the grid."""
+    config_arg = getattr(args, "config", None)
+    cfg = load_config(config_arg)
+
+    raw_agent = getattr(args, "agent", None)
+    agent = (
+        raw_agent.strip()
+        if isinstance(raw_agent, str) and raw_agent.strip()
+        else default_agent_from_config(cfg)
+    )
+    session = (
+        (getattr(args, "session", None) or "").strip()
+        or os.environ.get("ZELLIJ_SESSION_NAME", "").strip()
+        or str(cfg.get("grid", {}).get("session") or "panemog")
+    )
+    raw_cwd = getattr(args, "cwd", None)
+    cwd = str(Path(raw_cwd if raw_cwd else os.getcwd()).expanduser().resolve())
+    direction = getattr(args, "direction", None)
+    floating = bool(getattr(args, "floating", False))
+    no_balance = bool(getattr(args, "no_balance", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+
+    worktree_branch = getattr(args, "worktree", None)
+    if worktree_branch is not None:
+        clean_branch = str(worktree_branch).strip()
+        if not clean_branch:
+            print("Error: --worktree branch name cannot be empty.", file=sys.stderr)
+            return 2
+        return spawn_worktree_pane(
+            cfg,
+            session,
+            clean_branch,
+            agent,
+            cwd=cwd,
+            base_ref=getattr(args, "base_ref", None),
+            direction=direction,
+            floating=floating,
+            no_balance=no_balance,
+            dry_run=dry_run,
+            panemog_bin=panemog_bin,
+            balance_fn=balance_fn,
+            config_override=config_arg,
+        )
+
+    slot = _count_active_tiled_panes(session) + 1
+    cmd = [
+        panemog_bin,
+        "_pane",
+        "--agent",
+        agent,
+        "--slot",
+        str(slot),
+        "--cwd",
+        cwd,
+    ]
+    if config_arg:
+        cmd.extend(["--config", str(config_arg)])
+
+    agent_cfg = get_agent_config(cfg, agent)
+    label = str(agent_cfg.get("label") or agent)
+    pane_name = format_pane_title(cfg, agent, "fresh", f"{label} · {slot}")
+
+    if dry_run:
+        try:
+            full_cmd = build_new_pane_cmd(
+                session,
+                cmd,
+                cwd=cwd,
+                name=pane_name,
+                direction=direction,
+                floating=floating,
+            )
+        except RuntimeError:
+            full_cmd = build_new_pane_cmd(
+                session,
+                cmd,
+                cwd=cwd,
+                name=pane_name,
+                direction=direction,
+                floating=floating,
+                binary="zellij",
+            )
+        print(shlex.join(full_cmd))
+        return 0
+
+    ok, pane_id_or_err = new_pane(
+        session,
+        cmd,
+        cwd=cwd,
+        name=pane_name,
+        direction=direction,
+        floating=floating,
+    )
+    if not ok:
+        print(
+            f"Failed to add {agent} pane in session {session!r}: "
+            f"{pane_id_or_err or 'new-pane failed'}",
+            file=sys.stderr,
+        )
+        return 1
+
+    kind = "floating" if floating else f"slot {slot}"
+    pane_desc = pane_id_or_err or kind
+    print(f"Added {agent} pane {pane_desc} ({kind})")
+    try:
+        from panemog.atari_sfx import play_cue
+
+        play_cue("pane_add", cfg)
+    except Exception:
+        pass
+
+    if not floating and not no_balance:
+        balance_args = argparse.Namespace(
+            session=session,
+            rows=None,
+            cols=None,
+            dry_run=False,
+            config=config_arg,
+        )
+        rc = balance_fn(balance_args)
+        return rc if isinstance(rc, int) and not isinstance(rc, bool) else 0
+
+    return 0

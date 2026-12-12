@@ -12,11 +12,11 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
-from mogmux.mouse_clear import _command_runs_agent
-from mogmux.splash import PONYSAY_MESSAGE, play_splash
-from mogmux.terminals import encode_kitty_image
+from panemog.cli import main
+from panemog.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
+from panemog.mouse_clear import _command_runs_agent
+from panemog.splash import PONYSAY_MESSAGE, play_splash
+from panemog.terminals import encode_kitty_image
 
 
 class Wave4IntegrationTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class Wave4IntegrationTests(unittest.TestCase):
         encoded = encode_kitty_image(b"\x89PNG\r\n\x1a\n", cols=20, rows=10)
         self.assertIn("\x1b_Ga=T,f=100", encoded)
 
-        with mock.patch("mogmux.splash.ponysay.render", side_effect=ValueError("broken pony")):
+        with mock.patch("panemog.splash.ponysay.render", side_effect=ValueError("broken pony")):
             with self.assertRaises(RuntimeError):
                 play_splash({"grid": {"splash": "always"}}, static=True, use_color=False, stream=io.StringIO())
 
@@ -55,9 +55,9 @@ class Wave4IntegrationTests(unittest.TestCase):
             cfg_file = Path(tmp) / "config.toml"
             cfg_file.write_text(DEFAULT_CONFIG_TOML, encoding="utf-8")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
-                "MOGMUX_CONFIG": str(cfg_file),
-                "MOGMUX_AGENT_CONTEXT": "",
+                "PANEMOG_STATE_DIR": tmp,
+                "PANEMOG_CONFIG": str(cfg_file),
+                "PANEMOG_AGENT_CONTEXT": "",
             }
             with mock.patch.dict(os.environ, env, clear=False):
                 # harnesses --json
@@ -92,8 +92,8 @@ class Wave4IntegrationTests(unittest.TestCase):
                 # onboard --dry-run --yes --json
                 out_onb = io.StringIO()
                 with (
-                    mock.patch("mogmux.onboard.discover_environment", return_value={"installed_agents": ["claude"], "tools": {}, "summarizers": ["heuristic"], "terminal": {"terminal": "wezterm"}}),
-                    mock.patch("mogmux.doctor.run_doctor", return_value={"session": "mogmux", "ok": True, "checks": []}),
+                    mock.patch("panemog.onboard.discover_environment", return_value={"installed_agents": ["claude"], "tools": {}, "summarizers": ["heuristic"], "terminal": {"terminal": "wezterm"}}),
+                    mock.patch("panemog.doctor.run_doctor", return_value={"session": "panemog", "ok": True, "checks": []}),
                     redirect_stdout(out_onb),
                 ):
                     self.assertEqual(main(["onboard", "--yes", "--dry-run", "--json", "--config", str(cfg_file)]), 0)
@@ -101,7 +101,7 @@ class Wave4IntegrationTests(unittest.TestCase):
 
                 # race --dry-run --json
                 with (
-                    mock.patch("mogmux.race.find_repo_root", return_value=Path(tmp)),
+                    mock.patch("panemog.race.find_repo_root", return_value=Path(tmp)),
                     redirect_stdout(io.StringIO()),
                 ):
                     self.assertEqual(
@@ -116,17 +116,17 @@ class Wave4IntegrationTests(unittest.TestCase):
                 self.assertIn("url", json.loads(out_srv.getvalue()))
 
     def test_watcher_polls_generic_harnesses(self) -> None:
-        from mogmux.watcher import run_agy_watcher
+        from panemog.watcher import run_agy_watcher
 
         with tempfile.TemporaryDirectory() as tmp:
             hist = Path(tmp) / "history.jsonl"
             hist.write_text("", encoding="utf-8")
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.harnesses.poll_generic_watcher_panes") as mock_poll,
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.harnesses.poll_generic_watcher_panes") as mock_poll,
             ):
                 run_agy_watcher(
-                    "mogmux",
+                    "panemog",
                     history_path=hist,
                     poll_interval=0.05,
                     sleep_fn=lambda _s: None,

@@ -17,8 +17,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.config import DEFAULT_CONFIG
-from mogmux.pet import (
+from panemog.config import DEFAULT_CONFIG
+from panemog.pet import (
     cmd_pet,
     configure_pet_parser,
     main as pet_main,
@@ -26,7 +26,7 @@ from mogmux.pet import (
     run_pet_daemon,
     save_pet_enabled,
 )
-from mogmux.pet_eye import (
+from panemog.pet_eye import (
     EYE_CALIBRATION_DISCLAIMER,
     EyeTrackRecorder,
     GazePaneFocusTracker,
@@ -61,7 +61,7 @@ from mogmux.pet_eye import (
     sota_runtime_status,
     sota_venv_dir,
 )
-from mogmux.zellij import build_new_pane_cmd
+from panemog.zellij import build_new_pane_cmd
 
 
 class _RecordingStdin:
@@ -347,7 +347,7 @@ class TestEyeTrackRecorderAndExports(unittest.TestCase):
 
             # 1. JSON
             json_data = json.loads(by_suffix[".json"].read_text(encoding="utf-8"))
-            self.assertEqual(json_data["meta"]["format"], "mogmux.eye_track.v1")
+            self.assertEqual(json_data["meta"]["format"], "panemog.eye_track.v1")
             self.assertEqual(json_data["meta"]["fps"], 30.0)
             self.assertGreaterEqual(len(json_data["frames"]), 15)
 
@@ -361,24 +361,24 @@ class TestEyeTrackRecorderAndExports(unittest.TestCase):
             svg_text = by_suffix[".svg"].read_text(encoding="utf-8")
             self.assertIn("<svg", svg_text)
             self.assertIn("<polyline", svg_text)
-            self.assertIn("MOGMUX EYE TRACK", svg_text)
+            self.assertIn("PANEMOG EYE TRACK", svg_text)
 
             # 4. Blender Python script must parse cleanly via ast.parse
             blender_src = by_suffix[".blender.py"].read_text(encoding="utf-8")
             ast.parse(blender_src)
-            self.assertIn("MOGMUX_GazeTarget", blender_src)
-            self.assertIn("MOGMUX_HeadPose", blender_src)
+            self.assertIn("PANEMOG_GazeTarget", blender_src)
+            self.assertIn("PANEMOG_HeadPose", blender_src)
 
             # 5. After Effects ExtendScript JSX
             ae_src = by_suffix[".ae.jsx"].read_text(encoding="utf-8")
-            self.assertIn('app.beginUndoGroup("Import Mogmux Eye Track")', ae_src)
-            self.assertIn("MOGMUX Gaze Target", ae_src)
+            self.assertIn('app.beginUndoGroup("Import Panemog Eye Track")', ae_src)
+            self.assertIn("PANEMOG Gaze Target", ae_src)
 
 
 class TestPetDaemonEyeIntegration(unittest.TestCase):
     def test_daemon_eyes_mode_records_and_forwards_gaze(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pet_enabled("demo", True)
                 save_pet_eye_config(
                     "demo",
@@ -394,13 +394,13 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                 panes = [{"id": 1, "is_plugin": False, "is_focused": True, "pane_x": 0, "pane_y": 0, "pane_width": 80, "pane_height": 24}]
                 times = iter([10.0, 10.2, 10.4, 10.6, 10.8])
                 with (
-                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 700.0)),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 11.0)),
-                    mock.patch("mogmux.pet.time.sleep"),
+                    mock.patch("panemog.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 700.0)),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: next(times, 11.0)),
+                    mock.patch("panemog.pet.time.sleep"),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -429,7 +429,7 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
 
     def test_daemon_follow_mode_and_alert_priority_and_calibration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pet_enabled("demo", True)
                 save_pet_eye_config(
                     "demo",
@@ -457,13 +457,13 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                     clock[0] += 3.0
 
                 with (
-                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", side_effect=states_seq),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
-                    mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
+                    mock.patch("panemog.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", side_effect=states_seq),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: clock[0]),
+                    mock.patch("panemog.pet.time.sleep", side_effect=_advance_sleep),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -490,7 +490,7 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
 
     def test_daemon_camera_permission_error_resets_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pet_enabled("demo", True)
                 save_pet_eye_config("demo", {"mode": "eyes", "record": False})
                 fake_overlay = _FakeOverlayProc()
@@ -499,13 +499,13 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
                 )
                 panes = [{"id": 1, "is_plugin": False, "is_focused": True, "pane_x": 0, "pane_y": 0, "pane_width": 80, "pane_height": 24}]
                 with (
-                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=[10.0, 10.2, 10.4, 10.6]),
-                    mock.patch("mogmux.pet.time.sleep"),
+                    mock.patch("panemog.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=[10.0, 10.2, 10.4, 10.6]),
+                    mock.patch("panemog.pet.time.sleep"),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -526,7 +526,7 @@ class TestPetDaemonEyeIntegration(unittest.TestCase):
 class TestPetEyeCLI(unittest.TestCase):
     def test_cli_subcommands_end_to_end(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 parser = argparse.ArgumentParser()
                 configure_pet_parser(parser)
 
@@ -539,8 +539,8 @@ class TestPetEyeCLI(unittest.TestCase):
 
                 # 2. on -> follow -> toggle (off)
                 with (
-                    mock.patch("mogmux.pet.ensure_pet_daemon", return_value=False),
-                    mock.patch("mogmux.pet.list_cameras", return_value=[{"name": "Studio Display Camera", "default": True, "device_type": "built_in", "id": "cam1"}]),
+                    mock.patch("panemog.pet.ensure_pet_daemon", return_value=False),
+                    mock.patch("panemog.pet.list_cameras", return_value=[{"name": "Studio Display Camera", "default": True, "device_type": "built_in", "id": "cam1"}]),
                 ):
                     out = io.StringIO()
                     with redirect_stdout(out):
@@ -641,7 +641,7 @@ class TestPetEyeCLI(unittest.TestCase):
 
         # 3. Non-TTY calibration TUI completes cleanly and restores terminal alt screen
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 stream = io.StringIO()
                 queued: list[tuple[str, float]] = []
 
@@ -671,7 +671,7 @@ class TestPetEyeCLI(unittest.TestCase):
                 # 4. cmd_pet eye calibrate spawns 100%x100% borderless floating pane + disclaimer
                 parser = argparse.ArgumentParser()
                 configure_pet_parser(parser)
-                with mock.patch("mogmux.pet.new_pane", return_value=(True, "terminal_99")) as mock_np:
+                with mock.patch("panemog.pet.new_pane", return_value=(True, "terminal_99")) as mock_np:
                     out = io.StringIO()
                     with redirect_stdout(out):
                         rc = cmd_pet(parser.parse_args(["eye", "calibrate", "-s", "demo"]))
@@ -687,7 +687,7 @@ class TestPetEyeCLI(unittest.TestCase):
                 self.assertEqual(kwargs["height"], "100%")
 
                 # 5. JSON mode returns disclaimer without opening a Zellij pane
-                with mock.patch("mogmux.pet.new_pane") as mock_np_json:
+                with mock.patch("panemog.pet.new_pane") as mock_np_json:
                     out = io.StringIO()
                     with redirect_stdout(out):
                         rc = cmd_pet(parser.parse_args(["eye", "calibrate", "-s", "demo", "--json"]))
@@ -718,8 +718,8 @@ class TestPetEyeCLI(unittest.TestCase):
                 # 7. --tui closes its own floating pane on exit even when cancelled
                 with (
                     mock.patch.dict(os.environ, {"ZELLIJ_PANE_ID": "25"}, clear=False),
-                    mock.patch("mogmux.pet.run_eye_pursuit_calibration_tui", return_value=1),
-                    mock.patch("mogmux.pet.close_pane") as mock_close,
+                    mock.patch("panemog.pet.run_eye_pursuit_calibration_tui", return_value=1),
+                    mock.patch("panemog.pet.close_pane") as mock_close,
                 ):
                     rc = cmd_pet(parser.parse_args(["eye", "calibrate", "--tui", "-s", "demo"]))
                 self.assertEqual(rc, 0)
@@ -792,7 +792,7 @@ class TestPetEyeCLI(unittest.TestCase):
 
         # 4. Multi-point TUI reads live stream samples per target and fits cal_affine
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 stream_file = Path(tmp) / "cal_stream.jsonl"
                 started: list[Path] = []
                 stopped: list[str] = []
@@ -814,7 +814,7 @@ class TestPetEyeCLI(unittest.TestCase):
                         off,
                     )
 
-                with mock.patch("mogmux.pet_eye._read_new_stream_samples", side_effect=_fake_read):
+                with mock.patch("panemog.pet_eye._read_new_stream_samples", side_effect=_fake_read):
                     rc = run_eye_calibration_tui(
                         "demo",
                         queue_calibrate_fn=lambda _s, _d: None,
@@ -849,13 +849,13 @@ class TestPetEyeCLI(unittest.TestCase):
                     ]
                 )
                 with (
-                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
-                    mock.patch("mogmux.pet.list_panes", return_value=single_pane),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=[10.0, 11.0, 12.0, 13.0]),
-                    mock.patch("mogmux.pet.time.sleep"),
+                    mock.patch("panemog.pet.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1000.0, 800.0)),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("panemog.pet.list_panes", return_value=single_pane),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=[10.0, 11.0, 12.0, 13.0]),
+                    mock.patch("panemog.pet.time.sleep"),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -941,7 +941,7 @@ class TestPetEyeCLI(unittest.TestCase):
 
         # Daemon integration in focus mode
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pet_enabled("demo", True)
                 save_pet_eye_config(
                     "demo",
@@ -959,18 +959,18 @@ class TestPetEyeCLI(unittest.TestCase):
                     clock[0] += 0.30
 
                 with (
-                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=win_rect),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.pet.focus_pane_id", return_value=True) as mock_focus,
-                    mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True) as mock_ack,
-                    mock.patch("mogmux.pet.set_pane_border_style", return_value=True) as mock_border,
-                    mock.patch("mogmux.pet.set_session_theme_mode", return_value=True) as mock_theme,
-                    mock.patch("mogmux.pet.get_left_click_count", return_value=1),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
-                    mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
+                    mock.patch("panemog.pet.get_frontmost_window_if_owner", return_value=win_rect),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.focus_pane_id", return_value=True) as mock_focus,
+                    mock.patch("panemog.pet._acknowledge_pane_click", return_value=True) as mock_ack,
+                    mock.patch("panemog.pet.set_pane_border_style", return_value=True) as mock_border,
+                    mock.patch("panemog.pet.set_session_theme_mode", return_value=True) as mock_theme,
+                    mock.patch("panemog.pet.get_left_click_count", return_value=1),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: clock[0]),
+                    mock.patch("panemog.pet.time.sleep", side_effect=_advance_sleep),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -1114,7 +1114,7 @@ class TestPetEyeCLI(unittest.TestCase):
         ]
         win_rect = (0.0, 0.0, 1000.0, 800.0)
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pet_enabled("demo", True)
                 save_pet_eye_config(
                     "demo",
@@ -1142,19 +1142,19 @@ class TestPetEyeCLI(unittest.TestCase):
                     c_clock[0] += 0.15
 
                 with (
-                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=win_rect),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.pet.focus_pane_id", return_value=True),
-                    mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True),
-                    mock.patch("mogmux.pet.set_pane_border_style", return_value=True),
-                    mock.patch("mogmux.pet.set_session_theme_mode", return_value=True),
-                    mock.patch("mogmux.pet.get_left_click_count", side_effect=lambda: next(clicks, 6)),
-                    mock.patch("mogmux.pet.get_mouse_location", return_value=(750.0, 400.0)),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: c_clock[0]),
-                    mock.patch("mogmux.pet.time.sleep", side_effect=_step_sleep),
+                    mock.patch("panemog.pet.get_frontmost_window_if_owner", return_value=win_rect),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.focus_pane_id", return_value=True),
+                    mock.patch("panemog.pet._acknowledge_pane_click", return_value=True),
+                    mock.patch("panemog.pet.set_pane_border_style", return_value=True),
+                    mock.patch("panemog.pet.set_session_theme_mode", return_value=True),
+                    mock.patch("panemog.pet.get_left_click_count", side_effect=lambda: next(clicks, 6)),
+                    mock.patch("panemog.pet.get_mouse_location", return_value=(750.0, 400.0)),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: c_clock[0]),
+                    mock.patch("panemog.pet.time.sleep", side_effect=_step_sleep),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -1196,9 +1196,9 @@ class TestPetEyeCLI(unittest.TestCase):
 
     def test_calibrate_if_active_skips_when_off_and_runs_when_active(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pet_eye_config("demo", {"mode": "off"})
-                with mock.patch("mogmux.pet.new_pane") as m_pane:
+                with mock.patch("panemog.pet.new_pane") as m_pane:
                     out = io.StringIO()
                     with redirect_stdout(out):
                         rc = pet_main(["eye", "calibrate", "--if-active", "-s", "demo", "--json"])
@@ -1208,9 +1208,9 @@ class TestPetEyeCLI(unittest.TestCase):
 
                 save_pet_eye_config("demo", {"mode": "focus"})
                 with (
-                    mock.patch("mogmux.pet.list_panes", return_value=[]),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.new_pane", return_value=(True, "terminal_99")) as m_pane,
+                    mock.patch("panemog.pet.list_panes", return_value=[]),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.new_pane", return_value=(True, "terminal_99")) as m_pane,
                     redirect_stdout(io.StringIO()),
                 ):
                     rc2 = pet_main(["eye", "calibrate", "--if-active", "-s", "demo"])
@@ -1264,7 +1264,7 @@ class TestPetEyeCLI(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             st_empty = sota_runtime_status(cache_dir=tmp)
             self.assertFalse(st_empty["ready"])
-            with mock.patch("mogmux.pet_eye.ensure_eye_tracker_binary", return_value=Path("/fake/vision-bin")):
+            with mock.patch("panemog.pet_eye.ensure_eye_tracker_binary", return_value=Path("/fake/vision-bin")):
                 cmd_auto_fallback, eng1 = resolve_eye_tracker_cmd({"engine": "auto"}, cache_dir=tmp)
                 self.assertEqual((cmd_auto_fallback, eng1), (["/fake/vision-bin"], "vision"))
                 cmd_sota_missing, eng2 = resolve_eye_tracker_cmd({"engine": "sota"}, cache_dir=tmp)
@@ -1286,13 +1286,13 @@ class TestPetEyeCLI(unittest.TestCase):
             cmd_auto, eng_auto = resolve_eye_tracker_cmd({"engine": "auto"}, cache_dir=tmp)
             self.assertEqual(eng_auto, "sota")
             self.assertEqual(cmd_auto[0], str(venv_py))
-            with mock.patch("mogmux.pet_eye.ensure_eye_tracker_binary", return_value=Path("/fake/vision-bin")):
+            with mock.patch("panemog.pet_eye.ensure_eye_tracker_binary", return_value=Path("/fake/vision-bin")):
                 cmd_vis, eng_vis = resolve_eye_tracker_cmd({"engine": "vision"}, cache_dir=tmp)
                 self.assertEqual((cmd_vis, eng_vis), (["/fake/vision-bin"], "vision"))
 
     def test_pet_eye_setup_and_engine_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # Pre-seed stale calibration that must clear on setup / engine switch
                 save_pet_eye_config(
                     "demo",
@@ -1300,7 +1300,7 @@ class TestPetEyeCLI(unittest.TestCase):
                 )
                 with (
                     mock.patch(
-                        "mogmux.pet.setup_sota_eye_runtime",
+                        "panemog.pet.setup_sota_eye_runtime",
                         return_value={
                             "ok": True,
                             "engine": "sota",
@@ -1309,7 +1309,7 @@ class TestPetEyeCLI(unittest.TestCase):
                             "models_dir": "/tmp/m",
                         },
                     ),
-                    mock.patch("mogmux.pet.queue_pet_action") as m_queue,
+                    mock.patch("panemog.pet.queue_pet_action") as m_queue,
                 ):
                     out = io.StringIO()
                     with redirect_stdout(out):
@@ -1322,8 +1322,8 @@ class TestPetEyeCLI(unittest.TestCase):
                 # Switching engine to vision saves config & resets calibration
                 out_eng = io.StringIO()
                 with (
-                    mock.patch("mogmux.pet.sota_runtime_status", return_value={"ready": True}),
-                    mock.patch("mogmux.pet.queue_pet_action"),
+                    mock.patch("panemog.pet.sota_runtime_status", return_value={"ready": True}),
+                    mock.patch("panemog.pet.queue_pet_action"),
                     redirect_stdout(out_eng),
                 ):
                     rc_e = pet_main(["eye", "engine", "vision", "-s", "demo", "--json"])
@@ -1332,7 +1332,7 @@ class TestPetEyeCLI(unittest.TestCase):
 
                 # Requiring sota when uninstalled fails cleanly
                 with (
-                    mock.patch("mogmux.pet.sota_runtime_status", return_value={"ready": False}),
+                    mock.patch("panemog.pet.sota_runtime_status", return_value={"ready": False}),
                     redirect_stdout(io.StringIO()),
                 ):
                     rc_bad = pet_main(["eye", "engine", "sota", "-s", "demo", "--json"])
@@ -1402,7 +1402,7 @@ class TestPetEyeCLI(unittest.TestCase):
 
         # 4. Realtime smooth-pursuit calibration compensates lag and fits 15-D SOTA model
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 stream_file = Path(tmp) / "pursuit_stream.jsonl"
                 clock = [100.0]
                 sweep_dur = 2.0
@@ -1494,7 +1494,7 @@ class TestPetEyeCLI(unittest.TestCase):
 
         # 2. Auto-lag estimation recovers 250ms lag & trims poisoned startup outliers from anchors
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 stream_file = Path(tmp) / "autolag_stream.jsonl"
                 clock = [200.0]
                 sweep_dur = 4.0
@@ -1591,7 +1591,7 @@ class TestPetEyeCLI(unittest.TestCase):
 
     def test_eye_focus_locks_pane_while_extra_mouse_button_held(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pet_eye_config("demo", {"mode": "focus", "record": False, "gain_x": 1.0, "gain_y": 1.0})
                 fake_overlay = _FakeOverlayProc()
                 eye_lines = [
@@ -1610,19 +1610,19 @@ class TestPetEyeCLI(unittest.TestCase):
                     clock[0] += 0.40
 
                 with (
-                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", return_value=win_rect),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.pet.focus_pane_id", return_value=True) as mock_focus,
-                    mock.patch("mogmux.pet._acknowledge_pane_click", return_value=True),
-                    mock.patch("mogmux.pet.set_pane_border_style", return_value=True),
-                    mock.patch("mogmux.pet.set_session_theme_mode", return_value=True),
-                    mock.patch("mogmux.pet.get_left_click_count", return_value=1),
-                    mock.patch("mogmux.pet.is_mouse_button_down", side_effect=lambda b: b == 4),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: clock[0]),
-                    mock.patch("mogmux.pet.time.sleep", side_effect=_advance_sleep),
+                    mock.patch("panemog.pet.get_frontmost_window_if_owner", return_value=win_rect),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.focus_pane_id", return_value=True) as mock_focus,
+                    mock.patch("panemog.pet._acknowledge_pane_click", return_value=True),
+                    mock.patch("panemog.pet.set_pane_border_style", return_value=True),
+                    mock.patch("panemog.pet.set_session_theme_mode", return_value=True),
+                    mock.patch("panemog.pet.get_left_click_count", return_value=1),
+                    mock.patch("panemog.pet.is_mouse_button_down", side_effect=lambda b: b == 4),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: clock[0]),
+                    mock.patch("panemog.pet.time.sleep", side_effect=_advance_sleep),
                 ):
                     rc = run_pet_daemon(
                         "demo",

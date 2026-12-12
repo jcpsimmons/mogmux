@@ -12,7 +12,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.onboard import (
+from panemog.onboard import (
     PROBED_BINARIES,
     build_agent_heal_command,
     build_heal_prompt,
@@ -38,11 +38,11 @@ def _isolated_env(tmp: str, extra: dict[str, str] | None = None) -> dict[str, st
     home.mkdir(parents=True, exist_ok=True)
     env = {
         "HOME": str(home),
-        "MOGMUX_CONFIG": str(home / ".config" / "mogmux" / "config.toml"),
-        "MOGMUX_STATE_DIR": str(Path(tmp) / "state"),
-        "MOGMUX_SOUND": "0",
-        "MOGMUX_NO_WATCHER": "1",
-        "MOGMUX_NO_MOUSE_DAEMON": "1",
+        "PANEMOG_CONFIG": str(home / ".config" / "panemog" / "config.toml"),
+        "PANEMOG_STATE_DIR": str(Path(tmp) / "state"),
+        "PANEMOG_SOUND": "0",
+        "PANEMOG_NO_WATCHER": "1",
+        "PANEMOG_NO_MOUSE_DAEMON": "1",
         "CLAUDE_CONFIG_DIR": str(home / ".claude"),
         "GEMINI_CONFIG_DIR": str(home / ".gemini" / "config"),
         "CODEX_HOME": str(home / ".codex"),
@@ -137,11 +137,11 @@ class DiscoverEnvironmentTests(unittest.TestCase):
             with mock.patch.dict(os.environ, kitty_env, clear=False):
                 self.assertEqual(discover_environment(which_fn=_fake_which({}))["terminal"], "kitty")
 
-            fake_terminals = types.ModuleType("mogmux.terminals")
+            fake_terminals = types.ModuleType("panemog.terminals")
             fake_terminals.detect_terminal = lambda: "custom-term"  # type: ignore[attr-defined]
             with (
                 mock.patch.dict(os.environ, kitty_env, clear=False),
-                mock.patch.dict(sys.modules, {"mogmux.terminals": fake_terminals}),
+                mock.patch.dict(sys.modules, {"panemog.terminals": fake_terminals}),
             ):
                 self.assertEqual(discover_environment(which_fn=_fake_which({}))["terminal"], "custom-term")
 
@@ -172,7 +172,7 @@ class DiscoverEnvironmentTests(unittest.TestCase):
         toml_text = render_config_toml([["claude", "claude"], ["claude", "claude"]])
         parsed = tomllib.loads(toml_text)
         self.assertEqual(parsed["grid"]["rows"], [["claude", "claude"], ["claude", "claude"]])
-        self.assertEqual(parsed["grid"]["session"], "mogmux")
+        self.assertEqual(parsed["grid"]["session"], "panemog")
 
 
 class SelectAndCommandTests(unittest.TestCase):
@@ -258,7 +258,7 @@ class SelectAndCommandTests(unittest.TestCase):
         self.assertIn("zsh", prompt)
         self.assertIn("ghostty", prompt)
         self.assertIn("claude, git", prompt)
-        self.assertIn("~/.config/mogmux/config.toml", prompt)
+        self.assertIn("~/.config/panemog/config.toml", prompt)
         self.assertIn("~/.config/zellij/config.kdl", prompt)
         self.assertIn("~/.wezterm.lua", prompt)
         self.assertIn("mog doctor", prompt)
@@ -268,12 +268,12 @@ class RunOnboardAndCliTests(unittest.TestCase):
     def test_dry_run_makes_zero_filesystem_or_subprocess_changes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = _isolated_env(tmp, {"TERM_PROGRAM": "WezTerm"})
-            cfg_file = Path(env["MOGMUX_CONFIG"])
+            cfg_file = Path(env["PANEMOG_CONFIG"])
             wezterm_file = Path(env["HOME"]) / ".wezterm.lua"
             kdl_file = Path(env["ZELLIJ_CONFIG_FILE"])
             claude_file = Path(env["CLAUDE_CONFIG_DIR"]) / "settings.json"
             fake_report = {
-                "session": "mogmux",
+                "session": "panemog",
                 "ok": False,
                 "checks": [
                     {"name": "zellij", "status": "fail", "detail": "missing zellij"},
@@ -283,8 +283,8 @@ class RunOnboardAndCliTests(unittest.TestCase):
             lines: list[str] = []
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=fake_report) as mock_doc,
-                mock.patch("mogmux.onboard.subprocess.run") as mock_sub,
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=fake_report) as mock_doc,
+                mock.patch("panemog.onboard.subprocess.run") as mock_sub,
             ):
                 result = run_onboard(
                     input_fn=lambda _: (_ for _ in ()).throw(AssertionError("should not prompt")),
@@ -311,7 +311,7 @@ class RunOnboardAndCliTests(unittest.TestCase):
     def test_interactive_onboard_writes_config_runs_installers_and_heals(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = _isolated_env(tmp, {"TERM_PROGRAM": "WezTerm"})
-            cfg_file = Path(env["MOGMUX_CONFIG"])
+            cfg_file = Path(env["PANEMOG_CONFIG"])
             wezterm_file = Path(env["HOME"]) / ".wezterm.lua"
             kdl_file = Path(env["ZELLIJ_CONFIG_FILE"])
             claude_file = Path(env["CLAUDE_CONFIG_DIR"]) / "settings.json"
@@ -321,7 +321,7 @@ class RunOnboardAndCliTests(unittest.TestCase):
             answers = iter(["y", "y"])
             lines: list[str] = []
             fake_report = {
-                "session": "mogmux",
+                "session": "panemog",
                 "ok": True,
                 "checks": [
                     {"name": "claude_hooks", "status": "ok", "detail": "ok"},
@@ -337,8 +337,8 @@ class RunOnboardAndCliTests(unittest.TestCase):
 
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=fake_report) as mock_doc,
-                mock.patch("mogmux.onboard.subprocess.run", return_value=fake_proc) as mock_sub,
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=fake_report) as mock_doc,
+                mock.patch("panemog.onboard.subprocess.run", return_value=fake_proc) as mock_sub,
             ):
                 result = run_onboard(
                     input_fn=lambda _prompt: next(answers),
@@ -367,7 +367,7 @@ class RunOnboardAndCliTests(unittest.TestCase):
             self.assertTrue(mock_doc.call_args.kwargs["fix"])
             mock_sub.assert_called_once()
             self.assertEqual(mock_sub.call_args.kwargs["stdin"], subprocess.DEVNULL)
-            self.assertEqual(mock_sub.call_args.kwargs["env"]["MOGMUX_CHILD"], "1")
+            self.assertEqual(mock_sub.call_args.kwargs["env"]["PANEMOG_CHILD"], "1")
             self.assertEqual(result["heal_status"], "ran")
             self.assertEqual(result["heal_returncode"], 0)
             self.assertIn("Installed completion cleanly.", lines)
@@ -380,7 +380,7 @@ class RunOnboardAndCliTests(unittest.TestCase):
                     "GHOSTTY_RESOURCES_DIR": "/Applications/Ghostty.app/Contents/Resources/ghostty",
                 },
             )
-            cfg_file = Path(env["MOGMUX_CONFIG"])
+            cfg_file = Path(env["PANEMOG_CONFIG"])
             cfg_file.parent.mkdir(parents=True, exist_ok=True)
             cfg_file.write_text('[grid]\nsession = "custom"\n', encoding="utf-8")
 
@@ -394,8 +394,8 @@ class RunOnboardAndCliTests(unittest.TestCase):
             lines: list[str] = []
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=fake_report),
-                mock.patch("mogmux.onboard.subprocess.run") as mock_sub,
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=fake_report),
+                mock.patch("panemog.onboard.subprocess.run") as mock_sub,
             ):
                 result = run_onboard(
                     input_fn=lambda _: (_ for _ in ()).throw(AssertionError("should not prompt with --yes")),
@@ -421,15 +421,15 @@ class RunOnboardAndCliTests(unittest.TestCase):
             claude_file.write_text("{broken-json", encoding="utf-8")
 
             fake_report = {
-                "session": "mogmux",
+                "session": "panemog",
                 "ok": False,
                 "checks": [{"name": "claude_hooks", "status": "fail", "detail": "Invalid JSON"}],
             }
             lines: list[str] = []
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=fake_report),
-                mock.patch("mogmux.onboard.subprocess.run") as mock_sub,
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=fake_report),
+                mock.patch("panemog.onboard.subprocess.run") as mock_sub,
             ):
                 result = run_onboard(
                     print_fn=lines.append,
@@ -449,15 +449,15 @@ class RunOnboardAndCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env = _isolated_env(tmp)
             fake_report = {
-                "session": "mogmux",
+                "session": "panemog",
                 "ok": False,
                 "checks": [{"name": "zellij", "status": "fail", "detail": "missing"}],
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=fake_report),
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=fake_report),
                 mock.patch(
-                    "mogmux.onboard.subprocess.run",
+                    "panemog.onboard.subprocess.run",
                     side_effect=subprocess.TimeoutExpired(cmd=["claude"], timeout=5),
                 ),
             ):
@@ -495,8 +495,8 @@ class RunOnboardAndCliTests(unittest.TestCase):
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.shutil.which", side_effect=_fake_which({"codex": "/bin/codex"})),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=fake_report),
+                mock.patch("panemog.onboard.shutil.which", side_effect=_fake_which({"codex": "/bin/codex"})),
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=fake_report),
                 redirect_stdout(buf),
             ):
                 rc_dry = cmd_onboard(parsed)
@@ -512,8 +512,8 @@ class RunOnboardAndCliTests(unittest.TestCase):
             buf2 = io.StringIO()
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.shutil.which", side_effect=_fake_which({})),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=fake_report),
+                mock.patch("panemog.onboard.shutil.which", side_effect=_fake_which({})),
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=fake_report),
                 redirect_stdout(buf2),
             ):
                 rc_fail = cmd_onboard(fail_args)
@@ -523,19 +523,19 @@ class RunOnboardAndCliTests(unittest.TestCase):
     def test_interactive_decline_and_all_ok_and_failed_heal_and_custom_agent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = _isolated_env(tmp)
-            cfg_file = Path(env["MOGMUX_CONFIG"])
+            cfg_file = Path(env["PANEMOG_CONFIG"])
 
             # 1) User declines config creation and declines heal
             answers = iter(["n", "n"])
             warn_report = {
-                "session": "mogmux",
+                "session": "panemog",
                 "ok": True,
                 "checks": [{"name": "zsh_completion", "status": "warn", "detail": "missing"}],
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=warn_report),
-                mock.patch("mogmux.onboard.subprocess.run") as mock_sub,
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=warn_report),
+                mock.patch("panemog.onboard.subprocess.run") as mock_sub,
             ):
                 res_decline = run_onboard(
                     input_fn=lambda _p: next(answers),
@@ -549,14 +549,14 @@ class RunOnboardAndCliTests(unittest.TestCase):
 
             # 2) All checks OK -> heal not needed even when heal=True
             ok_report = {
-                "session": "mogmux",
+                "session": "panemog",
                 "ok": True,
                 "checks": [{"name": "config", "status": "ok", "detail": "ok"}],
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=ok_report),
-                mock.patch("mogmux.onboard.subprocess.run") as mock_sub,
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=ok_report),
+                mock.patch("panemog.onboard.subprocess.run") as mock_sub,
             ):
                 res_ok = run_onboard(
                     print_fn=lambda _l: None,
@@ -570,7 +570,7 @@ class RunOnboardAndCliTests(unittest.TestCase):
 
             # 3) Heal agent returns non-zero -> cmd_onboard returns 1
             fail_report = {
-                "session": "mogmux",
+                "session": "panemog",
                 "ok": False,
                 "checks": [{"name": "zellij", "status": "fail", "detail": "missing"}],
             }
@@ -582,9 +582,9 @@ class RunOnboardAndCliTests(unittest.TestCase):
             )
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.onboard.shutil.which", side_effect=_fake_which({"claude": "/bin/claude"})),
-                mock.patch("mogmux.onboard.doctor.run_doctor", return_value=fail_report),
-                mock.patch("mogmux.onboard.subprocess.run", return_value=fail_proc),
+                mock.patch("panemog.onboard.shutil.which", side_effect=_fake_which({"claude": "/bin/claude"})),
+                mock.patch("panemog.onboard.doctor.run_doctor", return_value=fail_report),
+                mock.patch("panemog.onboard.subprocess.run", return_value=fail_proc),
                 redirect_stdout(io.StringIO()),
             ):
                 rc_heal_fail = cmd_onboard(
@@ -616,8 +616,8 @@ class RunOnboardAndCliTests(unittest.TestCase):
             env = _isolated_env(tmp, {"OPENROUTER_API_KEY": "sk-test-token"})
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.doctor.check_zellij", return_value=("/opt/bin/zellij", "0.41.2")),
-                mock.patch("mogmux.doctor.list_panes", return_value=[]),
+                mock.patch("panemog.doctor.check_zellij", return_value=("/opt/bin/zellij", "0.41.2")),
+                mock.patch("panemog.doctor.list_panes", return_value=[]),
             ):
                 res = run_onboard(
                     print_fn=lambda _l: None,

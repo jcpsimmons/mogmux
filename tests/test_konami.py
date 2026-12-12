@@ -12,7 +12,7 @@ from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest import mock
 
-from mogmux.konami import (
+from panemog.konami import (
     DEFAULT_DURATION,
     FPS,
     KONAMI_SEQUENCE,
@@ -225,7 +225,7 @@ class TunnelRendererTests(unittest.TestCase):
                 all(len(ln) <= cols for ln in plain_lines),
                 f"plain line exceeded {cols} cols at {cols}x{rows}",
             )
-            self.assertIn("MOGMUX", plain)
+            self.assertIn("PANEMOG", plain)
 
             colored = render_tunnel_frame(3, 24, cols, rows, use_color=True)
             self.assertIn("\x1b[38;2;", colored)
@@ -248,7 +248,7 @@ class TunnelRendererTests(unittest.TestCase):
 
         static_hero = render_tunnel_frame(0, 1, 80, 24, use_color=False)
         self.assertIn("SYNTHWORLD // OVERDRIVE", static_hero)
-        self.assertIn("MOGMUX", static_hero)
+        self.assertIn("PANEMOG", static_hero)
 
 
 class KonamiPlaybackAndCliTests(unittest.TestCase):
@@ -260,7 +260,7 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         sleeps: list[float] = []
         checks = iter([False, False, True])
 
-        with mock.patch("mogmux.atari_sfx.play_cue", return_value=False) as mock_cue:
+        with mock.patch("panemog.atari_sfx.play_cue", return_value=False) as mock_cue:
             ok = play_konami_tunnel(
                 {"grid": {}},
                 duration=1.0,
@@ -284,7 +284,7 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
     def test_play_konami_tunnel_static_and_sound_env_guard(self) -> None:
         out = io.StringIO()
         with (
-            mock.patch.dict(os.environ, {"MOGMUX_SOUND": "0"}, clear=False),
+            mock.patch.dict(os.environ, {"PANEMOG_SOUND": "0"}, clear=False),
             mock.patch("subprocess.Popen") as mock_popen,
         ):
             ok = play_konami_tunnel(
@@ -299,13 +299,13 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         text = out.getvalue()
         self.assertNotIn("\x1b[?1049h", text)
         self.assertNotIn("\x1b[", text)
-        self.assertIn("MOGMUX", text)
+        self.assertIn("PANEMOG", text)
         self.assertIn("SYNTHWORLD // OVERDRIVE", text)
 
-        # Even animated playback honors MOGMUX_SOUND=0 and tolerates play_cue errors
+        # Even animated playback honors PANEMOG_SOUND=0 and tolerates play_cue errors
         out_anim = io.StringIO()
         with (
-            mock.patch.dict(os.environ, {"MOGMUX_SOUND": "0"}, clear=False),
+            mock.patch.dict(os.environ, {"PANEMOG_SOUND": "0"}, clear=False),
             mock.patch("subprocess.Popen") as mock_popen_anim,
         ):
             play_konami_tunnel(
@@ -319,7 +319,7 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
             )
         mock_popen_anim.assert_not_called()
 
-        with mock.patch("mogmux.atari_sfx.play_cue", side_effect=RuntimeError("boom")):
+        with mock.patch("panemog.atari_sfx.play_cue", side_effect=RuntimeError("boom")):
             self.assertTrue(
                 play_konami_tunnel(
                     {},
@@ -337,10 +337,10 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         sleeps: list[float] = []
 
         with (
-            mock.patch("mogmux.konami.curses.curs_set"),
-            mock.patch("mogmux.konami.curses.has_colors", return_value=False),
-            mock.patch("mogmux.konami.curses.endwin") as mock_endwin,
-            mock.patch("mogmux.atari_sfx.play_cue", return_value=False) as mock_cue,
+            mock.patch("panemog.konami.curses.curs_set"),
+            mock.patch("panemog.konami.curses.has_colors", return_value=False),
+            mock.patch("panemog.konami.curses.endwin") as mock_endwin,
+            mock.patch("panemog.atari_sfx.play_cue", return_value=False) as mock_cue,
         ):
             ok = play_konami_curses(
                 stdscr,
@@ -360,7 +360,7 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         self.assertEqual(len(stdscr.frames), 3)
         self.assertEqual(len(sleeps), 3)
         joined = "\n".join(stdscr.frames[0])
-        self.assertIn("MOGMUX", joined)
+        self.assertIn("PANEMOG", joined)
         self.assertIn("SYNTHWORLD // OVERDRIVE", joined)
         self.assertIn("[ press any key ]", joined)
         cues = [call.args[0] for call in mock_cue.call_args_list]
@@ -369,8 +369,8 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         # Color-off and curses.error resilience
         stdscr2 = _FakeCursesStdscr(keys=[ord("q")], max_y=12, max_x=40, raise_on_nodelay=True)
         with (
-            mock.patch("mogmux.konami.curses.has_colors", side_effect=curses.error("no initscr")),
-            mock.patch("mogmux.atari_sfx.play_cue", side_effect=RuntimeError("sfx error")),
+            mock.patch("panemog.konami.curses.has_colors", side_effect=curses.error("no initscr")),
+            mock.patch("panemog.atari_sfx.play_cue", side_effect=RuntimeError("sfx error")),
         ):
             ok2 = play_konami_curses(stdscr2, use_color=False, sleep_fn=lambda _s: None)
         self.assertTrue(ok2)
@@ -397,7 +397,7 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
             )
         self.assertEqual(rc, 0)
         self.assertNotIn("\x1b[", buf_static.getvalue())
-        self.assertIn("MOGMUX", buf_static.getvalue())
+        self.assertIn("PANEMOG", buf_static.getvalue())
         self.assertIn("SYNTHWORLD // OVERDRIVE", buf_static.getvalue())
 
         # Non-TTY fallback without --static: prints clean static plain frame immediately
@@ -427,7 +427,7 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.konami.play_konami_tunnel", return_value=True) as mock_play,
+            mock.patch("panemog.konami.play_konami_tunnel", return_value=True) as mock_play,
         ):
             rc3 = cmd_konami(
                 argparse.Namespace(
@@ -469,15 +469,15 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         # Curses 256-color init + KeyboardInterrupt still disables nodelay
         stdscr_color = _FakeCursesStdscr(keys=[-1, -1], max_y=26, max_x=84)
         with (
-            mock.patch("mogmux.konami.curses.has_colors", return_value=True),
-            mock.patch("mogmux.konami.curses.start_color"),
-            mock.patch("mogmux.konami.curses.use_default_colors"),
-            mock.patch("mogmux.konami.curses.COLORS", 256, create=True),
-            mock.patch("mogmux.konami.curses.COLOR_PAIRS", 64, create=True),
-            mock.patch("mogmux.konami.curses.init_pair") as mock_init_pair,
-            mock.patch("mogmux.konami.curses.color_pair", side_effect=lambda n: n * 256),
-            mock.patch("mogmux.konami.curses.curs_set"),
-            mock.patch("mogmux.atari_sfx.play_cue", return_value=False),
+            mock.patch("panemog.konami.curses.has_colors", return_value=True),
+            mock.patch("panemog.konami.curses.start_color"),
+            mock.patch("panemog.konami.curses.use_default_colors"),
+            mock.patch("panemog.konami.curses.COLORS", 256, create=True),
+            mock.patch("panemog.konami.curses.COLOR_PAIRS", 64, create=True),
+            mock.patch("panemog.konami.curses.init_pair") as mock_init_pair,
+            mock.patch("panemog.konami.curses.color_pair", side_effect=lambda n: n * 256),
+            mock.patch("panemog.konami.curses.curs_set"),
+            mock.patch("panemog.atari_sfx.play_cue", return_value=False),
         ):
             ok_c = play_konami_curses(
                 stdscr_color,
@@ -491,7 +491,7 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         self.assertEqual(mock_init_pair.call_args_list[0].args[0], 20)
 
     def test_dashboard_konami_swallows_step9_b_and_unlocks_without_balancing(self) -> None:
-        from mogmux.dashboard import _curses_loop
+        from panemog.dashboard import _curses_loop
 
         # Feed UP UP DOWN DOWN LEFT RIGHT LEFT RIGHT b a then q
         seq = [
@@ -510,15 +510,15 @@ class KonamiPlaybackAndCliTests(unittest.TestCase):
         scr = _FakeCursesStdscr(keys=seq, max_y=28, max_x=100)
         balance_cb = mock.Mock(return_value="Balanced")
         with (
-            mock.patch("mogmux.dashboard.collect_dashboard_rows", return_value=[]),
-            mock.patch("mogmux.dashboard.curses.curs_set"),
-            mock.patch("mogmux.konami.play_konami_curses", return_value=True) as mock_play_k,
-            mock.patch("mogmux.scores.record_score_event"),
+            mock.patch("panemog.dashboard.collect_dashboard_rows", return_value=[]),
+            mock.patch("panemog.dashboard.curses.curs_set"),
+            mock.patch("panemog.konami.play_konami_curses", return_value=True) as mock_play_k,
+            mock.patch("panemog.scores.record_score_event"),
         ):
             rc = _curses_loop(
                 scr,
-                "mogmux",
-                {"grid": {"session": "mogmux"}},
+                "panemog",
+                {"grid": {"session": "panemog"}},
                 interval=1.0,
                 keep_open=False,
                 actions={"balance": balance_cb},

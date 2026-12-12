@@ -11,21 +11,21 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.config import load_config
-from mogmux.mouse_actions import (
+from panemog.config import load_config
+from panemog.mouse_actions import (
     clone_pane_at,
     cmd_clone_at,
     cmd_zoom_at,
     resolve_pane_at,
     zoom_pane_at,
 )
-from mogmux.mouse_clear import (
+from panemog.mouse_clear import (
     WEZTERM_BLOCK_END,
     WEZTERM_BLOCK_START,
     render_wezterm_block,
     setup_wezterm_config,
 )
-from mogmux.state import load_pane_state, save_pane_state
+from panemog.state import load_pane_state, save_pane_state
 
 
 SAMPLE_TABS = [
@@ -123,8 +123,8 @@ class MouseActionsTestBase(unittest.TestCase):
     def _isolated_env(self, stack: ExitStack) -> Path:
         tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         env = {
-            "MOGMUX_STATE_DIR": str(tmp / "state"),
-            "MOGMUX_CONFIG": str(tmp / "missing.toml"),
+            "PANEMOG_STATE_DIR": str(tmp / "state"),
+            "PANEMOG_CONFIG": str(tmp / "missing.toml"),
             "ZELLIJ_SESSION_NAME": "",
         }
         stack.enter_context(mock.patch.dict(os.environ, env, clear=False))
@@ -147,10 +147,10 @@ class ResolvePaneAtTests(MouseActionsTestBase):
                 },
             )
             mock_lp = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
 
             # Empty session falls back to session parsed from title
@@ -200,12 +200,12 @@ class ResolvePaneAtTests(MouseActionsTestBase):
         with ExitStack() as stack:
             self._isolated_env(stack)
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=tabs_floating)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=tabs_floating)
             )
-            hit = resolve_pane_at("mogmux", col=30, row=10)
+            hit = resolve_pane_at("panemog", col=30, row=10)
             self.assertIsNotNone(hit)
             assert hit is not None
             self.assertEqual(hit["pane_id"], "terminal_4")
@@ -218,7 +218,7 @@ class ZoomPaneAtTests(MouseActionsTestBase):
             tmp = self._isolated_env(stack)
             cfg = load_config(tmp / "missing.toml")
             save_pane_state(
-                "mogmux",
+                "panemog",
                 "1",
                 {
                     "pane_id": "1",
@@ -242,29 +242,29 @@ class ZoomPaneAtTests(MouseActionsTestBase):
                 return True
 
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.focus_pane_id", side_effect=_focus)
+                mock.patch("panemog.mouse_actions.focus_pane_id", side_effect=_focus)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.toggle_fullscreen", side_effect=_toggle)
+                mock.patch("panemog.mouse_actions.toggle_fullscreen", side_effect=_toggle)
             )
             mock_vis = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.apply_attention_visual", return_value=True)
+                mock.patch("panemog.mouse_actions.apply_attention_visual", return_value=True)
             )
             mock_ren = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.rename_pane", return_value=True)
+                mock.patch("panemog.mouse_actions.rename_pane", return_value=True)
             )
 
-            res = zoom_pane_at(cfg, col=10, row=5, title="mogmux | Tab #1")
+            res = zoom_pane_at(cfg, col=10, row=5, title="panemog | Tab #1")
 
         self.assertTrue(res["ok"])
         self.assertEqual(res["action"], "zoom-at")
-        self.assertEqual(res["session"], "mogmux")
+        self.assertEqual(res["session"], "panemog")
         self.assertEqual(res["pane_id"], "terminal_1")
         self.assertTrue(res["focused"])
         self.assertTrue(res["toggled"])
@@ -274,13 +274,13 @@ class ZoomPaneAtTests(MouseActionsTestBase):
         self.assertEqual(
             calls,
             [
-                ("focus", ("mogmux", "terminal_1")),
-                ("toggle", ("mogmux", "terminal_1")),
+                ("focus", ("panemog", "terminal_1")),
+                ("toggle", ("panemog", "terminal_1")),
             ],
         )
         mock_vis.assert_called_once_with(
             cfg,
-            "mogmux",
+            "panemog",
             "terminal_1",
             "done",
             active=False,
@@ -288,8 +288,8 @@ class ZoomPaneAtTests(MouseActionsTestBase):
             status="idle",
         )
         mock_ren.assert_called_once()
-        with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False):
-            st_after = load_pane_state("mogmux", "1")
+        with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False):
+            st_after = load_pane_state("panemog", "1")
         self.assertNotIn("flash_token", st_after)
         self.assertNotIn("flash_mode", st_after)
         self.assertNotIn("focus_source", st_after)
@@ -315,7 +315,7 @@ class ZoomPaneAtTests(MouseActionsTestBase):
             tmp = self._isolated_env(stack)
             cfg = load_config(tmp / "missing.toml")
             save_pane_state(
-                "mogmux",
+                "panemog",
                 "terminal_5",
                 {
                     "pane_id": "terminal_5",
@@ -327,23 +327,23 @@ class ZoomPaneAtTests(MouseActionsTestBase):
                 },
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=fullscreen_panes)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=fullscreen_panes)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.focus_pane_id", return_value=True)
+                mock.patch("panemog.mouse_actions.focus_pane_id", return_value=True)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.toggle_fullscreen", return_value=True)
+                mock.patch("panemog.mouse_actions.toggle_fullscreen", return_value=True)
             )
             mock_vis = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.apply_attention_visual")
+                mock.patch("panemog.mouse_actions.apply_attention_visual")
             )
 
-            res = zoom_pane_at(cfg, session="mogmux", col=20, row=10)
-            st_after = load_pane_state("mogmux", "terminal_5")
+            res = zoom_pane_at(cfg, session="panemog", col=20, row=10)
+            st_after = load_pane_state("panemog", "terminal_5")
 
         self.assertTrue(res["ok"])
         self.assertTrue(res["was_fullscreen"])
@@ -358,24 +358,24 @@ class ZoomPaneAtTests(MouseActionsTestBase):
             tmp = self._isolated_env(stack)
             cfg = load_config(tmp / "missing.toml")
             save_pane_state(
-                "mogmux",
+                "panemog",
                 "1",
                 {"pane_id": "1", "flash_token": "tok", "flash_mode": "done"},
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
             mock_focus = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.focus_pane_id")
+                mock.patch("panemog.mouse_actions.focus_pane_id")
             )
             mock_toggle = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.toggle_fullscreen")
+                mock.patch("panemog.mouse_actions.toggle_fullscreen")
             )
 
-            dry = zoom_pane_at(cfg, session="mogmux", col=10, row=5, dry_run=True)
+            dry = zoom_pane_at(cfg, session="panemog", col=10, row=5, dry_run=True)
             self.assertTrue(dry["ok"])
             self.assertTrue(dry["dry_run"])
             self.assertFalse(dry["focused"])
@@ -383,16 +383,16 @@ class ZoomPaneAtTests(MouseActionsTestBase):
             self.assertFalse(dry["attention_cleared"])
             mock_focus.assert_not_called()
             mock_toggle.assert_not_called()
-            self.assertEqual(load_pane_state("mogmux", "1").get("flash_mode"), "done")
+            self.assertEqual(load_pane_state("panemog", "1").get("flash_mode"), "done")
 
             # Missing cell
-            miss = zoom_pane_at(cfg, session="mogmux", col=999, row=999)
+            miss = zoom_pane_at(cfg, session="panemog", col=999, row=999)
             self.assertFalse(miss["ok"])
             self.assertIn("No pane found", miss["error"])
 
             # focus_pane_id failure skips toggle_fullscreen
             mock_focus.return_value = False
-            fail_focus = zoom_pane_at(cfg, session="mogmux", col=10, row=5)
+            fail_focus = zoom_pane_at(cfg, session="panemog", col=10, row=5)
             self.assertFalse(fail_focus["ok"])
             self.assertFalse(fail_focus["focused"])
             mock_toggle.assert_not_called()
@@ -400,7 +400,7 @@ class ZoomPaneAtTests(MouseActionsTestBase):
             # toggle_fullscreen failure
             mock_focus.return_value = True
             mock_toggle.return_value = False
-            fail_toggle = zoom_pane_at(cfg, session="mogmux", col=10, row=5)
+            fail_toggle = zoom_pane_at(cfg, session="panemog", col=10, row=5)
             self.assertFalse(fail_toggle["ok"])
             self.assertTrue(fail_toggle["focused"])
             self.assertFalse(fail_toggle["toggled"])
@@ -410,23 +410,23 @@ class ZoomPaneAtTests(MouseActionsTestBase):
             tmp = self._isolated_env(stack)
             missing_cfg = str(tmp / "missing.toml")
             mock_lp = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
             # 160x48 cells across 1600x480pt (10x10pt cells) -> cursor (850, 50) hits col=85, row=5 (pane 2)
             stack.enter_context(
                 mock.patch(
-                    "mogmux.mouse_actions.get_macos_mouse_and_window",
+                    "panemog.mouse_actions.get_macos_mouse_and_window",
                     return_value=((850.0, 50.0), (0.0, 0.0, 1600.0, 480.0)),
                 )
             )
             mock_focus = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.focus_pane_id", return_value=True)
+                mock.patch("panemog.mouse_actions.focus_pane_id", return_value=True)
             )
             mock_toggle = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.toggle_fullscreen", return_value=True)
+                mock.patch("panemog.mouse_actions.toggle_fullscreen", return_value=True)
             )
 
             out = io.StringIO()
@@ -459,7 +459,7 @@ class ZoomPaneAtTests(MouseActionsTestBase):
 
         # Arg validation errors remain deterministic even if Divergence 3D sentinel is active
         err = io.StringIO()
-        with mock.patch("mogmux.divergence_zoom.is_diverge_3d_active", return_value=True), redirect_stderr(err):
+        with mock.patch("panemog.divergence_zoom.is_diverge_3d_active", return_value=True), redirect_stderr(err):
             rc_conflict = cmd_zoom_at(
                 argparse.Namespace(from_cursor=True, col=1, row=1, config=missing_cfg)
             )
@@ -468,8 +468,8 @@ class ZoomPaneAtTests(MouseActionsTestBase):
         self.assertEqual(rc_missing, 2)
 
         with (
-            mock.patch("mogmux.divergence_zoom.is_diverge_3d_active", return_value=True),
-            mock.patch("mogmux.mouse_actions.zoom_pane_at") as mock_zpa,
+            mock.patch("panemog.divergence_zoom.is_diverge_3d_active", return_value=True),
+            mock.patch("panemog.mouse_actions.zoom_pane_at") as mock_zpa,
         ):
             rc_suppressed = cmd_zoom_at(argparse.Namespace(col=1, row=1, config=missing_cfg))
         self.assertEqual(rc_suppressed, 0)
@@ -482,7 +482,7 @@ class ClonePaneAtTests(MouseActionsTestBase):
             tmp = self._isolated_env(stack)
             cfg = load_config(tmp / "missing.toml")
             save_pane_state(
-                "mogmux",
+                "panemog",
                 "1",
                 {
                     "pane_id": "1",
@@ -492,22 +492,22 @@ class ClonePaneAtTests(MouseActionsTestBase):
                 },
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.new_pane", return_value=(True, "terminal_11"))
+                mock.patch("panemog.mouse_actions.new_pane", return_value=(True, "terminal_11"))
             )
 
             # Pane 1 has saved state overriding agent/cwd; 3 tiled panes in tab 0 -> slot 4
             res1 = clone_pane_at(
                 cfg,
-                session="mogmux",
+                session="panemog",
                 col=10,
                 row=5,
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
             )
             self.assertTrue(res1["ok"])
             self.assertTrue(res1["spawned"])
@@ -517,7 +517,7 @@ class ClonePaneAtTests(MouseActionsTestBase):
             self.assertEqual(res1["cwd"], "/tmp/state-override")
             self.assertEqual(res1["slot"], 4)
             mock_new.assert_called_once_with(
-                "mogmux",
+                "panemog",
                 [
                     "/usr/local/bin/mog",
                     "_pane",
@@ -537,16 +537,16 @@ class ClonePaneAtTests(MouseActionsTestBase):
             mock_new.reset_mock()
             res3 = clone_pane_at(
                 cfg,
-                session="mogmux",
+                session="panemog",
                 col=10,
                 row=30,
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
             )
             self.assertTrue(res3["ok"])
             self.assertEqual(res3["agent"], "codex")
             self.assertEqual(res3["cwd"], "/tmp/My Repo")
             mock_new.assert_called_once_with(
-                "mogmux",
+                "panemog",
                 [
                     "/usr/local/bin/mog",
                     "_pane",
@@ -567,13 +567,13 @@ class ClonePaneAtTests(MouseActionsTestBase):
             tmp = self._isolated_env(stack)
             cfg = load_config(tmp / "missing.toml")
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
-            stack.enter_context(mock.patch("mogmux.zellij.find_zellij", return_value=None))
-            mock_new = stack.enter_context(mock.patch("mogmux.mouse_actions.new_pane"))
+            stack.enter_context(mock.patch("panemog.zellij.find_zellij", return_value=None))
+            mock_new = stack.enter_context(mock.patch("panemog.mouse_actions.new_pane"))
 
             dry = clone_pane_at(
                 cfg,
@@ -581,7 +581,7 @@ class ClonePaneAtTests(MouseActionsTestBase):
                 col=10,
                 row=5,
                 dry_run=True,
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
             )
             self.assertTrue(dry["ok"])
             self.assertFalse(dry["spawned"])
@@ -626,13 +626,13 @@ class ClonePaneAtTests(MouseActionsTestBase):
             tmp = self._isolated_env(stack)
             missing_cfg = str(tmp / "missing.toml")
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.new_pane", return_value=(True, "terminal_12"))
+                mock.patch("panemog.mouse_actions.new_pane", return_value=(True, "terminal_12"))
             )
             mock_bal = mock.Mock(return_value=0)
 
@@ -646,7 +646,7 @@ class ClonePaneAtTests(MouseActionsTestBase):
                         json=True,
                         config=missing_cfg,
                     ),
-                    mogmux_bin="/usr/local/bin/mog",
+                    panemog_bin="/usr/local/bin/mog",
                     balance_fn=mock_bal,
                 )
             self.assertEqual(rc, 0)
@@ -668,7 +668,7 @@ class ClonePaneAtTests(MouseActionsTestBase):
                         no_balance=True,
                         config=missing_cfg,
                     ),
-                    mogmux_bin="/usr/local/bin/mog",
+                    panemog_bin="/usr/local/bin/mog",
                     balance_fn=mock_bal,
                 )
             self.assertEqual(rc_nb, 0)
@@ -679,7 +679,7 @@ class ClonePaneAtTests(MouseActionsTestBase):
             # --from-cursor + --agent + --floating + cross-module mouse_clear patch
             stack.enter_context(
                 mock.patch(
-                    "mogmux.mouse_clear.get_macos_mouse_and_window",
+                    "panemog.mouse_clear.get_macos_mouse_and_window",
                     return_value=((50.0, 50.0), (0.0, 0.0, 1600.0, 480.0)),
                 )
             )
@@ -700,7 +700,7 @@ class ClonePaneAtTests(MouseActionsTestBase):
                         floating=True,
                         config=missing_cfg,
                     ),
-                    mogmux_bin="/usr/local/bin/mog",
+                    panemog_bin="/usr/local/bin/mog",
                     balance_fn=mock_bal,
                 )
             self.assertEqual(rc_fc, 0)
@@ -749,26 +749,26 @@ class ClonePaneAtTests(MouseActionsTestBase):
             tmp = self._isolated_env(stack)
             cfg = load_config(tmp / "missing.toml")
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=direct_panes)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=direct_panes)
             )
             stack.enter_context(
                 mock.patch(
-                    "mogmux.mouse_actions.list_tabs",
+                    "panemog.mouse_actions.list_tabs",
                     return_value=[{"tab_id": 2, "active": True, "are_floating_panes_visible": False}],
                 )
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.os.getcwd", return_value="/tmp/fallback-dir")
+                mock.patch("panemog.mouse_actions.os.getcwd", return_value="/tmp/fallback-dir")
             )
             stack.enter_context(
-                mock.patch("mogmux.clone_swap.os.getcwd", return_value="/tmp/fallback-dir")
+                mock.patch("panemog.clone_swap.os.getcwd", return_value="/tmp/fallback-dir")
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.mouse_actions.new_pane", return_value=(True, "terminal_20"))
+                mock.patch("panemog.mouse_actions.new_pane", return_value=(True, "terminal_20"))
             )
 
             res_direct = clone_pane_at(
-                cfg, session="mogmux", col=10, row=5, mogmux_bin="/usr/local/bin/mog"
+                cfg, session="panemog", col=10, row=5, panemog_bin="/usr/local/bin/mog"
             )
             self.assertTrue(res_direct["ok"])
             self.assertEqual(res_direct["agent"], "claude")
@@ -776,7 +776,7 @@ class ClonePaneAtTests(MouseActionsTestBase):
             self.assertEqual(res_direct["slot"], 3)
 
             res_shell = clone_pane_at(
-                cfg, session="mogmux", col=90, row=5, mogmux_bin="/usr/local/bin/mog"
+                cfg, session="panemog", col=90, row=5, panemog_bin="/usr/local/bin/mog"
             )
             self.assertTrue(res_shell["ok"])
             self.assertEqual(res_shell["agent"], "agy")
@@ -789,32 +789,32 @@ class ClonePaneAtTests(MouseActionsTestBase):
             missing_cfg = str(tmp / "missing.toml")
             cfg = load_config(tmp / "missing.toml")
             save_pane_state(
-                "mogmux",
+                "panemog",
                 "1",
                 {"pane_id": "1", "agent": "claude", "status": "idle", "flash_mode": "done"},
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_panes", return_value=SAMPLE_PANES)
+                mock.patch("panemog.mouse_actions.list_panes", return_value=SAMPLE_PANES)
             )
             stack.enter_context(
-                mock.patch("mogmux.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
+                mock.patch("panemog.mouse_actions.list_tabs", return_value=SAMPLE_TABS)
             )
             stack.enter_context(
-                mock.patch("mogmux.zellij.focus_pane_id", return_value=True)
+                mock.patch("panemog.zellij.focus_pane_id", return_value=True)
             )
             stack.enter_context(
-                mock.patch("mogmux.zellij.toggle_fullscreen", return_value=True)
+                mock.patch("panemog.zellij.toggle_fullscreen", return_value=True)
             )
             # Even if visual/rename fail with RuntimeError, zoom succeeds
             stack.enter_context(
                 mock.patch(
-                    "mogmux.mouse_actions.apply_attention_visual",
+                    "panemog.mouse_actions.apply_attention_visual",
                     side_effect=RuntimeError("no zellij"),
                 )
             )
             stack.enter_context(
                 mock.patch(
-                    "mogmux.mouse_actions.rename_pane",
+                    "panemog.mouse_actions.rename_pane",
                     side_effect=RuntimeError("no zellij"),
                 )
             )
@@ -838,11 +838,11 @@ class ClonePaneAtTests(MouseActionsTestBase):
             # RuntimeError from list_panes surfaces cleanly
             stack.enter_context(
                 mock.patch(
-                    "mogmux.mouse_actions.list_panes",
+                    "panemog.mouse_actions.list_panes",
                     side_effect=RuntimeError("zellij missing"),
                 )
             )
-            err_res = zoom_pane_at(cfg, session="mogmux", col=10, row=5)
+            err_res = zoom_pane_at(cfg, session="panemog", col=10, row=5)
             self.assertFalse(err_res["ok"])
             self.assertIn("zellij missing", err_res["error"])
 
@@ -889,7 +889,7 @@ class WeztermMultiBindingLuaTests(unittest.TestCase):
             self.assertFalse(changed_again)
             self.assertEqual(lua_path.read_text(encoding="utf-8"), content)
 
-            # Remove leaves base config intact without mogmux block
+            # Remove leaves base config intact without panemog block
             removed, _ = setup_wezterm_config(lua_path, remove=True)
             self.assertTrue(removed)
             after_remove = lua_path.read_text(encoding="utf-8")
@@ -936,7 +936,7 @@ local fake_window = {{
 local zellij_pane = {{
   get_foreground_process_name = function() return "/opt/homebrew/bin/zellij" end,
   get_dimensions = function() return {{ cols = 160, viewport_rows = 48, pixel_width = 3200, pixel_height = 1760 }} end,
-  get_title = function() return "mogmux | Tab #1" end,
+  get_title = function() return "panemog | Tab #1" end,
 }}
 local diverge_pane = {{
   get_foreground_process_name = function() return "/opt/homebrew/bin/zellij" end,
@@ -999,9 +999,9 @@ end
             self.assertEqual(
                 proc.stdout.strip().splitlines(),
                 [
-                    "1:clear-at:--from-cursor:mogmux | Tab #1",
-                    "2:zoom-at:--from-cursor:mogmux | Tab #1",
-                    "3:clone-at:--from-cursor:mogmux | Tab #1",
+                    "1:clear-at:--from-cursor:panemog | Tab #1",
+                    "2:zoom-at:--from-cursor:panemog | Tab #1",
+                    "3:clone-at:--from-cursor:panemog | Tab #1",
                 ],
             )
 

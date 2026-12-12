@@ -8,19 +8,19 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, format_pane_title, load_config
-from mogmux.flasher import run_flasher
-from mogmux.hooks import handle_hook
-from mogmux.state import load_pane_state, save_pane_state
-from mogmux.timing import (
+from panemog.cli import main
+from panemog.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, format_pane_title, load_config
+from panemog.flasher import run_flasher
+from panemog.hooks import handle_hook
+from panemog.state import load_pane_state, save_pane_state
+from panemog.timing import (
     format_elapsed,
     is_stalled,
     send_macos_notification,
     status_age_seconds,
     transition_status,
 )
-from mogmux.watcher import apply_fresh_state
+from panemog.watcher import apply_fresh_state
 
 
 class TimingUnitTests(unittest.TestCase):
@@ -171,15 +171,15 @@ class TimingUnitTests(unittest.TestCase):
 
     def test_send_macos_notification(self) -> None:
         with (
-            mock.patch("mogmux.timing.sys.platform", "linux"),
-            mock.patch("mogmux.timing.subprocess.run") as mock_run,
+            mock.patch("panemog.timing.sys.platform", "linux"),
+            mock.patch("panemog.timing.subprocess.run") as mock_run,
         ):
-            self.assertFalse(send_macos_notification("mogmux: waiting", "claude: task"))
+            self.assertFalse(send_macos_notification("panemog: waiting", "claude: task"))
             mock_run.assert_not_called()
 
         with (
-            mock.patch("mogmux.timing.sys.platform", "darwin"),
-            mock.patch("mogmux.timing.subprocess.run") as mock_run,
+            mock.patch("panemog.timing.sys.platform", "darwin"),
+            mock.patch("panemog.timing.subprocess.run") as mock_run,
         ):
             mock_run.return_value = mock.Mock(returncode=0)
             ok = send_macos_notification('mog "alert"', 'claude: fix \\ "bug"\nnow')
@@ -198,22 +198,22 @@ class TimingIntegrationTests(unittest.TestCase):
     def test_hooks_preserve_status_since_across_same_status_and_reset_on_change(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "10",
-                "ZELLIJ_SESSION_NAME": "mogmux",
+                "ZELLIJ_SESSION_NAME": "panemog",
             }
             fake_now = [1000.0]
 
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.hooks.apply_pane_appearance"),
-                mock.patch("mogmux.watcher.apply_pane_appearance"),
-                mock.patch("mogmux.hooks._spawn_worker"),
-                mock.patch("mogmux.hooks._spawn_flasher"),
-                mock.patch("mogmux.hooks._ensure_watcher"),
-                mock.patch("mogmux.hooks.pane_focus_state", return_value="focused"),
-                mock.patch("mogmux.hooks.time.time", side_effect=lambda: fake_now[0]),
-                mock.patch("mogmux.watcher.time.time", side_effect=lambda: fake_now[0]),
+                mock.patch("panemog.hooks.apply_pane_appearance"),
+                mock.patch("panemog.watcher.apply_pane_appearance"),
+                mock.patch("panemog.hooks._spawn_worker"),
+                mock.patch("panemog.hooks._spawn_flasher"),
+                mock.patch("panemog.hooks._ensure_watcher"),
+                mock.patch("panemog.hooks.pane_focus_state", return_value="focused"),
+                mock.patch("panemog.hooks.time.time", side_effect=lambda: fake_now[0]),
+                mock.patch("panemog.watcher.time.time", side_effect=lambda: fake_now[0]),
                 redirect_stdout(io.StringIO()),
             ):
                 # 1. Start working at t=1000
@@ -230,7 +230,7 @@ class TimingIntegrationTests(unittest.TestCase):
                     ),
                 ):
                     handle_hook("claude", "UserPromptSubmit")
-                st = load_pane_state("mogmux", "10")
+                st = load_pane_state("panemog", "10")
                 self.assertEqual(st["status"], "working")
                 self.assertEqual(st["status_since"], 1000.0)
 
@@ -249,7 +249,7 @@ class TimingIntegrationTests(unittest.TestCase):
                     ),
                 ):
                     handle_hook("claude", "UserPromptSubmit")
-                st = load_pane_state("mogmux", "10")
+                st = load_pane_state("panemog", "10")
                 self.assertEqual(st["status"], "working")
                 self.assertEqual(st["status_since"], 1000.0)
                 self.assertEqual(st["updated"], 1120.0)
@@ -258,7 +258,7 @@ class TimingIntegrationTests(unittest.TestCase):
                 fake_now[0] = 1200.0
                 with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
                     handle_hook("claude", "PermissionRequest")
-                st = load_pane_state("mogmux", "10")
+                st = load_pane_state("panemog", "10")
                 self.assertEqual(st["status"], "waiting")
                 self.assertEqual(st["status_since"], 1200.0)
 
@@ -273,7 +273,7 @@ class TimingIntegrationTests(unittest.TestCase):
                     ),
                 ):
                     handle_hook("claude", "Notification")
-                st = load_pane_state("mogmux", "10")
+                st = load_pane_state("panemog", "10")
                 self.assertEqual(st["status"], "waiting")
                 self.assertEqual(st["status_since"], 1200.0)
 
@@ -281,7 +281,7 @@ class TimingIntegrationTests(unittest.TestCase):
                 fake_now[0] = 1250.0
                 with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
                     handle_hook("claude", "PreToolUse")
-                st = load_pane_state("mogmux", "10")
+                st = load_pane_state("panemog", "10")
                 self.assertEqual(st["status"], "working")
                 self.assertEqual(st["status_since"], 1250.0)
 
@@ -289,31 +289,31 @@ class TimingIntegrationTests(unittest.TestCase):
                 fake_now[0] = 1300.0
                 with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"}))):
                     handle_hook("claude", "Stop")
-                st = load_pane_state("mogmux", "10")
+                st = load_pane_state("panemog", "10")
                 self.assertEqual(st["status"], "idle")
                 self.assertEqual(st["status_since"], 1300.0)
 
                 # 7. apply_fresh_state at t=1400 -> fresh, status_since=1400.0
                 fake_now[0] = 1400.0
                 cfg = load_config(Path("/nonexistent/missing.toml"))
-                fresh_st = apply_fresh_state(cfg, "mogmux", "10", "claude", session_id="s1")
+                fresh_st = apply_fresh_state(cfg, "panemog", "10", "claude", session_id="s1")
                 self.assertEqual(fresh_st["status"], "fresh")
                 self.assertEqual(fresh_st["status_since"], 1400.0)
 
     def test_agy_hooks_preserve_status_since_on_repeated_working(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "11",
-                "ZELLIJ_SESSION_NAME": "mogmux",
+                "ZELLIJ_SESSION_NAME": "panemog",
             }
             fake_now = [2000.0]
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.hooks.apply_pane_appearance"),
-                mock.patch("mogmux.hooks._spawn_worker"),
-                mock.patch("mogmux.hooks._ensure_watcher"),
-                mock.patch("mogmux.hooks.time.time", side_effect=lambda: fake_now[0]),
+                mock.patch("panemog.hooks.apply_pane_appearance"),
+                mock.patch("panemog.hooks._spawn_worker"),
+                mock.patch("panemog.hooks._ensure_watcher"),
+                mock.patch("panemog.hooks.time.time", side_effect=lambda: fake_now[0]),
                 redirect_stdout(io.StringIO()),
             ):
                 with mock.patch(
@@ -331,7 +331,7 @@ class TimingIntegrationTests(unittest.TestCase):
                     ),
                 ):
                     handle_hook("agy")
-                st = load_pane_state("mogmux", "11")
+                st = load_pane_state("panemog", "11")
                 self.assertEqual(st["status_since"], 2000.0)
 
                 fake_now[0] = 2090.0
@@ -350,7 +350,7 @@ class TimingIntegrationTests(unittest.TestCase):
                     ),
                 ):
                     handle_hook("agy")
-                st2 = load_pane_state("mogmux", "11")
+                st2 = load_pane_state("panemog", "11")
                 self.assertEqual(st2["status_since"], 2000.0)
                 self.assertEqual(st2["updated"], 2090.0)
 
@@ -365,16 +365,16 @@ class TimingIntegrationTests(unittest.TestCase):
                 "stall_seconds = 50.0\n",
                 encoding="utf-8",
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # Start wall-clock timestamp at 1000.0
                 wall_now = [1000.0]
                 mono_now = [0.0]
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "5",
                     {
                         "pane_id": "5",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "status_since": 1000.0,
@@ -390,19 +390,19 @@ class TimingIntegrationTests(unittest.TestCase):
                     wall_now[0] += sec
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
-                    mock.patch("mogmux.flasher.apply_attention_visual", return_value=True),
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("panemog.flasher.apply_attention_visual", return_value=True),
                     mock.patch(
-                        "mogmux.flasher.rename_pane",
+                        "panemog.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
                     mock.patch(
-                        "mogmux.flasher.send_macos_notification", return_value=True
+                        "panemog.flasher.send_macos_notification", return_value=True
                     ) as mock_notify,
-                    mock.patch("mogmux.timing.time.time", side_effect=lambda: wall_now[0]),
+                    mock.patch("panemog.timing.time.time", side_effect=lambda: wall_now[0]),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "5",
                         "tok-notify",
                         mode="waiting",
@@ -412,7 +412,7 @@ class TimingIntegrationTests(unittest.TestCase):
                     )
 
                 mock_notify.assert_called_once_with(
-                    "mogmux: waiting", "claude: approve bash"
+                    "panemog: waiting", "claude: approve bash"
                 )
                 # Ticks: 0(flash), 10(rest), 20(flash), 30(rest+notify), 40(flash), 50(rest stalled), 60(timeout stalled)
                 self.assertEqual(
@@ -438,13 +438,13 @@ class TimingIntegrationTests(unittest.TestCase):
                 "notify_on_waiting_seconds = 0\n",
                 encoding="utf-8",
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "6",
                     {
                         "pane_id": "6",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "waiting",
                         "status_since": 1000.0,
@@ -455,13 +455,13 @@ class TimingIntegrationTests(unittest.TestCase):
                 )
                 t = [0.0]
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
-                    mock.patch("mogmux.flasher.apply_attention_visual", return_value=True),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
-                    mock.patch("mogmux.flasher.send_macos_notification") as mock_notify,
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("panemog.flasher.apply_attention_visual", return_value=True),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.flasher.send_macos_notification") as mock_notify,
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "6",
                         "tok-0",
                         mode="waiting",
@@ -480,11 +480,11 @@ class TimingIntegrationTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "6",
                     {
                         "pane_id": "6",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "idle",
                         "status_since": 1000.0,
@@ -495,13 +495,13 @@ class TimingIntegrationTests(unittest.TestCase):
                 )
                 t[0] = 0.0
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
-                    mock.patch("mogmux.flasher.apply_attention_visual", return_value=True),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
-                    mock.patch("mogmux.flasher.send_macos_notification") as mock_notify,
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("panemog.flasher.apply_attention_visual", return_value=True),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.flasher.send_macos_notification") as mock_notify,
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "6",
                         "tok-done",
                         mode="done",
@@ -514,13 +514,13 @@ class TimingIntegrationTests(unittest.TestCase):
     def test_cmd_status_shows_age_column_stalled_indicator_and_json_fields(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             now = 2_000_000.0
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {
                         "pane_id": "1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "working",
                         "status_since": now - 45,
@@ -529,11 +529,11 @@ class TimingIntegrationTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "2",
                     {
                         "pane_id": "2",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "status_since": now - 360,
@@ -549,11 +549,11 @@ class TimingIntegrationTests(unittest.TestCase):
 
                 text_buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.cli.list_panes", return_value=panes),
-                    mock.patch("mogmux.cli.time.time", return_value=now),
+                    mock.patch("panemog.cli.list_panes", return_value=panes),
+                    mock.patch("panemog.cli.time.time", return_value=now),
                     redirect_stdout(text_buf),
                 ):
-                    rc = main(["status", "-s", "mogmux", "--config", "/nonexistent.toml"])
+                    rc = main(["status", "-s", "panemog", "--config", "/nonexistent.toml"])
                 self.assertEqual(rc, 0)
                 text_out = text_buf.getvalue()
                 self.assertIn("AGE", text_out)
@@ -563,12 +563,12 @@ class TimingIntegrationTests(unittest.TestCase):
 
                 json_buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.cli.list_panes", return_value=panes),
-                    mock.patch("mogmux.cli.time.time", return_value=now),
+                    mock.patch("panemog.cli.list_panes", return_value=panes),
+                    mock.patch("panemog.cli.time.time", return_value=now),
                     redirect_stdout(json_buf),
                 ):
                     rc2 = main(
-                        ["status", "-s", "mogmux", "--json", "--config", "/nonexistent.toml"]
+                        ["status", "-s", "panemog", "--json", "--config", "/nonexistent.toml"]
                     )
                 self.assertEqual(rc2, 0)
                 payload = json.loads(json_buf.getvalue())
@@ -598,16 +598,16 @@ class TimingIntegrationTests(unittest.TestCase):
             }
         ]
         with (
-            mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-            mock.patch("mogmux.cli.list_panes", return_value=panes),
-            mock.patch("mogmux.cli.list_pane_states", return_value=states),
-            mock.patch("mogmux.cli.sync_agy_clears"),
-            mock.patch("mogmux.cli.ensure_agy_watcher"),
-            mock.patch("mogmux.cli.apply_pane_appearance") as mock_apply,
-            mock.patch("mogmux.timing.time.time", return_value=now),
+            mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+            mock.patch("panemog.cli.list_panes", return_value=panes),
+            mock.patch("panemog.cli.list_pane_states", return_value=states),
+            mock.patch("panemog.cli.sync_agy_clears"),
+            mock.patch("panemog.cli.ensure_agy_watcher"),
+            mock.patch("panemog.cli.apply_pane_appearance") as mock_apply,
+            mock.patch("panemog.timing.time.time", return_value=now),
             redirect_stdout(io.StringIO()),
         ):
-            rc = main(["refresh", "-s", "mogmux", "--config", "/nonexistent.toml"])
+            rc = main(["refresh", "-s", "panemog", "--config", "/nonexistent.toml"])
         self.assertEqual(rc, 0)
         self.assertTrue(mock_apply.call_args.kwargs["stalled"])
 

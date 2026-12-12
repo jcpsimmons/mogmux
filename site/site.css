@@ -1,4 +1,4 @@
-/* mogmux.pdl.wtf: a vim buffer inside a Zellij session.
+/* panemog.pdl.wtf: a vim buffer inside a Zellij session.
    Bitmap type for the terminal chrome, a readable sans for prose,
    and color only where the product itself uses it (agent badges, attention states). */
 @font-face {
@@ -737,7 +737,7 @@ body.simple .hook + .pitch { font-size: 1.25rem; font-weight: 500; color: var(--
 .leaves code { font-family: var(--code); font-size: 0.875em; color: var(--text); }
 #why { margin-top: 4rem; }
 
-/* ---------- pony splash (rendered by mogmux's bundled ponysay) ---------- */
+/* ---------- pony splash (rendered by panemog's bundled ponysay) ---------- */
 .zsplash .zpony {
   margin: 0; font-family: var(--code); white-space: pre; color: var(--type);
   font-size: clamp(0.36rem, 0.62vw, 0.5rem); line-height: 1.0;

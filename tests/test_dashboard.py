@@ -9,9 +9,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import load_config
-from mogmux.dashboard import (
+from panemog.cli import main
+from panemog.config import load_config
+from panemog.dashboard import (
     _FOOTER_HINTS,
     _display_width,
     _format_age,
@@ -21,7 +21,7 @@ from mogmux.dashboard import (
     render_dashboard_lines,
     run_dashboard,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 class _FakeStdscr:
@@ -59,7 +59,7 @@ class _FakeStdscr:
 
 class DashboardUnitTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        self.cfg = load_config(Path("/nonexistent/panemog-config.toml"))
 
     def test_format_age(self) -> None:
         self.assertEqual(_format_age(None), "-")
@@ -122,7 +122,7 @@ class DashboardUnitTests(unittest.TestCase):
         ]
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
                     "grid",
                     "0",
@@ -144,7 +144,7 @@ class DashboardUnitTests(unittest.TestCase):
                         "agent": "claude",
                         "status": "waiting",
                         "title": "approve bash",
-                        "cwd": "/Users/dev/repos/mogmux",
+                        "cwd": "/Users/dev/repos/panemog",
                         "last_prompt": "run unit tests",
                         "updated": now - 180,
                     },
@@ -161,7 +161,7 @@ class DashboardUnitTests(unittest.TestCase):
                         "updated": now + 5,  # minor clock skew -> 0s
                     },
                 )
-                with mock.patch("mogmux.dashboard.list_panes", return_value=panes):
+                with mock.patch("panemog.dashboard.list_panes", return_value=panes):
                     rows = collect_dashboard_rows("grid", self.cfg, now=now)
 
         # Reading order: (y=0,x=0)->0, (y=0,x=100)->1, (y=40,x=0)->3, (y=40,x=100)->2
@@ -196,7 +196,7 @@ class DashboardUnitTests(unittest.TestCase):
     def test_collect_dashboard_rows_falls_back_to_saved_states_sorted_by_pane_id(self) -> None:
         now = 1_700_000_000.0
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 for pid in ("10", "2", "1"):
                     save_pane_state(
                         "offline",
@@ -209,7 +209,7 @@ class DashboardUnitTests(unittest.TestCase):
                             "updated": now - 3600,
                         },
                     )
-                with mock.patch("mogmux.dashboard.list_panes", return_value=[]):
+                with mock.patch("panemog.dashboard.list_panes", return_value=[]):
                     rows = collect_dashboard_rows("offline", self.cfg, now=now)
 
         self.assertEqual([r["pane_id"] for r in rows], ["1", "2", "10"])
@@ -217,8 +217,8 @@ class DashboardUnitTests(unittest.TestCase):
 
     def test_collect_dashboard_rows_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                with mock.patch("mogmux.dashboard.list_panes", return_value=[]):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                with mock.patch("panemog.dashboard.list_panes", return_value=[]):
                     rows = collect_dashboard_rows("empty", self.cfg, now=1000.0)
         self.assertEqual(rows, [])
 
@@ -241,7 +241,7 @@ class DashboardUnitTests(unittest.TestCase):
                 "agent": "agy",
                 "status": "working",
                 "title": "add dashboard tests",
-                "cwd": "/Users/dev/work/mogmux",
+                "cwd": "/Users/dev/work/panemog",
                 "last_prompt": "implement curses top",
                 "is_focused": True,
                 "age_str": "4m",
@@ -279,7 +279,7 @@ class DashboardUnitTests(unittest.TestCase):
         )
         self.assertEqual(
             lines[0],
-            "mogmux · mygrid · 4 panes (1 waiting, 1 working, 1 idle, 1 fresh)",
+            "panemog · mygrid · 4 panes (1 waiting, 1 working, 1 idle, 1 fresh)",
         )
         # Rows are at indices 2..5
         self.assertTrue(lines[2].startswith("  1 "))
@@ -289,7 +289,7 @@ class DashboardUnitTests(unittest.TestCase):
 
         self.assertTrue(lines[3].startswith("> 2 *"))
         self.assertIn("🔵 ●", lines[3])
-        self.assertIn("mogmux", lines[3])
+        self.assertIn("panemog", lines[3])
         self.assertIn("implement curses top", lines[3])
 
         self.assertTrue(lines[4].startswith("  3 "))
@@ -313,7 +313,7 @@ class DashboardUnitTests(unittest.TestCase):
         lines = render_dashboard_lines("idle-sess", [], width=80)
         self.assertEqual(
             lines[0],
-            "mogmux · idle-sess · 0 panes (0 waiting, 0 working, 0 idle, 0 fresh)",
+            "panemog · idle-sess · 0 panes (0 waiting, 0 working, 0 idle, 0 fresh)",
         )
         self.assertIn("No panes found.", "\n".join(lines))
         self.assertEqual(lines[-1], _FOOTER_HINTS)
@@ -323,9 +323,9 @@ class DashboardUnitTests(unittest.TestCase):
             {"id": 0, "is_plugin": False, "is_suppressed": False, "is_focused": True, "pane_x": 0, "pane_y": 0}
         ]
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "0",
                     {
                         "pane_id": "0",
@@ -338,24 +338,24 @@ class DashboardUnitTests(unittest.TestCase):
                 )
                 buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.dashboard.list_panes", return_value=panes),
-                    mock.patch("mogmux.dashboard.curses.wrapper") as mock_curses,
+                    mock.patch("panemog.dashboard.list_panes", return_value=panes),
+                    mock.patch("panemog.dashboard.curses.wrapper") as mock_curses,
                     redirect_stdout(buf),
                 ):
-                    rc = run_dashboard("mogmux", self.cfg, once=True)
+                    rc = run_dashboard("panemog", self.cfg, once=True)
 
         self.assertEqual(rc, 0)
         mock_curses.assert_not_called()
         out = buf.getvalue()
-        self.assertIn("mogmux · mogmux · 1 panes (0 waiting, 1 working, 0 idle, 0 fresh)", out)
+        self.assertIn("panemog · panemog · 1 panes (0 waiting, 1 working, 0 idle, 0 fresh)", out)
         self.assertIn("build top", out)
 
         # Also falls back to snapshot when stdin/stdout are not TTYs even if once=False.
         buf2 = io.StringIO()
         with (
-            mock.patch("mogmux.dashboard.list_panes", return_value=[]),
-            mock.patch("mogmux.dashboard.list_pane_states", return_value=[]),
-            mock.patch("mogmux.dashboard.curses.wrapper") as mock_curses2,
+            mock.patch("panemog.dashboard.list_panes", return_value=[]),
+            mock.patch("panemog.dashboard.list_pane_states", return_value=[]),
+            mock.patch("panemog.dashboard.curses.wrapper") as mock_curses2,
             redirect_stdout(buf2),
         ):
             rc2 = run_dashboard("empty", self.cfg, once=False)
@@ -401,13 +401,13 @@ class DashboardUnitTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.dashboard.collect_dashboard_rows", return_value=rows_data),
-            mock.patch("mogmux.dashboard.focus_pane_id", return_value=True) as mock_focus,
-            mock.patch("mogmux.dashboard.curses.curs_set"),
-            mock.patch("mogmux.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+            mock.patch("panemog.dashboard.collect_dashboard_rows", return_value=rows_data),
+            mock.patch("panemog.dashboard.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("panemog.dashboard.curses.curs_set"),
+            mock.patch("panemog.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
         ):
             rc = run_dashboard(
-                "mogmux",
+                "panemog",
                 self.cfg,
                 interval=0.5,
                 actions={"balance": bal_cb, "refresh": ref_cb},
@@ -418,7 +418,7 @@ class DashboardUnitTests(unittest.TestCase):
         self.assertTrue(stdscr.keypad_enabled)
         bal_cb.assert_called_once_with()
         ref_cb.assert_called_once_with()
-        mock_focus.assert_called_once_with("mogmux", "terminal_20")
+        mock_focus.assert_called_once_with("panemog", "terminal_20")
         rendered_all = "\n".join(line for frame in stdscr.frames for line in frame)
         self.assertIn("Balanced 2 panes -> 2", rendered_all)
         self.assertIn("Refreshed 2 panes", rendered_all)
@@ -428,15 +428,15 @@ class DashboardUnitTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.dashboard.collect_dashboard_rows", return_value=rows_data),
-            mock.patch("mogmux.dashboard.focus_pane_id", return_value=True) as mock_focus2,
-            mock.patch("mogmux.dashboard.curses.curs_set"),
-            mock.patch("mogmux.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr2)),
+            mock.patch("panemog.dashboard.collect_dashboard_rows", return_value=rows_data),
+            mock.patch("panemog.dashboard.focus_pane_id", return_value=True) as mock_focus2,
+            mock.patch("panemog.dashboard.curses.curs_set"),
+            mock.patch("panemog.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr2)),
         ):
-            rc2 = run_dashboard("mogmux", self.cfg, keep_open=True)
+            rc2 = run_dashboard("panemog", self.cfg, keep_open=True)
 
         self.assertEqual(rc2, 0)
-        mock_focus2.assert_called_once_with("mogmux", "terminal_10")
+        mock_focus2.assert_called_once_with("panemog", "terminal_10")
         rendered_all2 = "\n".join(line for frame in stdscr2.frames for line in frame)
         self.assertIn("No pane #9", rendered_all2)
         self.assertIn("Focused pane 1 (10)", rendered_all2)
@@ -444,7 +444,7 @@ class DashboardUnitTests(unittest.TestCase):
     def test_cli_top_and_status_watch_routing(self) -> None:
         panes = [{"id": 5, "is_plugin": False, "is_suppressed": False, "pane_x": 0, "pane_y": 0}]
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
                     "alpha",
                     "5",
@@ -459,28 +459,28 @@ class DashboardUnitTests(unittest.TestCase):
                 )
                 buf_top = io.StringIO()
                 with (
-                    mock.patch("mogmux.dashboard.list_panes", return_value=panes),
+                    mock.patch("panemog.dashboard.list_panes", return_value=panes),
                     redirect_stdout(buf_top),
                 ):
                     rc_top = main(["top", "-s", "alpha", "--once", "--config", "/nonexistent/c.toml"])
 
                 buf_top_prefix = io.StringIO()
                 with (
-                    mock.patch("mogmux.dashboard.list_panes", return_value=panes),
+                    mock.patch("panemog.dashboard.list_panes", return_value=panes),
                     redirect_stdout(buf_top_prefix),
                 ):
                     rc_prefix = main(["-s", "alpha", "top", "--once", "--config", "/nonexistent/c.toml"])
 
                 buf_status_watch = io.StringIO()
                 with (
-                    mock.patch("mogmux.dashboard.list_panes", return_value=panes),
+                    mock.patch("panemog.dashboard.list_panes", return_value=panes),
                     redirect_stdout(buf_status_watch),
                 ):
                     rc_sw = main(["status", "-s", "alpha", "--watch", "--once", "--config", "/nonexistent/c.toml"])
 
                 buf_status_json = io.StringIO()
                 with (
-                    mock.patch("mogmux.cli.list_panes", return_value=panes),
+                    mock.patch("panemog.cli.list_panes", return_value=panes),
                     redirect_stdout(buf_status_json),
                 ):
                     rc_sj = main(["status", "-s", "alpha", "--json", "--config", "/nonexistent/c.toml"])
@@ -491,7 +491,7 @@ class DashboardUnitTests(unittest.TestCase):
         self.assertEqual(rc_sj, 0)
 
         for out in (buf_top.getvalue(), buf_top_prefix.getvalue(), buf_status_watch.getvalue()):
-            self.assertIn("mogmux · alpha · 1 panes (0 waiting, 0 working, 1 idle, 0 fresh)", out)
+            self.assertIn("panemog · alpha · 1 panes (0 waiting, 0 working, 1 idle, 0 fresh)", out)
             self.assertIn("ship feature", out)
 
         parsed = json.loads(buf_status_json.getvalue())
@@ -499,7 +499,7 @@ class DashboardUnitTests(unittest.TestCase):
         self.assertEqual(parsed["panes"][0]["title"], "ship feature")
 
     def test_status_watch_delegates_to_run_dashboard_with_flags(self) -> None:
-        with mock.patch("mogmux.cli.run_dashboard", return_value=0) as mock_run:
+        with mock.patch("panemog.cli.run_dashboard", return_value=0) as mock_run:
             rc = main(
                 [
                     "status",
@@ -533,7 +533,7 @@ class DashboardUnitTests(unittest.TestCase):
             keep_open=True,
             config="/nonexistent/c.toml",
         )
-        with mock.patch("mogmux.dashboard.run_dashboard", return_value=0) as mock_run:
+        with mock.patch("panemog.dashboard.run_dashboard", return_value=0) as mock_run:
             rc = cmd_top(ns, balance_cb=bal, refresh_cb=ref)
 
         self.assertEqual(rc, 0)
@@ -573,24 +573,24 @@ class DashboardUnitTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.dashboard.collect_dashboard_rows", return_value=rows_data),
-            mock.patch("mogmux.dashboard.focus_pane_id", return_value=True) as mock_focus,
-            mock.patch("mogmux.dashboard.curses.curs_set"),
-            mock.patch("mogmux.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+            mock.patch("panemog.dashboard.collect_dashboard_rows", return_value=rows_data),
+            mock.patch("panemog.dashboard.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("panemog.dashboard.curses.curs_set"),
+            mock.patch("panemog.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
         ):
-            rc = run_dashboard("mogmux", self.cfg)
+            rc = run_dashboard("panemog", self.cfg)
 
         self.assertEqual(rc, 0)
         # 0 -> down(1) -> down(2) -> k(1) -> up(0) -> down(1) -> Enter focuses pane 1
-        mock_focus.assert_called_once_with("mogmux", "terminal_1")
+        mock_focus.assert_called_once_with("panemog", "terminal_1")
         for frame in stdscr.frames:
             self.assertLessEqual(len(frame), 5)
 
         # default_actions captures stdout/errors cleanly without writing to real stdout
-        acts = default_actions("mogmux", config_override="/nonexistent/c.toml")
-        with mock.patch("mogmux.cli._cmd_balance", side_effect=lambda _ns: print("Balanced 4 panes -> 2 + 2") or 0):
+        acts = default_actions("panemog", config_override="/nonexistent/c.toml")
+        with mock.patch("panemog.cli._cmd_balance", side_effect=lambda _ns: print("Balanced 4 panes -> 2 + 2") or 0):
             self.assertEqual(acts["balance"](), "Balanced 4 panes -> 2 + 2")
-        with mock.patch("mogmux.cli._cmd_refresh", side_effect=RuntimeError("no zellij")):
+        with mock.patch("panemog.cli._cmd_refresh", side_effect=RuntimeError("no zellij")):
             self.assertEqual(acts["refresh"](), "Error: no zellij")
 
     def test_curses_mission_control_keys_zoom_peek_clear_close_inbox(self) -> None:
@@ -633,32 +633,32 @@ class DashboardUnitTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.dashboard.collect_dashboard_rows", return_value=rows_data),
-            mock.patch("mogmux.dashboard.dump_screen", return_value="hello\nlast output line\n"),
-            mock.patch("mogmux.dashboard.write_chars", return_value=True) as mock_write,
-            mock.patch("mogmux.dashboard.write_bytes", return_value=True) as mock_bytes,
+            mock.patch("panemog.dashboard.collect_dashboard_rows", return_value=rows_data),
+            mock.patch("panemog.dashboard.dump_screen", return_value="hello\nlast output line\n"),
+            mock.patch("panemog.dashboard.write_chars", return_value=True) as mock_write,
+            mock.patch("panemog.dashboard.write_bytes", return_value=True) as mock_bytes,
             mock.patch(
-                "mogmux.dashboard.execute_close",
+                "panemog.dashboard.execute_close",
                 return_value=[{"pane_id": "20", "closed": True}],
             ) as mock_close,
-            mock.patch("mogmux.dashboard.focus_pane_id", return_value=True) as mock_focus,
-            mock.patch("mogmux.dashboard.toggle_fullscreen", return_value=True) as mock_zoom,
-            mock.patch("mogmux.dashboard.curses.curs_set"),
-            mock.patch("mogmux.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+            mock.patch("panemog.dashboard.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("panemog.dashboard.toggle_fullscreen", return_value=True) as mock_zoom,
+            mock.patch("panemog.dashboard.curses.curs_set"),
+            mock.patch("panemog.dashboard.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
         ):
             rc = run_dashboard(
-                "mogmux",
+                "panemog",
                 self.cfg,
                 actions={"inbox": inbox_cb},
             )
 
         self.assertEqual(rc, 0)
-        mock_write.assert_called_once_with("mogmux", "/clear", pane_id="terminal_10")
-        mock_bytes.assert_called_once_with("mogmux", [13], pane_id="terminal_10")
-        mock_close.assert_called_once_with("mogmux", [rows_data[1]], balance=True)
+        mock_write.assert_called_once_with("panemog", "/clear", pane_id="terminal_10")
+        mock_bytes.assert_called_once_with("panemog", [13], pane_id="terminal_10")
+        mock_close.assert_called_once_with("panemog", [rows_data[1]], balance=True)
         inbox_cb.assert_called_once_with()
-        mock_focus.assert_called_once_with("mogmux", "terminal_10")
-        mock_zoom.assert_called_once_with("mogmux", "terminal_10")
+        mock_focus.assert_called_once_with("panemog", "terminal_10")
+        mock_zoom.assert_called_once_with("panemog", "terminal_10")
         rendered = "\n".join(line for frame in stdscr.frames for line in frame)
         self.assertIn("Peek #1: hello | last output line", rendered)
         self.assertIn("Sent /clear to pane 1 (10)", rendered)
@@ -673,11 +673,11 @@ if __name__ == "__main__":
 
 class DefaultInboxActionTest(unittest.TestCase):
     def test_inbox_action_loads_config_and_runs_inbox(self) -> None:
-        from mogmux.dashboard import default_actions
+        from panemog.dashboard import default_actions
 
         actions = default_actions("sess", config_override=None)
-        with mock.patch("mogmux.inbox.run_inbox", return_value=0) as run_inbox, \
-                mock.patch("mogmux.dashboard.load_config", return_value={"k": 1}), \
+        with mock.patch("panemog.inbox.run_inbox", return_value=0) as run_inbox, \
+                mock.patch("panemog.dashboard.load_config", return_value={"k": 1}), \
                 mock.patch("curses.def_prog_mode"), mock.patch("curses.endwin"), \
                 mock.patch("curses.reset_prog_mode"):
             msg = actions["inbox"]()

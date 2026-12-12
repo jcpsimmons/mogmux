@@ -1,4 +1,4 @@
-"""Tests for Mogmux Divergence engine: persistence, parsing, forking, splitting, pruning, crowning."""
+"""Tests for Panemog Divergence engine: persistence, parsing, forking, splitting, pruning, crowning."""
 
 from __future__ import annotations
 
@@ -15,10 +15,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from mogmux.cli import main
-from mogmux.cli_parser import build_parser
-from mogmux.config import load_config
-from mogmux.divergence import (
+from panemog.cli import main
+from panemog.cli_parser import build_parser
+from panemog.config import load_config
+from panemog.divergence import (
     DEFAULT_MAX_BRANCHES,
     DEFAULT_MAX_DEPTH,
     DEFAULT_MAX_LIVE,
@@ -42,13 +42,13 @@ from mogmux.divergence import (
     parse_divergence_block,
     prune_branch,
     read_latest_assistant_text,
-    resolve_mogmux_argv,
+    resolve_panemog_argv,
     save_run,
     steer_pending_split,
     stop_divergence_run,
     toggle_pause_branch,
 )
-from mogmux.hooks import handle_agy_hook
+from panemog.hooks import handle_agy_hook
 
 
 def _sample_run(run_id: str = "run-test-1", *, auto_fork: bool = True, mode: str = "idea") -> dict:
@@ -191,7 +191,7 @@ class DivergenceCoreTests(unittest.TestCase):
 
     def test_split_overflow_prune_pause_and_crown(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": tmp, "MOGMUX_NO_OPEN": "1"}):
+            with mock.patch.dict(os.environ, {"PANEMOG_DIVERGENCE_DIR": tmp, "PANEMOG_NO_OPEN": "1"}):
                 run = _sample_run()
                 save_run(run)
                 self.assertTrue(has_active_divergence("diverge"))
@@ -214,14 +214,14 @@ class DivergenceCoreTests(unittest.TestCase):
                     return True, pid
 
                 with (
-                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
-                    mock.patch("mogmux.divergence.write_chars", return_value=True),
-                    mock.patch("mogmux.divergence.write_bytes", return_value=True),
-                    mock.patch("mogmux.divergence.go_to_tab_name", return_value=True),
-                    mock.patch("mogmux.divergence.focus_pane_id", return_value=True),
-                    mock.patch("mogmux.divergence.list_tabs", return_value=[]),
-                    mock.patch("mogmux.divergence.list_panes", return_value=[]),
-                    mock.patch("mogmux.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
+                    mock.patch("panemog.divergence.rename_pane", return_value=True),
+                    mock.patch("panemog.divergence.write_chars", return_value=True),
+                    mock.patch("panemog.divergence.write_bytes", return_value=True),
+                    mock.patch("panemog.divergence.go_to_tab_name", return_value=True),
+                    mock.patch("panemog.divergence.focus_pane_id", return_value=True),
+                    mock.patch("panemog.divergence.list_tabs", return_value=[]),
+                    mock.patch("panemog.divergence.list_panes", return_value=[]),
+                    mock.patch("panemog.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
                 ):
                     proposal = parse_divergence_block(
                         '```mog-diverge\n{"question":"Q?","A":{"title":"Alpha","prompt":"Do A"},"B":{"title":"Beta","prompt":"Do B"}}\n```'
@@ -262,7 +262,7 @@ class DivergenceCoreTests(unittest.TestCase):
                                 "status": "active",
                             }
 
-                    from mogmux.divergence import update_run
+                    from panemog.divergence import update_run
 
                     update_run(run["run_id"], _fill_tab)
                     prop2 = parse_divergence_block(
@@ -317,7 +317,7 @@ class DivergenceCoreTests(unittest.TestCase):
             (repo / "app.py").write_text("print('v2-dirty')\n", encoding="utf-8")
 
             div_dir = Path(tmp) / "divdata"
-            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": str(div_dir)}):
+            with mock.patch.dict(os.environ, {"PANEMOG_DIVERGENCE_DIR": str(div_dir)}):
                 run = _sample_run("run-code-1", auto_fork=True, mode="code")
                 run["root_cwd"] = str(repo)
                 run["nodes"]["root"]["cwd"] = str(repo)
@@ -327,15 +327,15 @@ class DivergenceCoreTests(unittest.TestCase):
                 self.assertIn("mog-diverge", ctx)
 
                 with (
-                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
-                    mock.patch("mogmux.divergence.write_chars", return_value=True),
-                    mock.patch("mogmux.divergence.write_bytes", return_value=True),
-                    mock.patch("mogmux.divergence.go_to_tab_name", return_value=True),
-                    mock.patch("mogmux.divergence.list_tabs", return_value=[]),
-                    mock.patch("mogmux.divergence.list_panes", return_value=[]),
-                    mock.patch("mogmux.divergence.new_pane", return_value=(True, "terminal_99")),
-                    mock.patch("mogmux.divergence._balance_tab"),
-                    mock.patch("mogmux.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
+                    mock.patch("panemog.divergence.rename_pane", return_value=True),
+                    mock.patch("panemog.divergence.write_chars", return_value=True),
+                    mock.patch("panemog.divergence.write_bytes", return_value=True),
+                    mock.patch("panemog.divergence.go_to_tab_name", return_value=True),
+                    mock.patch("panemog.divergence.list_tabs", return_value=[]),
+                    mock.patch("panemog.divergence.list_panes", return_value=[]),
+                    mock.patch("panemog.divergence.new_pane", return_value=(True, "terminal_99")),
+                    mock.patch("panemog.divergence._balance_tab"),
+                    mock.patch("panemog.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
                 ):
                     stop_res = handle_divergence_stop(
                         "diverge",
@@ -364,25 +364,25 @@ class DivergenceCoreTests(unittest.TestCase):
         self.assertIn('"zoom"', kdl)
 
         buf = io.StringIO()
-        with mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog"), redirect_stdout(buf):
+        with mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog"), redirect_stdout(buf):
             rc = main(["diverge", "start", "agy", "Design cache", "--dry-run"])
         self.assertEqual(rc, 0)
         self.assertIn('tab name="live-1" focus=true', buf.getvalue())
         self.assertIn('tab name="tree"', buf.getvalue())
 
-    def test_resolve_mogmux_argv_and_agy_stop_hook_camel_case_transcript(self) -> None:
-        resolved = resolve_mogmux_argv("/nonexistent/__main__.py", "diverge", "_on-stop")
+    def test_resolve_panemog_argv_and_agy_stop_hook_camel_case_transcript(self) -> None:
+        resolved = resolve_panemog_argv("/nonexistent/__main__.py", "diverge", "_on-stop")
         self.assertFalse(resolved[0].endswith("__main__.py"))
         self.assertTrue(
-            os.access(resolved[0], os.X_OK) or (len(resolved) >= 3 and resolved[1:3] == ["-m", "mogmux"])
+            os.access(resolved[0], os.X_OK) or (len(resolved) >= 3 and resolved[1:3] == ["-m", "panemog"])
         )
         self.assertEqual(resolved[-2:], ["diverge", "_on-stop"])
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": tmp}):
+            with mock.patch.dict(os.environ, {"PANEMOG_DIVERGENCE_DIR": tmp}):
                 run = _sample_run("run-agy-stop")
                 save_run(run)
-                with mock.patch("mogmux.divergence.subprocess.Popen") as mock_popen:
+                with mock.patch("panemog.divergence.subprocess.Popen") as mock_popen:
                     ok = maybe_notify_divergence_stop(
                         "diverge",
                         "0",
@@ -443,10 +443,10 @@ class DivergenceCoreTests(unittest.TestCase):
             with mock.patch.dict(
                 os.environ,
                 {
-                    "MOGMUX_DIVERGENCE_DIR": str(div_dir),
-                    "MOGMUX_STATE_DIR": str(st_dir),
-                    "MOGMUX_NO_WATCHER": "1",
-                    "MOGMUX_SOUND": "0",
+                    "PANEMOG_DIVERGENCE_DIR": str(div_dir),
+                    "PANEMOG_STATE_DIR": str(st_dir),
+                    "PANEMOG_NO_WATCHER": "1",
+                    "PANEMOG_SOUND": "0",
                 },
             ):
                 cfg = load_config()
@@ -456,7 +456,7 @@ class DivergenceCoreTests(unittest.TestCase):
                 run["nodes"]["root"]["pane_id"] = "0"
                 save_run(run)
 
-                with mock.patch("mogmux.hooks.apply_pane_appearance"):
+                with mock.patch("panemog.hooks.apply_pane_appearance"):
                     resp0 = handle_agy_hook(
                         {
                             "hookEventName": "PreInvocation",
@@ -532,9 +532,9 @@ class DivergenceCoreTests(unittest.TestCase):
             with mock.patch.dict(
                 os.environ,
                 {
-                    "MOGMUX_DIVERGENCE_DIR": str(div_dir),
-                    "MOGMUX_STATE_DIR": str(st_dir),
-                    "MOGMUX_NO_AUDIT": "1",
+                    "PANEMOG_DIVERGENCE_DIR": str(div_dir),
+                    "PANEMOG_STATE_DIR": str(st_dir),
+                    "PANEMOG_NO_AUDIT": "1",
                 },
             ):
                 # 1) Gated default (auto_fork=False) queues waiting_split without spawning
@@ -543,8 +543,8 @@ class DivergenceCoreTests(unittest.TestCase):
                 gated["max_live"] = DEFAULT_MAX_LIVE
                 save_run(gated)
                 with (
-                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
-                    mock.patch("mogmux.divergence.load_pane_state", return_value={}),
+                    mock.patch("panemog.divergence.rename_pane", return_value=True),
+                    mock.patch("panemog.divergence.load_pane_state", return_value={}),
                 ):
                     res_gated = handle_divergence_stop(
                         "diverge",
@@ -591,8 +591,8 @@ class DivergenceCoreTests(unittest.TestCase):
                 }
                 save_run(capped)
                 with (
-                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
-                    mock.patch("mogmux.divergence.load_pane_state", return_value={}),
+                    mock.patch("panemog.divergence.rename_pane", return_value=True),
+                    mock.patch("panemog.divergence.load_pane_state", return_value={}),
                 ):
                     res_cap = handle_divergence_stop(
                         "diverge-cap",
@@ -604,7 +604,7 @@ class DivergenceCoreTests(unittest.TestCase):
                 self.assertEqual(res_cap["status"], "waiting_split")
                 self.assertTrue(res_cap.get("live_cap_reached"))
 
-                skip_res = execute_split("run-capped", "A", mogmux_bin="mog")
+                skip_res = execute_split("run-capped", "A", panemog_bin="mog")
                 self.assertEqual(skip_res, {"skipped": "max_live=2"})
 
                 # 3) Emergency killswitch stops run, kills session & processes, clears active pointer
@@ -633,7 +633,7 @@ class DivergenceCoreTests(unittest.TestCase):
         self.assertEqual((mg_args.node_a, mg_args.node_b, mg_args.title), ("A", "B", "Unified Engine"))
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": tmp, "MOGMUX_NO_AUDIT": "1"}):
+            with mock.patch.dict(os.environ, {"PANEMOG_DIVERGENCE_DIR": tmp, "PANEMOG_NO_AUDIT": "1"}):
                 run = _sample_run("run-steer-merge", auto_fork=False)
                 save_run(run)
 
@@ -650,13 +650,13 @@ class DivergenceCoreTests(unittest.TestCase):
                 self.assertEqual(after_steer["nodes"]["root"]["status"], "waiting_split")
 
                 with (
-                    mock.patch("mogmux.divergence.rename_pane", return_value=True),
-                    mock.patch("mogmux.divergence.write_chars", return_value=True),
-                    mock.patch("mogmux.divergence.write_bytes", return_value=True),
-                    mock.patch("mogmux.divergence.go_to_tab_name", return_value=True),
-                    mock.patch("mogmux.divergence.list_tabs", return_value=[]),
-                    mock.patch("mogmux.divergence.list_panes", return_value=[]),
-                    mock.patch("mogmux.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
+                    mock.patch("panemog.divergence.rename_pane", return_value=True),
+                    mock.patch("panemog.divergence.write_chars", return_value=True),
+                    mock.patch("panemog.divergence.write_bytes", return_value=True),
+                    mock.patch("panemog.divergence.go_to_tab_name", return_value=True),
+                    mock.patch("panemog.divergence.list_tabs", return_value=[]),
+                    mock.patch("panemog.divergence.list_panes", return_value=[]),
+                    mock.patch("panemog.divergence.load_pane_state", return_value={"session_id": "sid-root"}),
                 ):
                     split_res = execute_split(
                         "run-steer-merge",

@@ -1,4 +1,4 @@
-"""Unit tests for mogmux.terminals."""
+"""Unit tests for panemog.terminals."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.mouse_clear import WEZTERM_BLOCK_START
-from mogmux.terminals import (
+from panemog.mouse_clear import WEZTERM_BLOCK_START
+from panemog.terminals import (
     GHOSTTY_BLOCK_END,
     GHOSTTY_BLOCK_START,
     KITTY_BLOCK_END,
@@ -55,7 +55,7 @@ class DetectTerminalTests(unittest.TestCase):
     def test_detects_all_supported_terminals_and_protocols(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fake_home = Path(tmp)
-            with mock.patch("mogmux.terminals.Path.home", return_value=fake_home):
+            with mock.patch("panemog.terminals.Path.home", return_value=fake_home):
                 cases = [
                     (
                         {"GHOSTTY_RESOURCES_DIR": "/Applications/Ghostty.app/Contents/Resources"},
@@ -210,7 +210,7 @@ class DetectTerminalTests(unittest.TestCase):
         self.assertEqual(zellij_ghostty["image_protocol"], "halfblock")
 
         zellij_name = detect_terminal(
-            {"TERM_PROGRAM": "WezTerm", "ZELLIJ_SESSION_NAME": "mogmux"},
+            {"TERM_PROGRAM": "WezTerm", "ZELLIJ_SESSION_NAME": "panemog"},
             platform="darwin",
         )
         self.assertTrue(zellij_name["inside_zellij"])
@@ -295,7 +295,7 @@ class EncodeKittyImageTests(unittest.TestCase):
 
         # Real packaged gigachad.png asset round-trips cleanly.
         png_data = (
-            importlib.resources.files("mogmux")
+            importlib.resources.files("panemog")
             .joinpath("assets/gigachad.png")
             .read_bytes()
         )
@@ -413,7 +413,7 @@ class ManagedBlockAndAtomicWriteTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
             self.assertEqual([p.name for p in target.parent.iterdir()], ["conf"])
 
-            with mock.patch("mogmux.terminals.os.replace", side_effect=OSError("disk full")):
+            with mock.patch("panemog.terminals.os.replace", side_effect=OSError("disk full")):
                 with self.assertRaises(OSError):
                     _atomic_write(target, "new\n")
             self.assertEqual(target.read_text(encoding="utf-8"), "hello = world\n")
@@ -446,7 +446,7 @@ class SetupGhosttyAndKittyTests(unittest.TestCase):
             self.assertTrue(created["ok"])
             self.assertTrue(created["changed"])
             self.assertTrue(created["configured"])
-            self.assertFalse(cfg.with_name("config.bak-mogmux").exists())
+            self.assertFalse(cfg.with_name("config.bak-panemog").exists())
             content = cfg.read_text(encoding="utf-8")
             self.assertIn("macos-option-as-alt = true", content)
             self.assertIn("mouse-hide-while-typing = false", content)
@@ -470,7 +470,7 @@ class SetupGhosttyAndKittyTests(unittest.TestCase):
             updated_res = setup_ghostty(user_cfg)
             self.assertTrue(updated_res["ok"])
             self.assertTrue(updated_res["changed"])
-            bak = user_cfg.with_name("user_ghostty.bak-mogmux")
+            bak = user_cfg.with_name("user_ghostty.bak-panemog")
             self.assertTrue(bak.is_file())
             self.assertEqual(bak.read_text(encoding="utf-8"), original)
             self.assertEqual(stat.S_IMODE(user_cfg.stat().st_mode), 0o600)
@@ -497,7 +497,7 @@ class SetupGhosttyAndKittyTests(unittest.TestCase):
             self.assertIn("macos_option_as_alt yes", text)
             self.assertIn("allow_remote_control yes", text)
             self.assertIn("mouse_hide_wait 0", text)
-            self.assertTrue(cfg.with_name("kitty.conf.bak-mogmux").is_file())
+            self.assertTrue(cfg.with_name("kitty.conf.bak-panemog").is_file())
 
             chk_after = setup_kitty(cfg, check=True)
             self.assertTrue(chk_after["ok"])
@@ -515,7 +515,7 @@ class SetupTerminalAndCliTests(unittest.TestCase):
     def test_setup_terminal_auto_and_explicit_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fake_home = Path(tmp)
-            with mock.patch("mogmux.terminals.Path.home", return_value=fake_home):
+            with mock.patch("panemog.terminals.Path.home", return_value=fake_home):
                 with mock.patch.dict(os.environ, {"TERM_PROGRAM": "ghostty"}, clear=True):
                     auto_ghostty = setup_terminal("auto")
                     self.assertTrue(auto_ghostty["ok"])
@@ -550,7 +550,7 @@ class SetupTerminalAndCliTests(unittest.TestCase):
 
             # Verify mock delegation signature matches mouse_clear.setup_wezterm_config.
             with mock.patch(
-                "mogmux.mouse_clear.setup_wezterm_config",
+                "panemog.mouse_clear.setup_wezterm_config",
                 return_value=(True, "[dry-run] Would update"),
             ) as mock_wez:
                 delegated = setup_terminal(

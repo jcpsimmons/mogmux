@@ -1,4 +1,4 @@
-"""Unit tests for the synthwave pixel cyber-pet (`mogmux.pet` + `pet_overlay.swift`)."""
+"""Unit tests for the synthwave pixel cyber-pet (`panemog.pet` + `pet_overlay.swift`)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.config import DEFAULT_CONFIG
-from mogmux.pet import (
+from panemog.config import DEFAULT_CONFIG
+from panemog.pet import (
     PET_SOURCE_PATH,
     _acquire_pet_lock,
     _probe_pet_lock,
@@ -116,7 +116,7 @@ class PetOverlaySwiftTests(unittest.TestCase):
             self.assertTrue(os.access(compiled, os.X_OK))
 
             # Second call hits cache without running swiftc again.
-            with mock.patch("mogmux.pet.subprocess.run") as mock_run:
+            with mock.patch("panemog.pet.subprocess.run") as mock_run:
                 cached = ensure_pet_binary(cache_dir=tmp)
             self.assertEqual(cached, compiled)
             mock_run.assert_not_called()
@@ -134,14 +134,14 @@ class PetOverlaySwiftTests(unittest.TestCase):
 
 class PetBinaryCompilerTests(unittest.TestCase):
     def test_returns_none_on_non_darwin(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp, mock.patch("mogmux.pet.sys.platform", "linux"):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("panemog.pet.sys.platform", "linux"):
             self.assertIsNone(ensure_pet_binary(cache_dir=tmp))
 
     def test_returns_none_when_swiftc_missing(self) -> None:
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch("mogmux.pet.sys.platform", "darwin"),
-            mock.patch("mogmux.pet._find_swiftc", return_value=None),
+            mock.patch("panemog.pet.sys.platform", "darwin"),
+            mock.patch("panemog.pet._find_swiftc", return_value=None),
         ):
             self.assertIsNone(ensure_pet_binary(cache_dir=tmp))
 
@@ -151,9 +151,9 @@ class PetBinaryCompilerTests(unittest.TestCase):
             src.write_text("broken swift", encoding="utf-8")
             fake_fail = subprocess.CompletedProcess(["swiftc"], 1, stdout="", stderr="syntax error")
             with (
-                mock.patch("mogmux.pet.sys.platform", "darwin"),
-                mock.patch("mogmux.pet._find_swiftc", return_value="/usr/bin/swiftc"),
-                mock.patch("mogmux.pet.subprocess.run", return_value=fake_fail),
+                mock.patch("panemog.pet.sys.platform", "darwin"),
+                mock.patch("panemog.pet._find_swiftc", return_value="/usr/bin/swiftc"),
+                mock.patch("panemog.pet.subprocess.run", return_value=fake_fail),
             ):
                 self.assertIsNone(ensure_pet_binary(cache_dir=tmp, source_path=src))
             bin_dir = Path(tmp) / "bin"
@@ -165,10 +165,10 @@ class PetBinaryCompilerTests(unittest.TestCase):
             src = Path(tmp) / "ok.swift"
             src.write_text("print(1)", encoding="utf-8")
             with (
-                mock.patch("mogmux.pet.sys.platform", "darwin"),
-                mock.patch("mogmux.pet._find_swiftc", return_value="/usr/bin/swiftc"),
+                mock.patch("panemog.pet.sys.platform", "darwin"),
+                mock.patch("panemog.pet._find_swiftc", return_value="/usr/bin/swiftc"),
                 mock.patch(
-                    "mogmux.pet.subprocess.run",
+                    "panemog.pet.subprocess.run",
                     side_effect=subprocess.TimeoutExpired(["swiftc"], 60),
                 ),
             ):
@@ -187,9 +187,9 @@ class PetBinaryCompilerTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with (
-                mock.patch("mogmux.pet.sys.platform", "darwin"),
-                mock.patch("mogmux.pet._find_swiftc", return_value="/usr/bin/swiftc"),
-                mock.patch("mogmux.pet.subprocess.run", side_effect=fake_run),
+                mock.patch("panemog.pet.sys.platform", "darwin"),
+                mock.patch("panemog.pet._find_swiftc", return_value="/usr/bin/swiftc"),
+                mock.patch("panemog.pet.subprocess.run", side_effect=fake_run),
             ):
                 out1 = ensure_pet_binary(cache_dir=tmp, source_path=src)
                 self.assertEqual(out1, pet_binary_path(tmp))
@@ -383,7 +383,7 @@ class AsciiPetTests(unittest.TestCase):
 class PetDaemonAndCliTests(unittest.TestCase):
     def test_flags_and_status_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 self.assertEqual(pet_lock_path("my/sess").name, "pet-mysess.lock")
                 self.assertEqual(pet_flags_path("my/sess").name, "pet-flags-mysess.json")
                 self.assertFalse(load_pet_enabled("demo", DEFAULT_CONFIG))
@@ -398,7 +398,7 @@ class PetDaemonAndCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "MOGMUX_NO_PET_DAEMON": ""},
+                {"PANEMOG_STATE_DIR": tmp, "PANEMOG_NO_PET_DAEMON": ""},
                 clear=False,
             ):
                 save_pet_enabled("demo", False)
@@ -406,8 +406,8 @@ class PetDaemonAndCliTests(unittest.TestCase):
 
                 save_pet_enabled("demo", True)
                 with (
-                    mock.patch("mogmux.pet.sys.platform", "darwin"),
-                    mock.patch("mogmux.pet.subprocess.Popen") as mock_popen,
+                    mock.patch("panemog.pet.sys.platform", "darwin"),
+                    mock.patch("panemog.pet.subprocess.Popen") as mock_popen,
                 ):
                     self.assertTrue(ensure_pet_daemon("demo", cfg=DEFAULT_CONFIG))
                     mock_popen.assert_called_once()
@@ -424,19 +424,19 @@ class PetDaemonAndCliTests(unittest.TestCase):
                         self.assertTrue(ensure_pet_daemon("demo", cfg=DEFAULT_CONFIG))
                         self.assertEqual(mock_popen.call_count, 1)
 
-                        with mock.patch("mogmux.pet.os.kill") as mock_kill:
+                        with mock.patch("panemog.pet.os.kill") as mock_kill:
                             stop_pet_daemon("demo")
                             mock_kill.assert_called_once_with(os.getpid(), signal.SIGTERM)
                     finally:
                         assert lock is not None
                         lock.close()
 
-                with mock.patch.dict(os.environ, {"MOGMUX_NO_PET_DAEMON": "1"}, clear=False):
+                with mock.patch.dict(os.environ, {"PANEMOG_NO_PET_DAEMON": "1"}, clear=False):
                     self.assertFalse(ensure_pet_daemon("demo", cfg=DEFAULT_CONFIG))
 
     def test_run_pet_daemon_feeds_overlay_celebrates_and_hides(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pet_enabled("demo", True)
                 fake_proc = _FakeOverlayProc()
                 panes = [
@@ -462,13 +462,13 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 ]
                 times = iter([10.0, 10.5, 11.0, 11.5])
                 with (
-                    mock.patch("mogmux.pet.get_frontmost_window_if_owner", side_effect=win_seq),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", side_effect=state_seq),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
-                    mock.patch("mogmux.pet.time.sleep"),
+                    mock.patch("panemog.pet.get_frontmost_window_if_owner", side_effect=win_seq),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value={"title": "demo | claude"}),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", side_effect=state_seq),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
+                    mock.patch("panemog.pet.time.sleep"),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -491,9 +491,9 @@ class PetDaemonAndCliTests(unittest.TestCase):
 
     def test_run_pet_daemon_edge_cases_lock_missing_bin_and_session_gone(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # 1. Missing binary returns 1 and releases flock
-                with mock.patch("mogmux.pet.ensure_pet_binary", return_value=None):
+                with mock.patch("panemog.pet.ensure_pet_binary", return_value=None):
                     self.assertEqual(run_pet_daemon("demo", DEFAULT_CONFIG), 1)
                 self.assertEqual(_probe_pet_lock("demo"), (False, None))
 
@@ -512,16 +512,16 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 times = iter([0.0, 1.0, 6.0, 12.0, 18.0, 24.0])
                 with (
                     mock.patch(
-                        "mogmux.pet.get_frontmost_window_if_owner",
+                        "panemog.pet.get_frontmost_window_if_owner",
                         return_value=(0.0, 0.0, 1000.0, 700.0),
                     ),
                     mock.patch(
-                        "mogmux.pet.query_wezterm_active_pane",
+                        "panemog.pet.query_wezterm_active_pane",
                         return_value={"title": "other-session | claude"},
                     ),
-                    mock.patch("mogmux.pet.list_sessions", return_value=[("other-session", False)]),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 30.0)),
-                    mock.patch("mogmux.pet.time.sleep"),
+                    mock.patch("panemog.pet.list_sessions", return_value=[("other-session", False)]),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: next(times, 30.0)),
+                    mock.patch("panemog.pet.time.sleep"),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -540,7 +540,7 @@ class PetDaemonAndCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "MOGMUX_NO_PET_DAEMON": "1"},
+                {"PANEMOG_STATE_DIR": tmp, "PANEMOG_NO_PET_DAEMON": "1"},
                 clear=False,
             ):
                 # status --json
@@ -584,13 +584,13 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 # once --json + plain text
                 with (
                     mock.patch(
-                        "mogmux.pet.get_frontmost_window_if_owner",
+                        "panemog.pet.get_frontmost_window_if_owner",
                         return_value=(10.0, 20.0, 900.0, 600.0),
                     ),
-                    mock.patch("mogmux.pet.query_wezterm_active_pane", return_value=None),
-                    mock.patch("mogmux.pet.list_panes", return_value=[]),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.query_wezterm_active_pane", return_value=None),
+                    mock.patch("panemog.pet.list_panes", return_value=[]),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
                 ):
                     out = io.StringIO()
                     with redirect_stdout(out):
@@ -610,7 +610,7 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 parser = argparse.ArgumentParser()
                 configure_hidden_pet_parser(parser)
                 ns = parser.parse_args(["demo"])
-                with mock.patch("mogmux.pet.run_pet_daemon", return_value=0) as mock_daemon:
+                with mock.patch("panemog.pet.run_pet_daemon", return_value=0) as mock_daemon:
                     self.assertEqual(cmd__pet(ns), 0)
                 mock_daemon.assert_called_once()
                 self.assertEqual(mock_daemon.call_args[0][0], "demo")
@@ -627,7 +627,7 @@ class PetDaemonAndCliTests(unittest.TestCase):
                     self.assertEqual(cmd_pet(bad_ns), 2)
 
     def test_64_animations_registry_and_trick_trigger(self) -> None:
-        from mogmux.pet import PET_ANIMATION_GROUPS, PET_ANIMATIONS, PET_SOURCE_PATH, _consume_pet_trick
+        from panemog.pet import PET_ANIMATION_GROUPS, PET_ANIMATIONS, PET_SOURCE_PATH, _consume_pet_trick
 
         self.assertEqual(len(PET_ANIMATIONS), 64)
         self.assertEqual(sum(len(v) for v in PET_ANIMATION_GROUPS.values()), 64)
@@ -636,7 +636,7 @@ class PetDaemonAndCliTests(unittest.TestCase):
             self.assertIn(f'"{anim}"', swift_src)
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 out_tricks = io.StringIO()
                 with redirect_stdout(out_tricks):
                     rc = main(["tricks", "-s", "demo", "--json"])
@@ -660,10 +660,10 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 self.assertIn(json.loads(out_rand.getvalue())["trick"], PET_ANIMATIONS)
 
     def test_interactive_pet_cli_actions_and_daemon_event_flow(self) -> None:
-        from mogmux.pet import _consume_pet_actions, queue_pet_action
+        from panemog.pet import _consume_pet_actions, queue_pet_action
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # feed / play / say / pat / skin / mood / name / journal CLI
                 for argv, key, val in (
                     (["feed", "coffee", "-s", "demo", "--json"], "snack", "coffee"),
@@ -726,18 +726,18 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 times = iter([10.0, 10.5, 11.0])
                 with (
                     mock.patch(
-                        "mogmux.pet.get_frontmost_window_if_owner",
+                        "panemog.pet.get_frontmost_window_if_owner",
                         return_value=(0.0, 0.0, 1000.0, 700.0),
                     ),
                     mock.patch(
-                        "mogmux.pet.query_wezterm_active_pane",
+                        "panemog.pet.query_wezterm_active_pane",
                         return_value={"title": "demo | claude"},
                     ),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
-                    mock.patch("mogmux.pet.time.sleep"),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
+                    mock.patch("panemog.pet.time.sleep"),
                 ):
                     rc = run_pet_daemon(
                         "demo",
@@ -754,11 +754,11 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 self.assertEqual(sent[0]["win_w"], 1000.0)
 
     def test_cli_quip_talk_and_long_say(self) -> None:
-        from mogmux.pet import _consume_pet_actions, queue_pet_action
-        from mogmux.pet_quips import PET_QUIPS, total_quip_count
+        from panemog.pet import _consume_pet_actions, queue_pet_action
+        from panemog.pet_quips import PET_QUIPS, total_quip_count
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 out_q = io.StringIO()
                 with redirect_stdout(out_q):
                     rc = main(["quip", "idle", "-s", "demo", "--json"])
@@ -846,18 +846,18 @@ class PetDaemonAndCliTests(unittest.TestCase):
                 times = iter([10.0, 10.5, 11.0])
                 with (
                     mock.patch(
-                        "mogmux.pet.get_frontmost_window_if_owner",
+                        "panemog.pet.get_frontmost_window_if_owner",
                         return_value=(0.0, 0.0, 1000.0, 700.0),
                     ),
                     mock.patch(
-                        "mogmux.pet.query_wezterm_active_pane",
+                        "panemog.pet.query_wezterm_active_pane",
                         return_value={"title": "demo | claude"},
                     ),
-                    mock.patch("mogmux.pet.list_panes", return_value=panes),
-                    mock.patch("mogmux.pet.list_tabs", return_value=[]),
-                    mock.patch("mogmux.pet.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
-                    mock.patch("mogmux.pet.time.sleep"),
+                    mock.patch("panemog.pet.list_panes", return_value=panes),
+                    mock.patch("panemog.pet.list_tabs", return_value=[]),
+                    mock.patch("panemog.pet.list_pane_states", return_value=[]),
+                    mock.patch("panemog.pet.time.monotonic", side_effect=lambda: next(times, 12.0)),
+                    mock.patch("panemog.pet.time.sleep"),
                 ):
                     rc_d = run_pet_daemon(
                         "demo",
@@ -878,10 +878,10 @@ class PetDaemonAndCliTests(unittest.TestCase):
         # Matching session title in CG window title shows pet without polling wezterm CLI.
         with (
             mock.patch(
-                "mogmux.pet.get_frontmost_window_info_if_owner",
+                "panemog.pet.get_frontmost_window_info_if_owner",
                 return_value=(win_rect, "demo | 🔵 ● task"),
             ),
-            mock.patch("mogmux.pet.query_wezterm_active_pane") as m_wt,
+            mock.patch("panemog.pet.query_wezterm_active_pane") as m_wt,
         ):
             rect, _cached, _ts = _window_for_session("demo", "WezTerm", None, -1.0, 10.0)
         self.assertEqual(rect, win_rect)
@@ -891,11 +891,11 @@ class PetDaemonAndCliTests(unittest.TestCase):
         for bad_title in ("simsies@bigbox: ~", "hermes", "other | tab"):
             with (
                 mock.patch(
-                    "mogmux.pet.get_frontmost_window_info_if_owner",
+                    "panemog.pet.get_frontmost_window_info_if_owner",
                     return_value=(win_rect, bad_title),
                 ),
                 mock.patch(
-                    "mogmux.pet.query_wezterm_active_pane",
+                    "panemog.pet.query_wezterm_active_pane",
                     return_value={"title": "demo | claude"},
                 ),
             ):
@@ -910,11 +910,11 @@ class PetDaemonAndCliTests(unittest.TestCase):
         ):
             with (
                 mock.patch(
-                    "mogmux.pet.get_frontmost_window_info_if_owner",
+                    "panemog.pet.get_frontmost_window_info_if_owner",
                     return_value=(win_rect, ""),
                 ),
                 mock.patch(
-                    "mogmux.pet.query_wezterm_active_pane",
+                    "panemog.pet.query_wezterm_active_pane",
                     return_value={"title": wt_title},
                 ),
             ):
@@ -924,10 +924,10 @@ class PetDaemonAndCliTests(unittest.TestCase):
         # No active pane info still allows display when CG title is blank (matches CLI once test).
         with (
             mock.patch(
-                "mogmux.pet.get_frontmost_window_info_if_owner",
+                "panemog.pet.get_frontmost_window_info_if_owner",
                 return_value=(win_rect, ""),
             ),
-            mock.patch("mogmux.pet.query_wezterm_active_pane", return_value=None),
+            mock.patch("panemog.pet.query_wezterm_active_pane", return_value=None),
         ):
             rect, _cached, _ts = _window_for_session("demo", "WezTerm", None, -1.0, 10.0)
         self.assertEqual(rect, win_rect)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build 2 seamless Synthworld / Atari SF2 ambient vibe loops for mogmux.
+"""Build 2 seamless Synthworld / Atari SF2 ambient vibe loops for panemog.
 
 Synthesizes strictly from Josh's raw Atari SF2 WAV assets at 22050 Hz mono
 16-bit PCM using exact measured bases, 64-sample loop crossfades, DC offset
@@ -36,7 +36,7 @@ from build_atari_sfx import (  # noqa: E402
 )
 
 DEFAULT_OUTPUT_DIR = (
-    Path(__file__).resolve().parent.parent / "src" / "mogmux" / "assets" / "vibe"
+    Path(__file__).resolve().parent.parent / "src" / "panemog" / "assets" / "vibe"
 )
 
 CHILL_PEAK_DBFS = -10.0
@@ -393,7 +393,7 @@ def build_vibe_loops(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build 2 seamless Synthworld Atari SF2 vibe loops for mogmux."
+        description="Build 2 seamless Synthworld Atari SF2 vibe loops for panemog."
     )
     parser.add_argument(
         "--source-dir",

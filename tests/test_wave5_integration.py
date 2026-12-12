@@ -12,9 +12,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
-from mogmux.dashboard import render_dashboard_lines
+from panemog.cli import main
+from panemog.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
+from panemog.dashboard import render_dashboard_lines
 
 
 class Wave5IntegrationTests(unittest.TestCase):
@@ -35,10 +35,10 @@ class Wave5IntegrationTests(unittest.TestCase):
             cfg_file = Path(tmp) / "config.toml"
             cfg_file.write_text(DEFAULT_CONFIG_TOML, encoding="utf-8")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
-                "MOGMUX_CONFIG": str(cfg_file),
-                "MOGMUX_SOUND": "0",
-                "MOGMUX_NO_FX": "1",
+                "PANEMOG_STATE_DIR": tmp,
+                "PANEMOG_CONFIG": str(cfg_file),
+                "PANEMOG_SOUND": "0",
+                "PANEMOG_NO_FX": "1",
             }
             with mock.patch.dict(os.environ, env, clear=False):
                 # scores --json
@@ -51,13 +51,13 @@ class Wave5IntegrationTests(unittest.TestCase):
                 # pet status --json
                 out_pet = io.StringIO()
                 with redirect_stdout(out_pet):
-                    self.assertEqual(main(["pet", "status", "-s", "mogmux", "--json", "--config", str(cfg_file)]), 0)
+                    self.assertEqual(main(["pet", "status", "-s", "panemog", "--json", "--config", str(cfg_file)]), 0)
                 self.assertFalse(json.loads(out_pet.getvalue())["running"])
 
                 # vibe status --json
                 out_vibe = io.StringIO()
                 with redirect_stdout(out_vibe):
-                    self.assertEqual(main(["vibe", "status", "-s", "mogmux", "--json", "--config", str(cfg_file)]), 0)
+                    self.assertEqual(main(["vibe", "status", "-s", "panemog", "--json", "--config", str(cfg_file)]), 0)
                 self.assertFalse(json.loads(out_vibe.getvalue())["running"])
 
                 # konami --static --no-color
@@ -70,12 +70,12 @@ class Wave5IntegrationTests(unittest.TestCase):
                 out_png = Path(tmp) / "card.png"
                 out_cart = io.StringIO()
                 with (
-                    mock.patch("mogmux.cartridge.list_panes", return_value=[]),
-                    mock.patch("mogmux.cartridge.list_pane_states", return_value=[]),
+                    mock.patch("panemog.cartridge.list_panes", return_value=[]),
+                    mock.patch("panemog.cartridge.list_pane_states", return_value=[]),
                     redirect_stdout(out_cart),
                 ):
                     self.assertEqual(
-                        main(["cart", "-s", "mogmux", "-o", str(out_png), "--json", "--config", str(cfg_file)]),
+                        main(["cart", "-s", "panemog", "-o", str(out_png), "--json", "--config", str(cfg_file)]),
                         0,
                     )
                 self.assertTrue(out_png.is_file())
@@ -83,7 +83,7 @@ class Wave5IntegrationTests(unittest.TestCase):
 
     def test_dashboard_renders_streak_toast_and_ascii_pet_when_supplied(self) -> None:
         lines = render_dashboard_lines(
-            "mogmux",
+            "panemog",
             [{"pane_id": "1", "term_id": "terminal_1", "agent": "claude", "status": "idle", "age_str": "2s", "title": "ready", "cwd": "/tmp", "is_focused": True}],
             width=80,
             toast={"text": "3x HYPER STREAK", "streak": 3},

@@ -7,12 +7,12 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.codex_hooks import install_codex_hooks
-from mogmux.config import DEFAULT_CONFIG_TOML, load_config
-from mogmux.doctor import run_doctor
-from mogmux.hooks import install_agy_hooks, install_claude_hooks
-from mogmux.state import (
+from panemog.cli import main
+from panemog.codex_hooks import install_codex_hooks
+from panemog.config import DEFAULT_CONFIG_TOML, load_config
+from panemog.doctor import run_doctor
+from panemog.hooks import install_agy_hooks, install_claude_hooks
+from panemog.state import (
     list_pane_states,
     load_pane_state,
     pane_state_path,
@@ -24,7 +24,7 @@ from mogmux.state import (
 class PruneStalePaneStatesTests(unittest.TestCase):
     def test_normalizes_terminal_prefix_and_prunes_closed_panes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # Saved as terminal_0 while live list has "0" -> keep
                 save_pane_state(
                     "grid",
@@ -74,7 +74,7 @@ class PruneStalePaneStatesTests(unittest.TestCase):
 
     def test_skips_when_live_pane_ids_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state("grid", "0", {"pane_id": "0", "agent": "claude"})
                 save_pane_state("grid", "1", {"pane_id": "1", "agent": "agy"})
 
@@ -85,14 +85,14 @@ class PruneStalePaneStatesTests(unittest.TestCase):
 
     def test_cli_refresh_and_status_prune_orphans_only_when_live_panes_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "0",
                     {"pane_id": "0", "agent": "claude", "status": "idle", "title": "live"},
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "9",
                     {"pane_id": "9", "agent": "agy", "status": "working", "title": "dead"},
                 )
@@ -103,51 +103,51 @@ class PruneStalePaneStatesTests(unittest.TestCase):
                 ]
                 buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.cli.list_panes", return_value=live_panes),
-                    mock.patch("mogmux.cli.sync_agy_clears"),
-                    mock.patch("mogmux.cli.ensure_agy_watcher") as mock_watch,
-                    mock.patch("mogmux.cli.apply_pane_appearance") as mock_apply,
-                    mock.patch("mogmux.cli.set_pane_color"),
+                    mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.cli.list_panes", return_value=live_panes),
+                    mock.patch("panemog.cli.sync_agy_clears"),
+                    mock.patch("panemog.cli.ensure_agy_watcher") as mock_watch,
+                    mock.patch("panemog.cli.apply_pane_appearance") as mock_apply,
+                    mock.patch("panemog.cli.set_pane_color"),
                     redirect_stdout(buf),
                 ):
-                    rc = main(["refresh", "-s", "mogmux", "--config", "/nonexistent/mog.toml"])
+                    rc = main(["refresh", "-s", "panemog", "--config", "/nonexistent/mog.toml"])
 
                 self.assertEqual(rc, 0)
-                self.assertFalse(pane_state_path("mogmux", "9").exists())
-                self.assertTrue(pane_state_path("mogmux", "0").exists())
+                self.assertFalse(pane_state_path("panemog", "9").exists())
+                self.assertTrue(pane_state_path("panemog", "0").exists())
                 # Closed agy pane 9 was pruned before checking whether watcher is needed.
                 mock_watch.assert_not_called()
                 mock_apply.assert_called_once()
 
                 # Recreate orphan and verify `status` prunes when live panes exist
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "12",
                     {"pane_id": "12", "agent": "claude", "status": "idle", "title": "gone"},
                 )
                 status_buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.cli.list_panes", return_value=live_panes),
+                    mock.patch("panemog.cli.list_panes", return_value=live_panes),
                     redirect_stdout(status_buf),
                 ):
-                    rc2 = main(["status", "-s", "mogmux", "--json", "--config", "/nonexistent/mog.toml"])
+                    rc2 = main(["status", "-s", "panemog", "--json", "--config", "/nonexistent/mog.toml"])
 
                 self.assertEqual(rc2, 0)
-                self.assertFalse(pane_state_path("mogmux", "12").exists())
+                self.assertFalse(pane_state_path("panemog", "12").exists())
                 parsed = json.loads(status_buf.getvalue())
                 self.assertEqual([p["pane_id"] for p in parsed["panes"]], ["0"])
 
                 # Transient empty list_panes() in `status` must preserve existing state
                 empty_buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.cli.list_panes", return_value=[]),
+                    mock.patch("panemog.cli.list_panes", return_value=[]),
                     redirect_stdout(empty_buf),
                 ):
-                    rc3 = main(["status", "-s", "mogmux", "--json", "--config", "/nonexistent/mog.toml"])
+                    rc3 = main(["status", "-s", "panemog", "--json", "--config", "/nonexistent/mog.toml"])
 
                 self.assertEqual(rc3, 0)
-                self.assertTrue(pane_state_path("mogmux", "0").exists())
+                self.assertTrue(pane_state_path("panemog", "0").exists())
                 parsed_empty = json.loads(empty_buf.getvalue())
                 self.assertEqual([p["pane_id"] for p in parsed_empty["panes"]], ["0"])
 
@@ -155,12 +155,12 @@ class PruneStalePaneStatesTests(unittest.TestCase):
 class DoctorTests(unittest.TestCase):
     def _clean_env(self, tmp_path: Path, extra: dict[str, str] | None = None) -> dict[str, str]:
         env = {
-            "MOGMUX_STATE_DIR": str(tmp_path / "state"),
+            "PANEMOG_STATE_DIR": str(tmp_path / "state"),
             "HOME": str(tmp_path),
             "CLAUDE_CONFIG_DIR": str(tmp_path / ".claude"),
             "GEMINI_CONFIG_DIR": str(tmp_path / ".gemini" / "config"),
             "CODEX_HOME": str(tmp_path / ".codex"),
-            "MOGMUX_CONFIG": str(tmp_path / ".config" / "mogmux" / "config.toml"),
+            "PANEMOG_CONFIG": str(tmp_path / ".config" / "panemog" / "config.toml"),
             "OPENROUTER_API_KEY": "",
             "AI_GATEWAY_API_KEY": "",
             "OPENAI_API_KEY": "",
@@ -190,16 +190,16 @@ class DoctorTests(unittest.TestCase):
 
             env = self._clean_env(root, {"OPENROUTER_API_KEY": secret})
             with mock.patch.dict(os.environ, env, clear=False):
-                save_pane_state("mogmux", "0", {"pane_id": "0", "agent": "agy", "status": "idle"})
-                save_pane_state("mogmux", "1", {"pane_id": "1", "agent": "claude", "status": "idle"})
+                save_pane_state("panemog", "0", {"pane_id": "0", "agent": "agy", "status": "idle"})
+                save_pane_state("panemog", "1", {"pane_id": "1", "agent": "claude", "status": "idle"})
                 cfg = load_config(cfg_file)
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/opt/homebrew/bin/zellij", "zellij 0.41.2")),
-                    mock.patch("mogmux.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[{"id": 0, "is_plugin": False}, {"id": 1, "is_plugin": False}]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=True),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/opt/homebrew/bin/zellij", "zellij 0.41.2")),
+                    mock.patch("panemog.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[{"id": 0, "is_plugin": False}, {"id": 1, "is_plugin": False}]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=True),
                     mock.patch(
-                        "mogmux.doctor.mouse_daemon_status",
+                        "panemog.doctor.mouse_daemon_status",
                         return_value={
                             "running": True,
                             "pid": 1234,
@@ -207,12 +207,12 @@ class DoctorTests(unittest.TestCase):
                             "wispr_auto_enter": True,
                         },
                     ),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=(comp_path,)),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=(comp_path,)),
                 ):
-                    report = run_doctor(cfg, "mogmux", config_override=str(cfg_file))
+                    report = run_doctor(cfg, "panemog", config_override=str(cfg_file))
 
             self.assertTrue(report["ok"])
-            self.assertEqual(report["session"], "mogmux")
+            self.assertEqual(report["session"], "panemog")
             by_name = {c["name"]: c for c in report["checks"]}
             self.assertEqual(
                 list(by_name.keys()),
@@ -248,12 +248,12 @@ class DoctorTests(unittest.TestCase):
                 cfg["summarizer"]["custom_api_key_env"] = "CUSTOM_KEY"
 
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
-                    rep_custom = run_doctor(cfg, "mogmux", config_override=str(root / "missing.toml"))
+                    rep_custom = run_doctor(cfg, "panemog", config_override=str(root / "missing.toml"))
 
                 by_name = {c["name"]: c for c in rep_custom["checks"]}
                 self.assertEqual(by_name["summarizer"]["status"], "ok")
@@ -263,13 +263,13 @@ class DoctorTests(unittest.TestCase):
                 # With only heuristic available (LLM providers unconfigured) -> warn
                 cfg["summarizer"]["providers"] = ["openai", "claude_cli", "heuristic"]
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor._find_claude_bin", return_value=None),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor._find_claude_bin", return_value=None),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
-                    rep_heur = run_doctor(cfg, "mogmux", config_override=str(root / "missing.toml"))
+                    rep_heur = run_doctor(cfg, "panemog", config_override=str(root / "missing.toml"))
                 self.assertEqual(
                     {c["name"]: c for c in rep_heur["checks"]}["summarizer"]["status"],
                     "warn",
@@ -277,13 +277,13 @@ class DoctorTests(unittest.TestCase):
 
                 # With claude_cli available -> ok
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor._find_claude_bin", return_value="/usr/local/bin/claude"),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor._find_claude_bin", return_value="/usr/local/bin/claude"),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
-                    rep_cli = run_doctor(cfg, "mogmux", config_override=str(root / "missing.toml"))
+                    rep_cli = run_doctor(cfg, "panemog", config_override=str(root / "missing.toml"))
                 sum_cli = {c["name"]: c for c in rep_cli["checks"]}["summarizer"]
                 self.assertEqual(sum_cli["status"], "ok")
                 self.assertIn("claude_cli", sum_cli["detail"])
@@ -291,12 +291,12 @@ class DoctorTests(unittest.TestCase):
                 # With no providers ready at all -> fail
                 cfg["summarizer"]["providers"] = ["openai"]
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
-                    rep_fail = run_doctor(cfg, "mogmux", config_override=str(root / "missing.toml"))
+                    rep_fail = run_doctor(cfg, "panemog", config_override=str(root / "missing.toml"))
                 self.assertFalse(rep_fail["ok"])
                 self.assertEqual(
                     {c["name"]: c for c in rep_fail["checks"]}["summarizer"]["status"],
@@ -316,11 +316,11 @@ class DoctorTests(unittest.TestCase):
 
                 # Without fix -> both watcher and stale_panes warn; state file remains
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=live_panes),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor.ensure_agy_watcher") as mock_ensure,
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=live_panes),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor.ensure_agy_watcher") as mock_ensure,
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
                     rep = run_doctor(cfg, "grid", fix=False, config_override=str(root / "missing.toml"))
 
@@ -332,19 +332,19 @@ class DoctorTests(unittest.TestCase):
 
                 # With fix=True -> starts watcher and prunes pane 7 while keeping terminal_0
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=live_panes),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor.ensure_agy_watcher", return_value=True) as mock_ensure_fix,
-                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=live_panes),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor.ensure_agy_watcher", return_value=True) as mock_ensure_fix,
+                    mock.patch("panemog.doctor.ensure_mouse_daemon", return_value=True),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
                     rep_fix = run_doctor(
                         cfg,
                         "grid",
                         fix=True,
                         config_override=str(root / "missing.toml"),
-                        mogmux_bin="/usr/local/bin/mog",
+                        panemog_bin="/usr/local/bin/mog",
                     )
 
                 by_name_fix = {c["name"]: c for c in rep_fix["checks"]}
@@ -371,11 +371,11 @@ class DoctorTests(unittest.TestCase):
                 # Failing checks (missing zellij + invalid TOML) -> exit code 1
                 buf_fail = io.StringIO()
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", side_effect=RuntimeError("zellij missing")),
-                    mock.patch("mogmux.doctor.check_ponysay_bundle", side_effect=RuntimeError("ponysay-rust missing")),
-                    mock.patch("mogmux.doctor.list_panes", side_effect=RuntimeError("zellij missing")),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", side_effect=RuntimeError("zellij missing")),
+                    mock.patch("panemog.doctor.check_ponysay_bundle", side_effect=RuntimeError("ponysay-rust missing")),
+                    mock.patch("panemog.doctor.list_panes", side_effect=RuntimeError("zellij missing")),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                     redirect_stdout(buf_fail),
                 ):
                     rc_fail = main(["doctor", "-s", "alpha", "--config", str(bad_cfg)])
@@ -395,12 +395,12 @@ class DoctorTests(unittest.TestCase):
 
                 buf_json = io.StringIO()
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.41.2")),
-                    mock.patch("mogmux.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[{"id": 1, "is_plugin": False}]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.41.2")),
+                    mock.patch("panemog.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[{"id": 1, "is_plugin": False}]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor.ensure_mouse_daemon", return_value=True),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                     redirect_stdout(buf_json),
                 ):
                     rc_ok = main(["-s", "beta", "doctor", "--fix", "--json", "--config", str(good_cfg)])
@@ -417,11 +417,11 @@ class DoctorTests(unittest.TestCase):
                 # Verify text table badges ([OK], [WARN]) without --json
                 buf_text = io.StringIO()
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.41.2")),
-                    mock.patch("mogmux.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.41.2")),
+                    mock.patch("panemog.doctor.check_ponysay_bundle", return_value=("bundled", "ponysay renderer, 475 ponies")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                     redirect_stdout(buf_text),
                 ):
                     rc_text = main(["doctor", "-s", "beta", "--config", str(good_cfg)])
@@ -450,12 +450,12 @@ class DoctorTests(unittest.TestCase):
             with mock.patch.dict(os.environ, env, clear=False):
                 cfg = load_config(root / "missing.toml")
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
-                    rep = run_doctor(cfg, "mogmux", config_override=str(root / "missing.toml"))
+                    rep = run_doctor(cfg, "panemog", config_override=str(root / "missing.toml"))
 
             self.assertFalse(rep["ok"])
             by_name = {c["name"]: c for c in rep["checks"]}
@@ -464,7 +464,7 @@ class DoctorTests(unittest.TestCase):
             self.assertEqual(by_name["codex_hooks"]["status"], "fail")
 
     def test_partial_hooks_empty_list_panes_fix_and_all_env_keys(self) -> None:
-        from mogmux.doctor import _zsh_completion_paths
+        from panemog.doctor import _zsh_completion_paths
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -485,7 +485,7 @@ class DoctorTests(unittest.TestCase):
             gemini_dir = root / ".gemini" / "config"
             gemini_dir.mkdir(parents=True)
             (gemini_dir / "hooks.json").write_text(
-                json.dumps({"mogmux": {"Stop": [{"type": "command", "command": '"mog" hook agy'}]}}),
+                json.dumps({"panemog": {"Stop": [{"type": "command", "command": '"mog" hook agy'}]}}),
                 encoding="utf-8",
             )
 
@@ -509,12 +509,12 @@ class DoctorTests(unittest.TestCase):
 
                 # Empty list_panes with fix=True must keep all saved states intact
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor.ensure_agy_watcher") as mock_watch_empty,
-                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor.ensure_agy_watcher") as mock_watch_empty,
+                    mock.patch("panemog.doctor.ensure_mouse_daemon", return_value=True),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
                     rep_empty = run_doctor(cfg, "grid", fix=True, config_override=str(root / "missing.toml"))
                 self.assertTrue(pane_state_path("grid", "0").exists())
@@ -523,17 +523,17 @@ class DoctorTests(unittest.TestCase):
                 self.assertEqual(by_empty["claude_hooks"]["status"], "warn")
                 self.assertIn("Partial hooks", by_empty["claude_hooks"]["detail"])
                 self.assertEqual(by_empty["agy_hooks"]["status"], "warn")
-                self.assertIn("Partial 'mogmux' hooks", by_empty["agy_hooks"]["detail"])
+                self.assertIn("Partial 'panemog' hooks", by_empty["agy_hooks"]["detail"])
 
                 # Now list_panes returns only pane 0 (claude): fix=True prunes dead agy pane 8
                 # BEFORE checking watcher, so ensure_agy_watcher is NOT started!
                 with (
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[{"id": 0, "is_plugin": False}]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor.ensure_agy_watcher") as mock_watch_after_prune,
-                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[{"id": 0, "is_plugin": False}]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor.ensure_agy_watcher") as mock_watch_after_prune,
+                    mock.patch("panemog.doctor.ensure_mouse_daemon", return_value=True),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                 ):
                     rep_pruned = run_doctor(cfg, "grid", fix=True, config_override=str(root / "missing.toml"))
                 self.assertFalse(pane_state_path("grid", "8").exists())
@@ -554,10 +554,10 @@ class DoctorTests(unittest.TestCase):
                 with mock.patch.dict(os.environ, self._clean_env(root, {env_var: secret}), clear=False):
                     cfg = load_config(root / "missing.toml")
                     with (
-                        mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                        mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                        mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                        mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
+                        mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                        mock.patch("panemog.doctor.list_panes", return_value=[]),
+                        mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                        mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
                     ):
                         rep = run_doctor(cfg, "grid", config_override=str(root / "missing.toml"))
                     sum_check = {c["name"]: c for c in rep["checks"]}["summarizer"]

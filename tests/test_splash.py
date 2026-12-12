@@ -9,9 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
-from mogmux.splash import (
+from panemog.cli import main
+from panemog.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
+from panemog.splash import (
     PONYSAY_MESSAGE,
     PONYSAY_REPO_URL,
     _capture_ponysay,
@@ -34,7 +34,7 @@ class SplashTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "MOGMUX_NO_SPLASH": ""},
+                {"PANEMOG_STATE_DIR": tmp, "PANEMOG_NO_SPLASH": ""},
                 clear=False,
             ):
                 cfg = load_config(Path(tmp) / "missing.toml")
@@ -45,7 +45,7 @@ class SplashTests(unittest.TestCase):
                 )
                 self.assertFalse(should_play_splash(cfg, is_new_session=True, is_tty=False))
 
-                with mock.patch.dict(os.environ, {"MOGMUX_NO_SPLASH": "1"}, clear=False):
+                with mock.patch.dict(os.environ, {"PANEMOG_NO_SPLASH": "1"}, clear=False):
                     self.assertFalse(should_play_splash(cfg, is_new_session=True, is_tty=True))
 
                 for off_val in ("off", False, "none"):
@@ -66,7 +66,7 @@ class SplashTests(unittest.TestCase):
         self.assertIn("ponies", detail)
         self.assertTrue(PONYSAY_REPO_URL.endswith("jcpsimmons/ponysay-rust"))
 
-        with mock.patch("mogmux.splash.ponysay.list_ponies", return_value=()):
+        with mock.patch("panemog.splash.ponysay.list_ponies", return_value=()):
             with self.assertRaises(RuntimeError) as ctx:
                 check_ponysay_bundle()
             self.assertIn("bundled ponysay", str(ctx.exception))
@@ -106,7 +106,7 @@ class SplashTests(unittest.TestCase):
 
         # Animated color splash with early keypress + first_run sentinel
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 cfg = load_config(Path(tmp) / "missing.toml")
                 cfg["grid"]["splash"] = "first_run"
                 out_full = io.StringIO()
@@ -145,7 +145,7 @@ class SplashTests(unittest.TestCase):
                 self.assertEqual(len(sleeps), 2)
 
         # A broken render surfaces as RuntimeError (cmd_splash turns it into exit 1).
-        with mock.patch("mogmux.splash.ponysay.render", side_effect=ValueError("bad pony")):
+        with mock.patch("panemog.splash.ponysay.render", side_effect=ValueError("bad pony")):
             with self.assertRaises(RuntimeError):
                 play_splash({"grid": {"splash": "always"}}, static=True, use_color=False, stream=io.StringIO())
 
@@ -163,7 +163,7 @@ class SplashTests(unittest.TestCase):
         # A render failure returns a non-zero exit code with a clear message
         err_buf = io.StringIO()
         with (
-            mock.patch("mogmux.splash.ponysay.render", side_effect=ValueError("pony asset missing")),
+            mock.patch("panemog.splash.ponysay.render", side_effect=ValueError("pony asset missing")),
             redirect_stderr(err_buf),
         ):
             rc_err = main(["splash", "--static", "--no-color", "--config", "/nonexistent.toml"])
@@ -173,12 +173,12 @@ class SplashTests(unittest.TestCase):
         # _cmd_launch: new session triggers splash unless --no-splash is set; reattach skips.
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                mock.patch("mogmux.cli.list_sessions", return_value=[]),
-                mock.patch("mogmux.cli.should_play_splash", return_value=True) as mock_should,
-                mock.patch("mogmux.cli.play_splash") as mock_play,
-                mock.patch("mogmux.cli.ensure_mouse_daemon"),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                mock.patch("panemog.cli.list_sessions", return_value=[]),
+                mock.patch("panemog.cli.should_play_splash", return_value=True) as mock_should,
+                mock.patch("panemog.cli.play_splash") as mock_play,
+                mock.patch("panemog.cli.ensure_mouse_daemon"),
                 mock.patch("os.execvp"),
             ):
                 main(["--config", "/nonexistent.toml"])
@@ -188,12 +188,12 @@ class SplashTests(unittest.TestCase):
                 mock_play.assert_called_once()
 
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                mock.patch("mogmux.cli.list_sessions", return_value=[("mogmux", False)]),
-                mock.patch("mogmux.cli.should_play_splash", return_value=False) as mock_should_re,
-                mock.patch("mogmux.cli.play_splash") as mock_play_re,
-                mock.patch("mogmux.cli.ensure_mouse_daemon"),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                mock.patch("panemog.cli.list_sessions", return_value=[("panemog", False)]),
+                mock.patch("panemog.cli.should_play_splash", return_value=False) as mock_should_re,
+                mock.patch("panemog.cli.play_splash") as mock_play_re,
+                mock.patch("panemog.cli.ensure_mouse_daemon"),
                 mock.patch("os.execvp"),
             ):
                 main(["--no-splash", "--config", "/nonexistent.toml"])

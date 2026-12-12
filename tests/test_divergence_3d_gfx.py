@@ -14,9 +14,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from mogmux.cli import main
-from mogmux.divergence_3d import make_demo_run
-from mogmux.divergence_3d_gfx import (
+from panemog.cli import main
+from panemog.divergence_3d import make_demo_run
+from panemog.divergence_3d_gfx import (
     Native3DRasterClient,
     build_3d_scene_payload,
     clear_kitty_graphics,
@@ -78,7 +78,7 @@ class Divergence3DGfxTests(unittest.TestCase):
             self.assertTrue(bin_path.is_file())
 
             # Second call hits cached binary without invoking swiftc again
-            with mock.patch("mogmux.divergence_3d_gfx.subprocess.run") as run_mock:
+            with mock.patch("panemog.divergence_3d_gfx.subprocess.run") as run_mock:
                 cached = ensure_3d_raster_binary(cache_dir=tmp)
                 self.assertEqual(cached, bin_path)
                 run_mock.assert_not_called()
@@ -145,7 +145,7 @@ class Divergence3DGfxTests(unittest.TestCase):
             # CLI --png integration check
             out_png = Path(tmp) / "cli_preview.png"
             buf = io.StringIO()
-            with mock.patch("mogmux.divergence_3d_gfx.ensure_3d_raster_binary", return_value=bin_path):
+            with mock.patch("panemog.divergence_3d_gfx.ensure_3d_raster_binary", return_value=bin_path):
                 with redirect_stdout(buf):
                     rc = main(["diverge", "3d", "--demo", "--png", str(out_png)])
             self.assertEqual(rc, 0)

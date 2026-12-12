@@ -9,10 +9,10 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.adder import cmd_add, default_agent_from_config
-from mogmux.cli import main
-from mogmux.config import load_config
-from mogmux.zellij import build_new_pane_cmd, new_pane
+from panemog.adder import cmd_add, default_agent_from_config
+from panemog.cli import main
+from panemog.config import load_config
+from panemog.zellij import build_new_pane_cmd, new_pane
 
 
 class ZellijNewPaneTests(unittest.TestCase):
@@ -24,8 +24,8 @@ class ZellijNewPaneTests(unittest.TestCase):
             stderr="",
         )
         with (
-            mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=proc) as mock_run,
+            mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            mock.patch("panemog.zellij.subprocess.run", return_value=proc) as mock_run,
         ):
             ok, res = new_pane(None)
 
@@ -41,8 +41,8 @@ class ZellijNewPaneTests(unittest.TestCase):
             stderr="",
         )
         with (
-            mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=proc) as mock_run,
+            mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            mock.patch("panemog.zellij.subprocess.run", return_value=proc) as mock_run,
         ):
             ok, res = new_pane(
                 "work",
@@ -95,9 +95,9 @@ class ZellijNewPaneTests(unittest.TestCase):
                 stderr="session not found\n",
             )
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-                mock.patch("mogmux.zellij.subprocess.run", return_value=proc),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+                mock.patch("panemog.zellij.subprocess.run", return_value=proc),
             ):
                 ok, err = new_pane("missing")
 
@@ -106,29 +106,29 @@ class ZellijNewPaneTests(unittest.TestCase):
             self.assertTrue((Path(tmp) / "log").is_file())
 
     def test_new_pane_missing_zellij_binary(self) -> None:
-        with mock.patch("mogmux.zellij.find_zellij", return_value=None):
-            ok, err = new_pane("mogmux")
+        with mock.patch("panemog.zellij.find_zellij", return_value=None):
+            ok, err = new_pane("panemog")
         self.assertFalse(ok)
         self.assertIn("zellij binary not found", err)
 
     def test_new_pane_subprocess_exception(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
                 mock.patch(
-                    "mogmux.zellij.subprocess.run",
+                    "panemog.zellij.subprocess.run",
                     side_effect=subprocess.TimeoutExpired(cmd="zellij", timeout=5),
                 ),
             ):
-                ok, err = new_pane("mogmux")
+                ok, err = new_pane("panemog")
             self.assertFalse(ok)
             self.assertIn("timed out", err)
 
 
 class DefaultAgentTests(unittest.TestCase):
     def test_default_agent_from_default_config(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.assertEqual(default_agent_from_config(cfg), "agy")
 
     def test_default_agent_picks_first_in_rows(self) -> None:
@@ -164,8 +164,8 @@ class AdderTests(unittest.TestCase):
     def _isolated_env(self, stack: ExitStack, extra: dict[str, str] | None = None) -> Path:
         tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         env = {
-            "MOGMUX_STATE_DIR": str(tmp / "state"),
-            "MOGMUX_CONFIG": str(tmp / "nonexistent.toml"),
+            "PANEMOG_STATE_DIR": str(tmp / "state"),
+            "PANEMOG_CONFIG": str(tmp / "nonexistent.toml"),
             "ZELLIJ_SESSION_NAME": "",
         }
         if extra:
@@ -178,28 +178,28 @@ class AdderTests(unittest.TestCase):
             tmp = self._isolated_env(stack)
             work_dir = tmp / "repo"
             work_dir.mkdir()
-            stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(work_dir)))
+            stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(work_dir)))
             stack.enter_context(
-                mock.patch("mogmux.adder.current_tab_info", return_value={"tab_id": 0, "position": 0})
+                mock.patch("panemog.adder.current_tab_info", return_value={"tab_id": 0, "position": 0})
             )
-            stack.enter_context(mock.patch("mogmux.adder.list_panes", return_value=self.SAMPLE_PANES))
+            stack.enter_context(mock.patch("panemog.adder.list_panes", return_value=self.SAMPLE_PANES))
             mock_new = stack.enter_context(
-                mock.patch("mogmux.adder.new_pane", return_value=(True, "terminal_12"))
+                mock.patch("panemog.adder.new_pane", return_value=(True, "terminal_12"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
-            rc = main(["add", "-s", "mogmux"])
+            rc = main(["add", "-s", "panemog"])
 
         expected_cwd = str(work_dir.resolve())
         self.assertEqual(rc, 0)
         self.assertIn("Added agy pane terminal_12 (slot 7)", buf.getvalue())
         mock_new.assert_called_once_with(
-            "mogmux",
+            "panemog",
             [
                 "/usr/local/bin/mog",
                 "_pane",
@@ -217,7 +217,7 @@ class AdderTests(unittest.TestCase):
         )
         mock_bal.assert_called_once()
         bal_args = mock_bal.call_args.args[0]
-        self.assertEqual(bal_args.session, "mogmux")
+        self.assertEqual(bal_args.session, "panemog")
         self.assertIsNone(bal_args.rows)
         self.assertIsNone(bal_args.cols)
         self.assertFalse(bal_args.dry_run)
@@ -227,27 +227,27 @@ class AdderTests(unittest.TestCase):
         for agent, expected_name in [("claude", "○ claude · 3"), ("codex", "○ codex · 3")]:
             with self.subTest(agent=agent), ExitStack() as stack:
                 tmp = self._isolated_env(stack)
-                stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(tmp)))
+                stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(tmp)))
                 stack.enter_context(
-                    mock.patch("mogmux.adder.current_tab_info", return_value={"tab_id": 0})
+                    mock.patch("panemog.adder.current_tab_info", return_value={"tab_id": 0})
                 )
                 stack.enter_context(
-                    mock.patch("mogmux.adder.list_panes", return_value=self.SAMPLE_PANES[:2])
+                    mock.patch("panemog.adder.list_panes", return_value=self.SAMPLE_PANES[:2])
                 )
                 mock_new = stack.enter_context(
-                    mock.patch("mogmux.adder.new_pane", return_value=(True, "terminal_9"))
+                    mock.patch("panemog.adder.new_pane", return_value=(True, "terminal_9"))
                 )
-                mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+                mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
                 stack.enter_context(
-                    mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                    mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
                 )
                 stack.enter_context(redirect_stdout(io.StringIO()))
 
-                rc = main(["add", agent, "-s", "mogmux"])
+                rc = main(["add", agent, "-s", "panemog"])
 
                 self.assertEqual(rc, 0)
                 mock_new.assert_called_once_with(
-                    "mogmux",
+                    "panemog",
                     [
                         "/usr/local/bin/mog",
                         "_pane",
@@ -273,16 +273,16 @@ class AdderTests(unittest.TestCase):
                 '[grid]\nsession = "work"\nbadge_style = "ascii"\nrows = [["codex", "claude"]]\n',
                 encoding="utf-8",
             )
-            stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(tmp)))
-            stack.enter_context(mock.patch("mogmux.adder.current_tab_info", return_value=None))
-            stack.enter_context(mock.patch("mogmux.adder.list_tabs", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.adder.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(tmp)))
+            stack.enter_context(mock.patch("panemog.adder.current_tab_info", return_value=None))
+            stack.enter_context(mock.patch("panemog.adder.list_tabs", return_value=[]))
+            stack.enter_context(mock.patch("panemog.adder.list_panes", return_value=[]))
             mock_new = stack.enter_context(
-                mock.patch("mogmux.adder.new_pane", return_value=(True, "terminal_1"))
+                mock.patch("panemog.adder.new_pane", return_value=(True, "terminal_1"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             stack.enter_context(redirect_stdout(io.StringIO()))
 
@@ -316,17 +316,17 @@ class AdderTests(unittest.TestCase):
             target = tmp / "proj"
             target.mkdir()
             stack.enter_context(
-                mock.patch("mogmux.adder.current_tab_info", return_value={"tab_id": 0})
+                mock.patch("panemog.adder.current_tab_info", return_value={"tab_id": 0})
             )
             stack.enter_context(
-                mock.patch("mogmux.adder.list_panes", return_value=self.SAMPLE_PANES[:1])
+                mock.patch("panemog.adder.list_panes", return_value=self.SAMPLE_PANES[:1])
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.adder.new_pane", return_value=(True, "terminal_5"))
+                mock.patch("panemog.adder.new_pane", return_value=(True, "terminal_5"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             stack.enter_context(redirect_stdout(io.StringIO()))
 
@@ -356,24 +356,24 @@ class AdderTests(unittest.TestCase):
     def test_add_floating_skips_balance(self) -> None:
         with ExitStack() as stack:
             tmp = self._isolated_env(stack)
-            stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(tmp)))
+            stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(tmp)))
             stack.enter_context(
-                mock.patch("mogmux.adder.current_tab_info", return_value={"tab_id": 0})
+                mock.patch("panemog.adder.current_tab_info", return_value={"tab_id": 0})
             )
             stack.enter_context(
-                mock.patch("mogmux.adder.list_panes", return_value=self.SAMPLE_PANES[:4])
+                mock.patch("panemog.adder.list_panes", return_value=self.SAMPLE_PANES[:4])
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.adder.new_pane", return_value=(True, "terminal_10"))
+                mock.patch("panemog.adder.new_pane", return_value=(True, "terminal_10"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
-            rc = main(["add", "claude", "-s", "mogmux", "--floating"])
+            rc = main(["add", "claude", "-s", "panemog", "--floating"])
 
         self.assertEqual(rc, 0)
         self.assertIn("Added claude pane terminal_10 (floating)", buf.getvalue())
@@ -383,23 +383,23 @@ class AdderTests(unittest.TestCase):
     def test_add_no_balance_skips_balance(self) -> None:
         with ExitStack() as stack:
             tmp = self._isolated_env(stack)
-            stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(tmp)))
+            stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(tmp)))
             stack.enter_context(
-                mock.patch("mogmux.adder.current_tab_info", return_value={"tab_id": 0})
+                mock.patch("panemog.adder.current_tab_info", return_value={"tab_id": 0})
             )
             stack.enter_context(
-                mock.patch("mogmux.adder.list_panes", return_value=self.SAMPLE_PANES[:2])
+                mock.patch("panemog.adder.list_panes", return_value=self.SAMPLE_PANES[:2])
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.adder.new_pane", return_value=(True, "terminal_11"))
+                mock.patch("panemog.adder.new_pane", return_value=(True, "terminal_11"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             stack.enter_context(redirect_stdout(io.StringIO()))
 
-            rc = main(["add", "codex", "-s", "mogmux", "--no-balance"])
+            rc = main(["add", "codex", "-s", "panemog", "--no-balance"])
 
         self.assertEqual(rc, 0)
         self.assertFalse(mock_new.call_args.kwargs["floating"])
@@ -411,16 +411,16 @@ class AdderTests(unittest.TestCase):
             target = tmp / "My Repo"
             target.mkdir()
             stack.enter_context(
-                mock.patch("mogmux.adder.current_tab_info", return_value={"tab_id": 0})
+                mock.patch("panemog.adder.current_tab_info", return_value={"tab_id": 0})
             )
             stack.enter_context(
-                mock.patch("mogmux.adder.list_panes", return_value=self.SAMPLE_PANES[:3])
+                mock.patch("panemog.adder.list_panes", return_value=self.SAMPLE_PANES[:3])
             )
-            stack.enter_context(mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"))
-            mock_new = stack.enter_context(mock.patch("mogmux.adder.new_pane"))
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance"))
+            stack.enter_context(mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"))
+            mock_new = stack.enter_context(mock.patch("panemog.adder.new_pane"))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance"))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
@@ -472,16 +472,16 @@ class AdderTests(unittest.TestCase):
     def test_add_dry_run_without_zellij_binary_falls_back_to_zellij(self) -> None:
         with ExitStack() as stack:
             tmp = self._isolated_env(stack)
-            stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(tmp)))
-            stack.enter_context(mock.patch("mogmux.zellij.find_zellij", return_value=None))
-            mock_new = stack.enter_context(mock.patch("mogmux.adder.new_pane"))
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance"))
+            stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(tmp)))
+            stack.enter_context(mock.patch("panemog.zellij.find_zellij", return_value=None))
+            mock_new = stack.enter_context(mock.patch("panemog.adder.new_pane"))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance"))
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
             rc = cmd_add(
                 argparse.Namespace(agent="agy", dry_run=True),
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
                 balance_fn=mock_bal,
             )
 
@@ -496,14 +496,14 @@ class AdderTests(unittest.TestCase):
     def test_add_new_pane_failure_skips_balance(self) -> None:
         with ExitStack() as stack:
             tmp = self._isolated_env(stack)
-            stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(tmp)))
-            stack.enter_context(mock.patch("mogmux.adder.current_tab_info", return_value=None))
-            stack.enter_context(mock.patch("mogmux.adder.list_tabs", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.adder.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(tmp)))
+            stack.enter_context(mock.patch("panemog.adder.current_tab_info", return_value=None))
+            stack.enter_context(mock.patch("panemog.adder.list_tabs", return_value=[]))
+            stack.enter_context(mock.patch("panemog.adder.list_panes", return_value=[]))
             stack.enter_context(
-                mock.patch("mogmux.adder.new_pane", return_value=(False, "Session not found"))
+                mock.patch("panemog.adder.new_pane", return_value=(False, "Session not found"))
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance"))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance"))
             err = io.StringIO()
             stack.enter_context(redirect_stderr(err))
 
@@ -516,24 +516,24 @@ class AdderTests(unittest.TestCase):
     def test_add_uses_zellij_session_env_and_tab_fallbacks(self) -> None:
         with ExitStack() as stack:
             tmp = self._isolated_env(stack, extra={"ZELLIJ_SESSION_NAME": "live-sess"})
-            stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(tmp)))
-            stack.enter_context(mock.patch("mogmux.adder.current_tab_info", return_value=None))
+            stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(tmp)))
+            stack.enter_context(mock.patch("panemog.adder.current_tab_info", return_value=None))
             stack.enter_context(
                 mock.patch(
-                    "mogmux.adder.list_tabs",
+                    "panemog.adder.list_tabs",
                     return_value=[{"position": 1, "active": True, "selectable_tiled_panes_count": 3}],
                 )
             )
-            stack.enter_context(mock.patch("mogmux.adder.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.adder.list_panes", return_value=[]))
             mock_new = stack.enter_context(
-                mock.patch("mogmux.adder.new_pane", return_value=(True, "terminal_4"))
+                mock.patch("panemog.adder.new_pane", return_value=(True, "terminal_4"))
             )
             mock_bal = mock.MagicMock(return_value=0)
             stack.enter_context(redirect_stdout(io.StringIO()))
 
             rc = cmd_add(
                 argparse.Namespace(agent=None),
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
                 balance_fn=mock_bal,
             )
 
@@ -559,33 +559,33 @@ class AdderTests(unittest.TestCase):
         ]
         with ExitStack() as stack:
             tmp = self._isolated_env(stack)
-            stack.enter_context(mock.patch("mogmux.adder.os.getcwd", return_value=str(tmp)))
+            stack.enter_context(mock.patch("panemog.adder.os.getcwd", return_value=str(tmp)))
             stack.enter_context(
-                mock.patch("mogmux.adder.current_tab_info", return_value={"tab_id": 0, "position": 0})
+                mock.patch("panemog.adder.current_tab_info", return_value={"tab_id": 0, "position": 0})
             )
-            stack.enter_context(mock.patch("mogmux.adder.list_panes", return_value=seven_panes[:6]))
+            stack.enter_context(mock.patch("panemog.adder.list_panes", return_value=seven_panes[:6]))
             stack.enter_context(
-                mock.patch("mogmux.adder.new_pane", return_value=(True, "terminal_6"))
-            )
-            stack.enter_context(
-                mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1"))
+                mock.patch("panemog.adder.new_pane", return_value=(True, "terminal_6"))
             )
             stack.enter_context(
-                mock.patch("mogmux.cli.current_tab_info", return_value={"tab_id": 0, "position": 0})
+                mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1"))
             )
-            stack.enter_context(mock.patch("mogmux.cli.list_panes", return_value=seven_panes))
+            stack.enter_context(
+                mock.patch("panemog.cli.current_tab_info", return_value={"tab_id": 0, "position": 0})
+            )
+            stack.enter_context(mock.patch("panemog.cli.list_panes", return_value=seven_panes))
             mock_override = stack.enter_context(
-                mock.patch("mogmux.cli.override_layout", return_value=(True, ""))
+                mock.patch("panemog.cli.override_layout", return_value=(True, ""))
             )
-            stack.enter_context(mock.patch("mogmux.cli.close_pane"))
-            stack.enter_context(mock.patch("mogmux.cli.focus_pane_id"))
+            stack.enter_context(mock.patch("panemog.cli.close_pane"))
+            stack.enter_context(mock.patch("panemog.cli.focus_pane_id"))
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
             buf = io.StringIO()
             stack.enter_context(redirect_stdout(buf))
 
-            rc = main(["add", "claude", "-s", "mogmux"])
+            rc = main(["add", "claude", "-s", "panemog"])
 
         self.assertEqual(rc, 0)
         out = buf.getvalue()

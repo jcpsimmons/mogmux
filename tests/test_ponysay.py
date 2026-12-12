@@ -7,31 +7,31 @@ import random
 import time
 import unittest
 
-from mogmux import ponysay
-from mogmux.ponysay.render import _prepare_message, _wrap_message, render_template, visible_width
+from panemog import ponysay
+from panemog.ponysay.render import _prepare_message, _wrap_message, render_template, visible_width
 
-MESSAGE = "welcome to mogmux. i love you."
+MESSAGE = "welcome to panemog. i love you."
 
 # sha256 of `ponysay -f NAME [--no-color] -- MESSAGE` from ponysay-rust 4.1.0
 # writing to a pipe (no terminal clipping). Covers top, bottom ("BALLOON:
 # bottom"), interior ("regular"/"2") balloons and symlink aliases.
 GOLDEN = {
-    ("twilight", True): "c5394a3ea4eda41e58b754644117ee12768d93baefea69e2d6ddeb9708feee19",
-    ("twilight", False): "3288d9ad5bce45161cb81c98a4088e76ed638b9094d077942db059cef221888b",
-    ("peachbottom", True): "5b935ec519ab9065e684c93a8431369741664705416ec5ec851dc55b1d4cbcf8",
-    ("peachbottom", False): "ae54d1994e71110d233eadb890ed38e20b4f274b0940849f3306a0b840f4f8d6",
-    ("tirek", True): "aba71ea19f4044a110f25f9f5b4b4965ec221ecea366e8c35e5cf4b7fcb20a71",
-    ("tirek", False): "3586200db96018326423449cb3a4223c7be8daa2f75f4b1665d9de5a8a054525",
-    ("fluttershybathang", True): "fc0ffcee13448268e8c2e3102dbdb81579341cb2104eddf891df3ec7f0d2f0d0",
-    ("fluttershybathang", False): "38c8aecc8901360d9cb7702352b3d0a7c2ba1da3c22520b1187ebfa42776114f",
-    ("twilightrage", True): "c9ee3226dc17908f39d2f138448627f04b9decbfb91b0c5822b8321695e67d3d",
-    ("twilightrage", False): "ad060ffc9072d3c7b6cffcb5607ddd4510d07bffb20afe12fa6731ae386a0485",
-    ("strawberrycream", True): "f93107f9f2e8cb7bbc1508a33ccba2d1dd016e78d163d72b25c4a60a1f28a89c",
-    ("strawberrycream", False): "b784164a6b7a0e348ac63d6a4d8d34395f2f9346e908d92d242cb715a5b03d09",
-    ("marble", True): "2cb1546af3699bb5a86dd0da7a0a7ecbfb4fa5cb15ad6543131d21a3fcc32a86",
-    ("marble", False): "5244638ee455359bc5557bc1105a683acc6bbb65e709f54aeae60f51d230fce5",
-    ("royalpin", True): "0477773c79ce20333ea44f65269b492ce4cf41bd47b59bb042cb6ac0015e958d",
-    ("royalpin", False): "16ab092d98ceddec9f203ece6d70a90b39caf85afed320bdab676b060efcbcea",
+    ("twilight", True): "cbc867e3c548b9ebab32293dbe56fe934b7648bf914d2b060cb441337d71e28f",
+    ("twilight", False): "2978a52a8e425e6d7e99783c4ca52757810fd7e31e36c6c60b3e40f96c71c601",
+    ("peachbottom", True): "c478b14f930c7e6c1d9a8c37c897f8d27b3fc78326ebe59d2a6ff1fb948b3186",
+    ("peachbottom", False): "d6e4d219946adb2db271960b619f4670839b8435b809ff93503b7bc662a7f8ae",
+    ("tirek", True): "81d2d68b934d88c4f344a3cb0d4832d863be36bd8bd7cc40ca723fdd2d36715c",
+    ("tirek", False): "4aeb2a45f2a78be56f915b956407e114fac44a3e643be4dfac0598921442c94b",
+    ("fluttershybathang", True): "0f5565533e177a420d334eb03c07edd9793c7d64c2311bdd57fed2825542cf58",
+    ("fluttershybathang", False): "70b47910b5fe8c19ddadabd7cb1ba8c88ddfaa7d503add905a9661a873c6b3a6",
+    ("twilightrage", True): "89ef5ff85be6e3b422c15e1e1493a415accbe60f78f203a180a9160681ba3fa8",
+    ("twilightrage", False): "2ee881d0e0fab5fdb565928cc666ab798b506440d4078afc7c303ffab2151af2",
+    ("strawberrycream", True): "2baf37a9a05935b3a162200408b2b71b6e2d9ffb5275950ed8af12f856a6115e",
+    ("strawberrycream", False): "d90a2a14701696dd1957056bb17072dc5eb139b15e8a041434f4eac652c9f2ea",
+    ("marble", True): "4c7f74491ae1910cd86e8cfdbeb13d4606d9ca3aeebed18cc862ed5c24be9443",
+    ("marble", False): "cee682eb8e584cc0382a4a2506385f718506c3d0a504a7d38d080010a69c9dc5",
+    ("royalpin", True): "1b88fd69bf23d8b03adecc8895e4bc3e4ba844ebdeb7393953b57547abb22a85",
+    ("royalpin", False): "4984eda9dad281435611d04d937aab847eb9b160d57c5bbf39bb63d539b93833",
 }
 
 

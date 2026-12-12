@@ -9,9 +9,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from mogmux.cli import main
-from mogmux.config import DEFAULT_CONFIG_TOML, load_config
-from mogmux.presets import (
+from panemog.cli import main
+from panemog.config import DEFAULT_CONFIG_TOML, load_config
+from panemog.presets import (
     apply_preset_to_config,
     cmd_preset,
     delete_preset_from_toml,
@@ -21,7 +21,7 @@ from mogmux.presets import (
     snapshot_active_tab,
     validate_preset_name,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 class PresetHelpersTests(unittest.TestCase):
@@ -34,7 +34,7 @@ class PresetHelpersTests(unittest.TestCase):
                     validate_preset_name(bad)
 
     def test_list_and_get_preset(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.assertEqual(cfg["presets"], {})
         self.assertEqual(list_presets(cfg), {})
         with self.assertRaises(KeyError):
@@ -45,7 +45,7 @@ class PresetHelpersTests(unittest.TestCase):
         self.assertEqual(get_preset(cfg, "video")["session"], "video")
 
     def test_apply_preset_to_config_deep_copies_and_applies_options(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         cfg["presets"]["video"] = {
             "session": "video",
             "rows": [["agy", "agy", "agy"], ["claude", "claude"]],
@@ -69,7 +69,7 @@ class PresetHelpersTests(unittest.TestCase):
         self.assertEqual(len(cfg["grid"]["rows"][1]), 3)
 
     def test_apply_preset_minimal_and_errors(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         cfg["presets"]["mini"] = {"rows": [["codex"]]}
         updated, slot_cwds, preset_session = apply_preset_to_config(cfg, "mini")
         self.assertEqual(updated["grid"]["rows"], [["codex"]])
@@ -91,7 +91,7 @@ class PresetHelpersTests(unittest.TestCase):
 
 class SnapshotTests(unittest.TestCase):
     def test_snapshot_active_tab_groups_rows_and_infers_agent_and_cwd(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         panes = [
             # Plugin bar, floating pane, suppressed pane, and other tab pane must be ignored.
             {
@@ -160,7 +160,7 @@ class SnapshotTests(unittest.TestCase):
                 "is_suppressed": False,
                 "pane_x": 160,
                 "pane_y": 0,
-                "terminal_command": "/usr/local/bin/mogmux _pane --agent claude --slot 3 --cwd /Users/simsies/github/callbridge --frame-style full",
+                "terminal_command": "/usr/local/bin/panemog _pane --agent claude --slot 3 --cwd /Users/simsies/github/callbridge --frame-style full",
                 "tab_id": 0,
             },
             {
@@ -211,13 +211,13 @@ class SnapshotTests(unittest.TestCase):
 
     def test_snapshot_reads_state_dir_and_mocked_zellij(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 save_pane_state(
                     "work",
                     "terminal_10",
                     {"pane_id": "terminal_10", "agent": "claude", "cwd": "/tmp/repo-a"},
                 )
-                cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+                cfg = load_config(Path("/nonexistent/panemog-config.toml"))
                 panes = [
                     {
                         "id": 10,
@@ -239,8 +239,8 @@ class SnapshotTests(unittest.TestCase):
                     },
                 ]
                 with (
-                    patch("mogmux.presets.current_tab_info", return_value={"tab_id": 5}),
-                    patch("mogmux.presets.list_panes", return_value=panes),
+                    patch("panemog.presets.current_tab_info", return_value={"tab_id": 5}),
+                    patch("panemog.presets.list_panes", return_value=panes),
                 ):
                     snap = snapshot_active_tab("work", cfg)
 
@@ -307,7 +307,7 @@ class TomlPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "config.toml"
             cfg_path.write_text(
-                '# Top comment\n[grid]\nsession = "mogmux"\n\n'
+                '# Top comment\n[grid]\nsession = "panemog"\n\n'
                 '[presets.alpha]\nsession = "a"\nrows = [\n  ["agy"],\n]\n\n'
                 '# Comment belonging to beta\n[presets.beta]\nsession = "b"\nrows = [["claude"]]\n',
                 encoding="utf-8",
@@ -345,7 +345,7 @@ class TomlPersistenceTests(unittest.TestCase):
             self.assertFalse(delete_preset_from_toml(cfg_path, "missing"))
 
             cfg_path.write_text(
-                '# Header comment\n[grid]\nsession = "mogmux"\n\n'
+                '# Header comment\n[grid]\nsession = "panemog"\n\n'
                 '[presets.video]\nsession = "video"\nrows = [\n  ["agy", "agy"],\n]\n\n'
                 '# Keep beta comment\n[presets.video2]\nsession = "video2"\nrows = [["claude"]]\n',
                 encoding="utf-8",
@@ -366,7 +366,7 @@ class TomlPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "config.toml"
             cfg_path.write_text(
-                '[grid]\nsession = "mogmux"\n'
+                '[grid]\nsession = "panemog"\n'
                 'note = """\n[presets.video]\nsession = "fake"\n"""\n\n'
                 '[presets.video]\nsession = "real"\nrows = [\n  ["agy"],\n]\n',
                 encoding="utf-8",
@@ -382,7 +382,7 @@ class PresetCliTests(unittest.TestCase):
     def test_cli_preset_list_show_delete(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "config.toml"
-            cfg_path.write_text("[grid]\nsession = \"mogmux\"\n", encoding="utf-8")
+            cfg_path.write_text("[grid]\nsession = \"panemog\"\n", encoding="utf-8")
 
             # Empty list
             out = io.StringIO()
@@ -478,9 +478,9 @@ class PresetCliTests(unittest.TestCase):
             ]
 
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(state_dir)}),
-                patch("mogmux.presets.current_tab_info", return_value={"tab_id": 0}),
-                patch("mogmux.presets.list_panes", return_value=panes),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(state_dir)}),
+                patch("panemog.presets.current_tab_info", return_value={"tab_id": 0}),
+                patch("panemog.presets.list_panes", return_value=panes),
             ):
                 # Dry-run does not modify config.toml
                 dry_out = io.StringIO()
@@ -507,9 +507,9 @@ class PresetCliTests(unittest.TestCase):
             # Empty active tab returns error without saving
             err = io.StringIO()
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(state_dir)}),
-                patch("mogmux.presets.current_tab_info", return_value={"tab_id": 0}),
-                patch("mogmux.presets.list_panes", return_value=[]),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(state_dir)}),
+                patch("panemog.presets.current_tab_info", return_value={"tab_id": 0}),
+                patch("panemog.presets.list_panes", return_value=[]),
                 redirect_stderr(err),
             ):
                 rc = main(["preset", "save", "empty", "--config", str(cfg_path)])

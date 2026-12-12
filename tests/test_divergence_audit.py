@@ -15,10 +15,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from mogmux.cli import main
-from mogmux.divergence import load_run, save_run
-from mogmux.divergence_3d import make_demo_run
-from mogmux.divergence_audit import (
+from panemog.cli import main
+from panemog.divergence import load_run, save_run
+from panemog.divergence_3d import make_demo_run
+from panemog.divergence_audit import (
     audit_divergence_run,
     build_audit_prompt,
     build_lite_audit_command,
@@ -90,7 +90,7 @@ class DivergenceAuditTests(unittest.TestCase):
 
     def test_heuristic_and_atomic_persistence_and_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 run = make_demo_run(12)
                 run["run_id"] = "audit-test-run"
                 run.pop("topic_clusters", None)
@@ -118,9 +118,9 @@ class DivergenceAuditTests(unittest.TestCase):
                     }
                 )
                 with (
-                    mock.patch("mogmux.divergence_audit.shutil.which", return_value="/usr/local/bin/agy"),
+                    mock.patch("panemog.divergence_audit.shutil.which", return_value="/usr/local/bin/agy"),
                     mock.patch(
-                        "mogmux.divergence_audit.subprocess.run",
+                        "panemog.divergence_audit.subprocess.run",
                         return_value=subprocess.CompletedProcess(["agy"], 0, stdout=fake_json, stderr=""),
                     ),
                 ):

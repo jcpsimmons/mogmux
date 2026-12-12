@@ -1,4 +1,4 @@
-"""Unit tests for the multi-timescale CyberPet behavioral brain (`mogmux.pet_brain`)."""
+"""Unit tests for the multi-timescale CyberPet behavioral brain (`panemog.pet_brain`)."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from mogmux.pet import PET_SOURCE_PATH
-from mogmux.pet_brain import (
+from panemog.pet import PET_SOURCE_PATH
+from panemog.pet_brain import (
     BEHAVIOR_CHAPTERS,
     DAILY_VIBES,
     PET_ANIMATION_GROUPS,
@@ -67,7 +67,7 @@ class PetBrainRegistryAndCircadianTests(unittest.TestCase):
 class PetMemoryAndTierTests(unittest.TestCase):
     def test_memory_persistence_daily_vibe_and_tier_evolution(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 w1 = _wall(2026, 12, 9, 14)
                 mem = load_pet_memory(now_wall=w1)
                 self.assertIn("2026-12-09", mem["days_seen"])
@@ -113,7 +113,7 @@ class PetMultiTimescaleBehaviorTests(unittest.TestCase):
 
     def test_short_term_alert_urgency_escalation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 brain = PetBrain(
                     "demo",
                     rng=random.Random(7),
@@ -133,7 +133,7 @@ class PetMultiTimescaleBehaviorTests(unittest.TestCase):
 
     def test_medium_term_idle_depth_chapter_rotation_and_no_immediate_repeats(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 w = _wall(2026, 12, 9, 15)
                 brain = PetBrain("demo", rng=random.Random(42), now_mono=0.0, now_wall=w, persist=False)
                 base_idle = {"x": 1100.0, "y": 760.0, "mood": "idle", "label": "", "flip": False, "hide": False}
@@ -169,7 +169,7 @@ class PetMultiTimescaleBehaviorTests(unittest.TestCase):
 
     def test_working_perch_is_calm_then_visits_over_minutes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 w = _wall(2026, 12, 9, 14)
                 brain = PetBrain("demo", rng=random.Random(11), now_mono=0.0, now_wall=w, persist=False)
                 base = {"x": 200.0, "y": 350.0, "mood": "working", "label": "", "flip": False, "hide": False}
@@ -224,7 +224,7 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
         self.assertIn("ctx.clip(to:", swift_src)
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 brain = PetBrain("demo", rng=random.Random(3), now_mono=0.0, now_wall=_wall(2026, 12, 10, 14), persist=False)
                 base_alert = {"x": 300.0, "y": 100.0, "mood": "alert", "label": "!", "flip": False, "hide": False, "pane_id": "0"}
                 states_multi = {
@@ -253,7 +253,7 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
 
     def test_bonds_memory_and_journal_card_width(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 w = _wall(2026, 12, 10, 10)
                 brain = PetBrain("demo", rng=random.Random(9), now_mono=0.0, now_wall=w, persist=True)
                 self.assertEqual(brain.set_name("Pixel Fox!!"), "PIXELFOX")
@@ -281,8 +281,8 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
                     self.assertLessEqual(len(line), 64)
 
     def test_atari_quips_corpus_shuffle_bag_and_chatter_modes(self) -> None:
-        from mogmux.pet_brain import CHATTER_MODES
-        from mogmux.pet_quips import (
+        from panemog.pet_brain import CHATTER_MODES
+        from panemog.pet_quips import (
             ALL_QUIPS,
             PET_QUIPS,
             QUIP_CATEGORIES,
@@ -316,12 +316,12 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
         self.assertTrue("API TESTS" in q_wait or "CALLBRIDGE" in q_wait)
 
         q_work = compose_window_quip(
-            {"0": {"status": "working", "title": "fix audio bug", "cwd": "/tmp/mogmux", "agent": "agy"}},
+            {"0": {"status": "working", "title": "fix audio bug", "cwd": "/tmp/panemog", "agent": "agy"}},
             mood="working",
             rng=random.Random(2),
         )
         self.assertLessEqual(len(q_work), 64)
-        self.assertTrue(any(tok in q_work for tok in ("MOGMUX", "AUDIO", "BUG", "FIX", "AGY")))
+        self.assertTrue(any(tok in q_work for tok in ("PANEMOG", "AUDIO", "BUG", "FIX", "AGY")))
 
         q_od = compose_window_quip(
             {
@@ -337,7 +337,7 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
         self.assertTrue(any(tok in q_od for tok in ("3X", "3 ", "REPOA", "TASK A")))
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 w = _wall(2026, 12, 10, 14)
                 brain = PetBrain("demo", rng=random.Random(21), now_mono=0.0, now_wall=w, persist=False)
 
@@ -356,7 +356,7 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
                 r_quip = brain.step(
                     base_work,
                     panes=self.PANES,
-                    states={"0": {"status": "working", "title": "pet game", "cwd": "/tmp/mogmux"}},
+                    states={"0": {"status": "working", "title": "pet game", "cwd": "/tmp/panemog"}},
                     win_rect=self.WIN,
                     now_mono=220.0,
                     now_wall=w,
@@ -387,7 +387,7 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
                 self.assertEqual(brain.memory["breakout_best_wave"], 3)
 
                 # Record Missile Command result, unlock commander collectible & build_pane_cities
-                from mogmux.pet_brain import build_pane_cities
+                from panemog.pet_brain import build_pane_cities
 
                 mres = brain.record_game_result(game="missile", score=3400, wave=4, intercepts=22, now_wall=w)
                 self.assertTrue(mres["is_new_high"])
@@ -404,12 +404,12 @@ class PetLivingCompanionV2Tests(unittest.TestCase):
                     ],
                     {
                         "0": {"status": "waiting", "title": "fix auth", "cwd": "/tmp/callbridge"},
-                        "2": {"status": "idle", "flash_mode": "done", "cwd": "/tmp/mogmux"},
+                        "2": {"status": "idle", "flash_mode": "done", "cwd": "/tmp/panemog"},
                     },
                 )
                 self.assertEqual(len(cities), 2)
                 self.assertEqual(cities[0], {"id": "0", "label": "FIX AUTH", "status": "waiting", "repo": "CALLBRIDGE"})
-                self.assertEqual(cities[1], {"id": "2", "label": "MOGMUX", "status": "done", "repo": "MOGMUX"})
+                self.assertEqual(cities[1], {"id": "2", "label": "PANEMOG", "status": "done", "repo": "PANEMOG"})
 
 
 if __name__ == "__main__":

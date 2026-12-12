@@ -7,14 +7,14 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.hooks import (
+from panemog.hooks import (
     handle_hook,
     install_agy_hooks,
     install_claude_hooks,
     uninstall_agy_hooks,
     uninstall_claude_hooks,
 )
-from mogmux.state import load_pane_state
+from panemog.state import load_pane_state
 
 
 class HooksTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class HooksTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            install_claude_hooks("/usr/local/bin/mogmux", claude_dir=claude_dir)
+            install_claude_hooks("/usr/local/bin/panemog", claude_dir=claude_dir)
             install_claude_hooks("/usr/local/bin/mog", claude_dir=claude_dir)
             install_claude_hooks("/usr/local/bin/mog", claude_dir=claude_dir)
             data = json.loads(settings.read_text(encoding="utf-8"))
@@ -55,26 +55,26 @@ class HooksTests(unittest.TestCase):
             agy_hooks = gemini_dir / "config" / "hooks.json"
             agy_hooks.write_text(json.dumps({"existing": {"Stop": []}}), encoding="utf-8")
 
-            install_agy_hooks("/usr/local/bin/mogmux", gemini_dir=gemini_dir)
+            install_agy_hooks("/usr/local/bin/panemog", gemini_dir=gemini_dir)
             adata = json.loads(agy_hooks.read_text(encoding="utf-8"))
             self.assertIn("existing", adata)
-            self.assertIn("mogmux", adata)
+            self.assertIn("panemog", adata)
             self.assertEqual(
-                set(adata["mogmux"].keys()),
+                set(adata["panemog"].keys()),
                 {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"},
             )
-            self.assertEqual(adata["mogmux"]["PreInvocation"][0]["type"], "command")
-            self.assertEqual(adata["mogmux"]["PreToolUse"][0]["matcher"], "ask_question")
+            self.assertEqual(adata["panemog"]["PreInvocation"][0]["type"], "command")
+            self.assertEqual(adata["panemog"]["PreToolUse"][0]["matcher"], "ask_question")
 
             uninstall_agy_hooks(gemini_dir=gemini_dir)
             adata = json.loads(agy_hooks.read_text(encoding="utf-8"))
             self.assertIn("existing", adata)
-            self.assertNotIn("mogmux", adata)
+            self.assertNotIn("panemog", adata)
 
     def test_agy_hook_strict_stdout_and_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "7",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
@@ -83,15 +83,15 @@ class HooksTests(unittest.TestCase):
                 "conversationId": "conv-123",
                 "invocationNum": 0,
                 "lastUserInput": "build zellij grid cli",
-                "cwd": "/tmp/mogmux",
+                "cwd": "/tmp/panemog",
             }
             buf = io.StringIO()
             with (
                 mock.patch.dict(os.environ, env, clear=False),
                 mock.patch("sys.stdin", io.StringIO(json.dumps(payload))),
-                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
-                mock.patch("mogmux.hooks._spawn_worker") as mock_spawn,
-                mock.patch("mogmux.hooks._ensure_watcher") as mock_watch,
+                mock.patch("panemog.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.hooks._spawn_worker") as mock_spawn,
+                mock.patch("panemog.hooks._ensure_watcher") as mock_watch,
                 redirect_stdout(buf),
             ):
                 rc = handle_hook("agy")
@@ -108,17 +108,17 @@ class HooksTests(unittest.TestCase):
     def test_claude_hook_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "12",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
-                mock.patch("mogmux.hooks.set_pane_color") as mock_color,
-                mock.patch("mogmux.hooks._spawn_worker"),
-                mock.patch("mogmux.hooks._spawn_flasher") as mock_flash,
-                mock.patch("mogmux.hooks.pane_focus_state", return_value="unfocused"),
+                mock.patch("panemog.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.hooks.set_pane_color") as mock_color,
+                mock.patch("panemog.hooks._spawn_worker"),
+                mock.patch("panemog.hooks._spawn_flasher") as mock_flash,
+                mock.patch("panemog.hooks.pane_focus_state", return_value="unfocused"),
             ):
                 with mock.patch(
                     "sys.stdin",
@@ -174,15 +174,15 @@ class HooksTests(unittest.TestCase):
     def test_claude_clear_sets_fresh_and_resumes_on_next_prompt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "15",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.watcher.apply_pane_appearance") as mock_fresh_apply,
-                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_hook_apply,
-                mock.patch("mogmux.hooks._spawn_worker") as mock_spawn,
+                mock.patch("panemog.watcher.apply_pane_appearance") as mock_fresh_apply,
+                mock.patch("panemog.hooks.apply_pane_appearance") as mock_hook_apply,
+                mock.patch("panemog.hooks._spawn_worker") as mock_spawn,
             ):
                 with mock.patch(
                     "sys.stdin",
@@ -254,15 +254,15 @@ class HooksTests(unittest.TestCase):
     def test_claude_compact_preserves_existing_llm_title(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "16",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.hooks.apply_pane_appearance") as mock_apply,
             ):
-                from mogmux.state import save_pane_state
+                from panemog.state import save_pane_state
 
                 save_pane_state(
                     "test-grid",
@@ -294,7 +294,7 @@ class HooksTests(unittest.TestCase):
                 mock_apply.assert_called_once()
 
     def test_slash_skill_spawns_worker_but_ui_slash_does_not(self) -> None:
-        from mogmux.hooks import _should_spawn_worker
+        from panemog.hooks import _should_spawn_worker
 
         base = {"title_source": "default", "busy": 0}
         self.assertTrue(_should_spawn_worker(base, "/drj-viral-scout"))
@@ -308,13 +308,13 @@ class HooksTests(unittest.TestCase):
     def test_claude_startup_in_new_pane_sets_fresh_title(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "21",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.watcher.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.watcher.apply_pane_appearance") as mock_apply,
             ):
                 with mock.patch(
                     "sys.stdin",
@@ -331,20 +331,20 @@ class HooksTests(unittest.TestCase):
                 mock_apply.assert_called_once()
 
     def test_pane_start_and_exit_cli_and_zsh_autolaunch(self) -> None:
-        from mogmux.cli import _prepare_zsh_autolaunch, main
+        from panemog.cli import _prepare_zsh_autolaunch, main
 
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "22",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.watcher.apply_pane_appearance") as mock_apply,
-                mock.patch("mogmux.cli.ensure_agy_watcher") as mock_watch,
-                mock.patch("mogmux.cli.set_pane_color") as mock_color,
-                mock.patch("mogmux.cli.rename_pane") as mock_rename,
+                mock.patch("panemog.watcher.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.cli.ensure_agy_watcher") as mock_watch,
+                mock.patch("panemog.cli.set_pane_color") as mock_color,
+                mock.patch("panemog.cli.rename_pane") as mock_rename,
             ):
                 rc = main(["_pane-start", "agy", "--cwd", "/tmp/app", "--config", "/nonexistent.toml"])
                 self.assertEqual(rc, 0)
@@ -362,7 +362,7 @@ class HooksTests(unittest.TestCase):
 
                 launch_env, zdir = _prepare_zsh_autolaunch(["/bin/agy", "--flag"], "/bin/mog")
                 self.assertEqual(launch_env["ZDOTDIR"], str(zdir))
-                self.assertEqual(launch_env["MOGMUX_LAUNCH_CMD"], "/bin/agy --flag")
+                self.assertEqual(launch_env["PANEMOG_LAUNCH_CMD"], "/bin/agy --flag")
                 zshrc_text = (zdir / ".zshrc").read_text(encoding="utf-8")
                 self.assertIn("zle-line-init", zshrc_text)
                 self.assertIn("_pane-exit", zshrc_text)

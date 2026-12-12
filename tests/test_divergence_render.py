@@ -12,9 +12,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from mogmux.cartridge import PNG_SIGNATURE, decode_png_rgba
-from mogmux.divergence import child_node_id
-from mogmux.divergence_render import (
+from panemog.cartridge import PNG_SIGNATURE, decode_png_rgba
+from panemog.divergence import child_node_id
+from panemog.divergence_render import (
     compute_tree_layout,
     render_and_save_run,
     render_tree_ansi,
@@ -103,7 +103,7 @@ class DivergenceRenderTests(unittest.TestCase):
     def test_render_and_save_run_writes_artifacts(self) -> None:
         run = _sample_finished_run(8)
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_DIVERGENCE_DIR": tmp, "MOGMUX_NO_OPEN": "1"}):
+            with mock.patch.dict(os.environ, {"PANEMOG_DIVERGENCE_DIR": tmp, "PANEMOG_NO_OPEN": "1"}):
                 res = render_and_save_run(run, fmt="all", open_png=False, color=False)
                 self.assertTrue(Path(res["svg_path"]).is_file())
                 self.assertTrue(Path(res["png_path"]).is_file())

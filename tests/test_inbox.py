@@ -10,10 +10,10 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import load_config
-from mogmux.dashboard import _display_width
-from mogmux.inbox import (
+from panemog.cli import main
+from panemog.config import load_config
+from panemog.dashboard import _display_width
+from panemog.inbox import (
     _dump_pane_screen,
     _toggle_fullscreen,
     cmd_inbox,
@@ -22,7 +22,7 @@ from mogmux.inbox import (
     render_inbox_lines,
     run_inbox,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 class _FakeStdscr:
@@ -106,8 +106,8 @@ class InboxPreviewTests(unittest.TestCase):
             args=[], returncode=0, stdout="line 1\n", stderr=""
         )
         with (
-            mock.patch("mogmux.inbox._base_cmd", return_value=["zellij", "--session", "s1"]),
-            mock.patch("mogmux.inbox.subprocess.run", return_value=ok_proc) as mock_run,
+            mock.patch("panemog.inbox._base_cmd", return_value=["zellij", "--session", "s1"]),
+            mock.patch("panemog.inbox.subprocess.run", return_value=ok_proc) as mock_run,
         ):
             out = _dump_pane_screen("s1", "terminal_3")
         self.assertEqual(out, "line 1\n")
@@ -121,14 +121,14 @@ class InboxPreviewTests(unittest.TestCase):
             args=[], returncode=1, stdout="", stderr="boom"
         )
         with (
-            mock.patch("mogmux.inbox._base_cmd", return_value=["zellij"]),
-            mock.patch("mogmux.inbox.subprocess.run", return_value=fail_proc),
-            mock.patch("mogmux.inbox.log"),
+            mock.patch("panemog.inbox._base_cmd", return_value=["zellij"]),
+            mock.patch("panemog.inbox.subprocess.run", return_value=fail_proc),
+            mock.patch("panemog.inbox.log"),
         ):
             self.assertEqual(_dump_pane_screen(None, "terminal_3"), "")
 
-        with mock.patch("mogmux.inbox._base_cmd", side_effect=RuntimeError("no zellij")):
-            with mock.patch("mogmux.inbox.log"):
+        with mock.patch("panemog.inbox._base_cmd", side_effect=RuntimeError("no zellij")):
+            with mock.patch("panemog.inbox.log"):
                 self.assertEqual(_dump_pane_screen("s1", "terminal_3"), "")
                 self.assertFalse(_toggle_fullscreen("s1", "terminal_3"))
 
@@ -136,8 +136,8 @@ class InboxPreviewTests(unittest.TestCase):
         self.assertFalse(_toggle_fullscreen("s1", ""))
 
         with (
-            mock.patch("mogmux.inbox._base_cmd", return_value=["zellij", "--session", "s1"]),
-            mock.patch("mogmux.inbox._run_quiet", return_value=True) as mock_quiet,
+            mock.patch("panemog.inbox._base_cmd", return_value=["zellij", "--session", "s1"]),
+            mock.patch("panemog.inbox._run_quiet", return_value=True) as mock_quiet,
         ):
             self.assertTrue(_toggle_fullscreen("s1", "terminal_5"))
         mock_quiet.assert_called_once_with(
@@ -147,7 +147,7 @@ class InboxPreviewTests(unittest.TestCase):
 
 class InboxCollectAndRenderTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        self.cfg = load_config(Path("/nonexistent/panemog-config.toml"))
 
     def test_collect_inbox_items_priority_ordering_and_fields(self) -> None:
         now = 1_700_000_600.0
@@ -177,14 +177,14 @@ class InboxCollectAndRenderTests(unittest.TestCase):
             "terminal_4": "All 25 tests passed.\n",
             "terminal_6": "Waiting for next prompt\n",
             "terminal_2": "Idle in callbridge\n",
-            "terminal_10": "Idle in mogmux\n",
+            "terminal_10": "Idle in panemog\n",
         }
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state("s", "1", {"pane_id": "1", "agent": "agy", "status": "working", "title": "busy", "updated": now - 10})
                 save_pane_state("s", "2", {"pane_id": "2", "agent": "claude", "status": "idle", "title": "idle two", "cwd": "/Users/dev/callbridge", "updated": 300.0})
-                save_pane_state("s", "10", {"pane_id": "terminal_10", "agent": "agy", "status": "idle", "title": "idle ten", "cwd": "/Users/dev/mogmux", "updated": 300.0})
+                save_pane_state("s", "10", {"pane_id": "terminal_10", "agent": "agy", "status": "idle", "title": "idle ten", "cwd": "/Users/dev/panemog", "updated": 300.0})
                 save_pane_state("s", "3", {"pane_id": "3", "agent": "claude", "status": "waiting", "title": "newer wait", "cwd": "/Users/dev/proj-a", "updated": 500.0})
                 save_pane_state(
                     "s",
@@ -227,7 +227,7 @@ class InboxCollectAndRenderTests(unittest.TestCase):
                 )
                 save_pane_state("s", "7", {"pane_id": "7", "agent": "agy", "status": "fresh", "title": "new session", "updated": 600.0})
 
-                with mock.patch("mogmux.inbox.list_panes", return_value=panes):
+                with mock.patch("panemog.inbox.list_panes", return_value=panes):
                     items = collect_inbox_items(
                         "s",
                         self.cfg,
@@ -270,8 +270,8 @@ class InboxCollectAndRenderTests(unittest.TestCase):
     def test_collect_inbox_items_handles_empty_and_dump_errors(self) -> None:
         panes = [{"id": 1, "is_plugin": False, "is_suppressed": False}]
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                with mock.patch("mogmux.inbox.list_panes", return_value=[]):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                with mock.patch("panemog.inbox.list_panes", return_value=[]):
                     self.assertEqual(collect_inbox_items("empty", self.cfg), [])
 
                 save_pane_state("s", "1", {"pane_id": "1", "agent": "claude", "status": "waiting", "title": "ask", "updated": 100.0})
@@ -280,8 +280,8 @@ class InboxCollectAndRenderTests(unittest.TestCase):
                     raise RuntimeError("dump failed")
 
                 with (
-                    mock.patch("mogmux.inbox.list_panes", return_value=panes),
-                    mock.patch("mogmux.inbox.log"),
+                    mock.patch("panemog.inbox.list_panes", return_value=panes),
+                    mock.patch("panemog.inbox.log"),
                 ):
                     items = collect_inbox_items("s", self.cfg, dump_fn=_boom, now=150.0)
         self.assertEqual(len(items), 1)
@@ -316,7 +316,7 @@ class InboxCollectAndRenderTests(unittest.TestCase):
                 "priority": 1,
                 "title": "refactor parser",
                 "formatted_title": "🔵 ✓ refactor parser",
-                "cwd_name": "mogmux",
+                "cwd_name": "panemog",
                 "age_str": "14s",
                 "is_focused": True,
                 "preview": ["All 42 tests passed."],
@@ -344,7 +344,7 @@ class InboxCollectAndRenderTests(unittest.TestCase):
             width=96,
             status_msg="Sent 'y' to approve bash",
         )
-        self.assertEqual(lines[0], "mogmux inbox · grid · 1 waiting, 1 ready, 1 idle")
+        self.assertEqual(lines[0], "panemog inbox · grid · 1 waiting, 1 ready, 1 idle")
         joined = "\n".join(lines)
         self.assertIn("  1. 🔴 WAIT", joined)
         self.assertIn("> 2. 🟡 READY", joined)
@@ -370,7 +370,7 @@ class InboxCollectAndRenderTests(unittest.TestCase):
 
         # Empty state
         empty = render_inbox_lines("clean", [], width=96)
-        self.assertEqual(empty[0], "mogmux inbox · clean · 0 waiting, 0 ready, 0 idle")
+        self.assertEqual(empty[0], "panemog inbox · clean · 0 waiting, 0 ready, 0 idle")
         self.assertIn("All clear — no panes waiting or ready.", "\n".join(empty))
         self.assertEqual(
             empty[-1],
@@ -380,7 +380,7 @@ class InboxCollectAndRenderTests(unittest.TestCase):
 
 class InboxInteractiveAndCliTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        self.cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.sample_items = [
             {
                 "pane_id": "2",
@@ -419,8 +419,8 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
     def test_run_inbox_once_and_non_tty(self) -> None:
         buf = io.StringIO()
         with (
-            mock.patch("mogmux.inbox.collect_inbox_items", return_value=self.sample_items),
-            mock.patch("mogmux.inbox.curses.wrapper") as mock_curses,
+            mock.patch("panemog.inbox.collect_inbox_items", return_value=self.sample_items),
+            mock.patch("panemog.inbox.curses.wrapper") as mock_curses,
             redirect_stdout(buf),
         ):
             rc = run_inbox("alpha", self.cfg, once=True)
@@ -428,13 +428,13 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         mock_curses.assert_not_called()
         out = buf.getvalue()
-        self.assertIn("mogmux inbox · alpha · 1 waiting, 1 ready, 0 idle", out)
+        self.assertIn("panemog inbox · alpha · 1 waiting, 1 ready, 0 idle", out)
         self.assertIn("Allow Bash: ls?", out)
 
         buf2 = io.StringIO()
         with (
-            mock.patch("mogmux.inbox.collect_inbox_items", return_value=[]),
-            mock.patch("mogmux.inbox.curses.wrapper") as mock_curses2,
+            mock.patch("panemog.inbox.collect_inbox_items", return_value=[]),
+            mock.patch("panemog.inbox.curses.wrapper") as mock_curses2,
             redirect_stdout(buf2),
         ):
             rc2 = run_inbox("alpha", self.cfg, once=False)
@@ -453,13 +453,13 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
             mock.patch(
-                "mogmux.inbox.collect_inbox_items", return_value=self.sample_items
+                "panemog.inbox.collect_inbox_items", return_value=self.sample_items
             ) as mock_collect,
-            mock.patch("mogmux.inbox.write_chars", return_value=True) as mock_wc,
-            mock.patch("mogmux.inbox.write_bytes", return_value=True) as mock_wb,
-            mock.patch("mogmux.inbox.curses.curs_set"),
+            mock.patch("panemog.inbox.write_chars", return_value=True) as mock_wc,
+            mock.patch("panemog.inbox.write_bytes", return_value=True) as mock_wb,
+            mock.patch("panemog.inbox.curses.curs_set"),
             mock.patch(
-                "mogmux.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr)
+                "panemog.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr)
             ),
         ):
             rc = run_inbox("alpha", self.cfg, interval=0.75)
@@ -497,10 +497,10 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.inbox.collect_inbox_items", return_value=self.sample_items),
-            mock.patch("mogmux.inbox.focus_pane_id", return_value=True) as mock_focus,
-            mock.patch("mogmux.inbox.curses.curs_set"),
-            mock.patch("mogmux.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_enter)),
+            mock.patch("panemog.inbox.collect_inbox_items", return_value=self.sample_items),
+            mock.patch("panemog.inbox.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("panemog.inbox.curses.curs_set"),
+            mock.patch("panemog.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_enter)),
         ):
             rc = run_inbox("alpha", self.cfg)
         self.assertEqual(rc, 0)
@@ -511,11 +511,11 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.inbox.collect_inbox_items", return_value=self.sample_items),
-            mock.patch("mogmux.inbox.focus_pane_id", return_value=True) as mock_focus_z,
-            mock.patch("mogmux.inbox._toggle_fullscreen", return_value=True) as mock_zoom,
-            mock.patch("mogmux.inbox.curses.curs_set"),
-            mock.patch("mogmux.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_zoom)),
+            mock.patch("panemog.inbox.collect_inbox_items", return_value=self.sample_items),
+            mock.patch("panemog.inbox.focus_pane_id", return_value=True) as mock_focus_z,
+            mock.patch("panemog.inbox._toggle_fullscreen", return_value=True) as mock_zoom,
+            mock.patch("panemog.inbox.curses.curs_set"),
+            mock.patch("panemog.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_zoom)),
         ):
             rc_z = run_inbox("alpha", self.cfg)
         self.assertEqual(rc_z, 0)
@@ -527,10 +527,10 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.inbox.collect_inbox_items", return_value=self.sample_items),
-            mock.patch("mogmux.inbox.focus_pane_id", return_value=True) as mock_focus_num,
-            mock.patch("mogmux.inbox.curses.curs_set"),
-            mock.patch("mogmux.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_num)),
+            mock.patch("panemog.inbox.collect_inbox_items", return_value=self.sample_items),
+            mock.patch("panemog.inbox.focus_pane_id", return_value=True) as mock_focus_num,
+            mock.patch("panemog.inbox.curses.curs_set"),
+            mock.patch("panemog.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_num)),
         ):
             rc_num = run_inbox("alpha", self.cfg)
         self.assertEqual(rc_num, 0)
@@ -542,10 +542,10 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.inbox.collect_inbox_items", return_value=self.sample_items),
-            mock.patch("mogmux.inbox.focus_pane_id") as mock_focus_esc,
-            mock.patch("mogmux.inbox.curses.curs_set"),
-            mock.patch("mogmux.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_esc)),
+            mock.patch("panemog.inbox.collect_inbox_items", return_value=self.sample_items),
+            mock.patch("panemog.inbox.focus_pane_id") as mock_focus_esc,
+            mock.patch("panemog.inbox.curses.curs_set"),
+            mock.patch("panemog.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_esc)),
         ):
             rc_esc = run_inbox("alpha", self.cfg)
         self.assertEqual(rc_esc, 0)
@@ -558,11 +558,11 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.inbox.collect_inbox_items", return_value=[]),
-            mock.patch("mogmux.inbox.focus_pane_id") as mock_focus,
-            mock.patch("mogmux.inbox.write_chars") as mock_wc,
-            mock.patch("mogmux.inbox.curses.curs_set"),
-            mock.patch("mogmux.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_empty)),
+            mock.patch("panemog.inbox.collect_inbox_items", return_value=[]),
+            mock.patch("panemog.inbox.focus_pane_id") as mock_focus,
+            mock.patch("panemog.inbox.write_chars") as mock_wc,
+            mock.patch("panemog.inbox.curses.curs_set"),
+            mock.patch("panemog.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_empty)),
         ):
             rc_empty = run_inbox("alpha", self.cfg)
         self.assertEqual(rc_empty, 0)
@@ -575,11 +575,11 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.inbox.collect_inbox_items", return_value=self.sample_items),
-            mock.patch("mogmux.inbox.write_chars", side_effect=[False, RuntimeError("disconnected")]),
-            mock.patch("mogmux.inbox.write_bytes"),
-            mock.patch("mogmux.inbox.curses.curs_set"),
-            mock.patch("mogmux.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_fail)),
+            mock.patch("panemog.inbox.collect_inbox_items", return_value=self.sample_items),
+            mock.patch("panemog.inbox.write_chars", side_effect=[False, RuntimeError("disconnected")]),
+            mock.patch("panemog.inbox.write_bytes"),
+            mock.patch("panemog.inbox.curses.curs_set"),
+            mock.patch("panemog.inbox.curses.wrapper", side_effect=lambda fn: fn(stdscr_fail)),
         ):
             rc_fail = run_inbox("alpha", self.cfg)
         self.assertEqual(rc_fail, 0)
@@ -594,31 +594,31 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
             {"id": 3, "is_plugin": False, "is_suppressed": False, "is_focused": False},
         ]
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state("beta", "1", {"pane_id": "1", "agent": "claude", "status": "waiting", "title": "need approval", "cwd": "/tmp/app", "updated": 100.0})
                 save_pane_state("beta", "2", {"pane_id": "2", "agent": "agy", "status": "idle", "title": "ready task", "flash_mode": "done", "flash_token": "tok-2", "cwd": "/tmp/lib", "updated": 200.0})
                 save_pane_state("beta", "3", {"pane_id": "3", "agent": "codex", "status": "idle", "title": "plain idle", "cwd": "/tmp/docs", "updated": 300.0})
 
                 buf_json = io.StringIO()
                 with (
-                    mock.patch("mogmux.inbox.list_panes", return_value=panes),
-                    mock.patch("mogmux.inbox._dump_pane_screen", return_value="Allow edit?\n[y/n]\n"),
+                    mock.patch("panemog.inbox.list_panes", return_value=panes),
+                    mock.patch("panemog.inbox._dump_pane_screen", return_value="Allow edit?\n[y/n]\n"),
                     redirect_stdout(buf_json),
                 ):
                     rc_json = main(["inbox", "-s", "beta", "--json", "--config", "/nonexistent/c.toml"])
 
                 buf_wait_json = io.StringIO()
                 with (
-                    mock.patch("mogmux.inbox.list_panes", return_value=panes),
-                    mock.patch("mogmux.inbox._dump_pane_screen", return_value="Allow edit?\n"),
+                    mock.patch("panemog.inbox.list_panes", return_value=panes),
+                    mock.patch("panemog.inbox._dump_pane_screen", return_value="Allow edit?\n"),
                     redirect_stdout(buf_wait_json),
                 ):
                     rc_wjson = main(["-s", "beta", "inbox", "--waiting-only", "--json", "--config", "/nonexistent/c.toml"])
 
                 buf_once = io.StringIO()
                 with (
-                    mock.patch("mogmux.inbox.list_panes", return_value=panes),
-                    mock.patch("mogmux.inbox._dump_pane_screen", return_value="Allow edit?\n"),
+                    mock.patch("panemog.inbox.list_panes", return_value=panes),
+                    mock.patch("panemog.inbox._dump_pane_screen", return_value="Allow edit?\n"),
                     redirect_stdout(buf_once),
                 ):
                     rc_once = main(["inbox", "-s", "beta", "--once", "--interval", "2.0", "--config", "/nonexistent/c.toml"])
@@ -637,7 +637,7 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         self.assertEqual(data_wait["counts"], {"waiting": 1, "ready": 1, "idle": 0})
         self.assertEqual([i["pane_id"] for i in data_wait["items"]], ["1", "2"])
 
-        self.assertIn("mogmux inbox · beta · 1 waiting, 1 ready, 1 idle", buf_once.getvalue())
+        self.assertIn("panemog inbox · beta · 1 waiting, 1 ready, 1 idle", buf_once.getvalue())
         self.assertIn("need approval", buf_once.getvalue())
 
     def test_cmd_inbox_handles_missing_zellij(self) -> None:
@@ -651,7 +651,7 @@ class InboxInteractiveAndCliTests(unittest.TestCase):
         )
         err = io.StringIO()
         with (
-            mock.patch("mogmux.inbox.list_panes", side_effect=RuntimeError("zellij binary not found")),
+            mock.patch("panemog.inbox.list_panes", side_effect=RuntimeError("zellij binary not found")),
             redirect_stderr(err),
         ):
             rc = cmd_inbox(ns)

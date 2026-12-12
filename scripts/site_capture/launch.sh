@@ -1,11 +1,11 @@
 #!/bin/bash
 # Stage the site's hero capture: six scripted agent transcripts in a real Zellij
-# grid, styled with mogmux's own title/attention code. Then run:
-#   MOGMUX_STATE_DIR=/tmp/mogmux-capture PYTHONPATH=src python3 scripts/site_capture/style.py rest|flash
+# grid, styled with panemog's own title/attention code. Then run:
+#   PANEMOG_STATE_DIR=/tmp/panemog-capture PYTHONPATH=src python3 scripts/site_capture/style.py rest|flash
 # and capture the window (screencapture -x -o -l <window id>) for each state.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-layout="$(mktemp -t mogmux-capture).kdl"
+layout="$(mktemp -t panemog-capture).kdl"
 {
   echo 'layout {'
   echo '  default_tab_template { children; pane size=1 borderless=true { plugin location="compact-bar"; } }'
@@ -21,5 +21,5 @@ layout="$(mktemp -t mogmux-capture).kdl"
 exec /Applications/WezTerm.app/Contents/MacOS/wezterm \
   --config 'color_scheme="Tomorrow Night"' --config font_size=13.0 \
   --config initial_cols="${1:-168}" --config initial_rows="${2:-40}" --config enable_tab_bar=false \
-  start --always-new-process -- zellij --new-session-with-layout "$layout" --session mogmux-demo \
+  start --always-new-process -- zellij --new-session-with-layout "$layout" --session panemog-demo \
   options --show-release-notes false --show-startup-tips false --mouse-hover-tips false

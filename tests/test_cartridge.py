@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from mogmux.cartridge import (
+from panemog.cartridge import (
     _FONT_5X7,
     CARTRIDGE_HEIGHT,
     CARTRIDGE_WIDTH,
@@ -31,8 +31,8 @@ from mogmux.cartridge import (
     render_cartridge_ansi,
     render_cartridge_png,
 )
-from mogmux.redact import set_redacted
-from mogmux.state import save_pane_state
+from panemog.redact import set_redacted
+from panemog.state import save_pane_state
 
 
 def _make_png_chunk(ctype: bytes, data: bytes) -> bytes:
@@ -82,7 +82,7 @@ class CartridgePngCodecTests(unittest.TestCase):
         asset_path = (
             Path(__file__).resolve().parents[1]
             / "src"
-            / "mogmux"
+            / "panemog"
             / "assets"
             / "gigachad.png"
         )
@@ -293,9 +293,9 @@ class CartridgeFontAndStatsTests(unittest.TestCase):
     def test_collect_cartridge_stats_scores_and_redaction(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
-                "MOGMUX_REDACT": "",
-                "MOGMUX_SOUND": "0",
+                "PANEMOG_STATE_DIR": tmp,
+                "PANEMOG_REDACT": "",
+                "PANEMOG_SOUND": "0",
             }
             with mock.patch.dict(os.environ, env, clear=False):
                 # Save 4 pane states across statuses
@@ -364,7 +364,7 @@ class CartridgeFontAndStatsTests(unittest.TestCase):
                     {"id": 4, "is_plugin": False, "pane_x": 40, "pane_y": 20},
                 ]
 
-                with mock.patch("mogmux.cartridge.list_panes", return_value=fake_panes):
+                with mock.patch("panemog.cartridge.list_panes", return_value=fake_panes):
                     stats = collect_cartridge_stats("demo", now=1100.0)
 
                 self.assertEqual(stats["session"], "demo")
@@ -384,9 +384,9 @@ class CartridgeFontAndStatsTests(unittest.TestCase):
                 self.assertEqual(stats["top_panes"][1]["status"], "working")
                 self.assertEqual(stats["top_panes"][2]["status"], "idle")
 
-                # Enable mogmux.redact privacy mode and verify masking
+                # Enable panemog.redact privacy mode and verify masking
                 set_redacted(True, "demo")
-                with mock.patch("mogmux.cartridge.list_panes", return_value=fake_panes):
+                with mock.patch("panemog.cartridge.list_panes", return_value=fake_panes):
                     redacted_stats = collect_cartridge_stats("demo", now=1100.0)
 
                 self.assertTrue(redacted_stats["redacted"])
@@ -403,8 +403,8 @@ class CartridgeFontAndStatsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "scores.json").write_text("{not-valid-json", encoding="utf-8")
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp, "MOGMUX_REDACT": "0"}, clear=False),
-                mock.patch("mogmux.cartridge.list_panes", side_effect=RuntimeError("no zellij")),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp, "PANEMOG_REDACT": "0"}, clear=False),
+                mock.patch("panemog.cartridge.list_panes", side_effect=RuntimeError("no zellij")),
             ):
                 stats = collect_cartridge_stats("offline-sess", initials="ab99")
             self.assertEqual(stats["session"], "offline-sess")
@@ -427,8 +427,8 @@ class CartridgeFontAndStatsTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp, "MOGMUX_REDACT": "0"}, clear=False),
-                mock.patch("mogmux.cartridge.list_panes", return_value=[]),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp, "PANEMOG_REDACT": "0"}, clear=False),
+                mock.patch("panemog.cartridge.list_panes", return_value=[]),
             ):
                 board_stats = collect_cartridge_stats("offline-sess")
             self.assertEqual(board_stats["initials"], "ACE")
@@ -439,7 +439,7 @@ class CartridgeFontAndStatsTests(unittest.TestCase):
 class CartridgeRenderingAndCliTests(unittest.TestCase):
     def _sample_stats(self, *, redacted: bool = False) -> dict:
         return {
-            "session": "mogmux",
+            "session": "panemog",
             "initials": "MOG",
             "high_score": 42000,
             "rank": "WARLORD",
@@ -497,7 +497,7 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
         self.assertEqual(center_alpha, 255)
 
         # Fallback silhouette path when asset cache is unavailable
-        with mock.patch("mogmux.cartridge._cached_gigachad_rgba", return_value=None):
+        with mock.patch("panemog.cartridge._cached_gigachad_rgba", return_value=None):
             fallback_png = render_cartridge_png(stats)
         fw, fh, _ = decode_png_rgba(fallback_png)
         self.assertEqual((fw, fh), (680, 860))
@@ -507,7 +507,7 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
         colored = render_cartridge_ansi(stats, inline_image=False, use_color=True)
         self.assertIn("\x1b[38;2;", colored)
         self.assertIn("▀", colored)
-        self.assertIn("MOGMUX 6-UP", colored)
+        self.assertIn("PANEMOG 6-UP", colored)
         self.assertIn("HI-SCORE 042000", colored)
         self.assertIn("WARLORD", colored)
         self.assertIn("AGY:3 CC:3", colored)
@@ -516,7 +516,7 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
 
         plain = render_cartridge_ansi(stats, inline_image=False, use_color=False)
         self.assertNotIn("\x1b[", plain)
-        self.assertIn("MOGMUX 6-UP", plain)
+        self.assertIn("PANEMOG 6-UP", plain)
         self.assertIn(FOOTER_TAG, plain)
 
         fake_png = encode_png_rgba(2, 2, bytes([255] * 16))
@@ -531,7 +531,7 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
     def test_cmd_cart_output_json_ansi_and_open(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_png = Path(tmp) / "sub" / "flex.png"
-            env = {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0", "MOGMUX_REDACT": "0"}
+            env = {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0", "PANEMOG_REDACT": "0"}
 
             parser = argparse.ArgumentParser()
             configure_cart_parser(parser)
@@ -540,7 +540,7 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
             stdout_buf = io.StringIO()
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.cartridge.list_panes", return_value=[]),
+                mock.patch("panemog.cartridge.list_panes", return_value=[]),
                 redirect_stdout(stdout_buf),
             ):
                 rc = cmd_cart(args)
@@ -562,12 +562,12 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
             ansi_args = SimpleNamespace(ansi=True, no_color=True, session="card-test")
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.cartridge.list_panes", return_value=[]),
+                mock.patch("panemog.cartridge.list_panes", return_value=[]),
                 redirect_stdout(ansi_buf),
             ):
                 rc_ansi = cmd_cart(ansi_args)
             self.assertEqual(rc_ansi, 0)
-            self.assertIn("MOGMUX 6-UP", ansi_buf.getvalue())
+            self.assertIn("PANEMOG 6-UP", ansi_buf.getvalue())
             self.assertFalse((Path(tmp) / "cards").exists())
 
             # Verify --open invokes native opener safely with mocked subprocess
@@ -575,9 +575,9 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
             open_buf = io.StringIO()
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.cartridge.list_panes", return_value=[]),
-                mock.patch("mogmux.cartridge.shutil.which", return_value="/usr/bin/open"),
-                mock.patch("mogmux.cartridge.subprocess.run", return_value=SimpleNamespace(returncode=0)) as run_mock,
+                mock.patch("panemog.cartridge.list_panes", return_value=[]),
+                mock.patch("panemog.cartridge.shutil.which", return_value="/usr/bin/open"),
+                mock.patch("panemog.cartridge.subprocess.run", return_value=SimpleNamespace(returncode=0)) as run_mock,
                 redirect_stdout(open_buf),
             ):
                 rc_open = cmd_cart(open_args)
@@ -595,8 +595,8 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
             pipe_args = parser.parse_args(["-s", "pipe-sess", "--output", "-", "--redact"])
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.cartridge.list_panes", return_value=[]),
-                mock.patch("mogmux.cartridge.sys.stdout", fake_stdout),
+                mock.patch("panemog.cartridge.list_panes", return_value=[]),
+                mock.patch("panemog.cartridge.sys.stdout", fake_stdout),
             ):
                 save_pane_state(
                     "pipe-sess",
@@ -618,7 +618,7 @@ class CartridgeRenderingAndCliTests(unittest.TestCase):
             red_args = parser.parse_args(["-s", "pipe-sess", "--ansi", "--no-color", "--redact"])
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.cartridge.list_panes", return_value=[]),
+                mock.patch("panemog.cartridge.list_panes", return_value=[]),
                 redirect_stdout(red_buf),
             ):
                 rc_red = cmd_cart(red_args)

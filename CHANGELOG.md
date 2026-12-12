@@ -1,6 +1,14 @@
 # Changelog
 
-All notable changes to mogmux. Versions follow [SemVer](https://semver.org); tags are `vX.Y.Z`.
+All notable changes to panemog. Versions follow [SemVer](https://semver.org); tags are `vX.Y.Z`.
+
+## [0.7.0] - 2026-12-12
+
+### Changed
+- **Renamed project to `panemog`:** Package, Python module (`panemog`), CLI alias (`panemog`, keeping `mog`), Homebrew formula (`jcpsimmons/tap/panemog`), Nix flake, config/cache/data directories (`~/.config/panemog`, `~/.cache/panemog`, `~/.local/share/panemog`), environment variables (`PANEMOG_*`), site (`panemog.pdl.wtf`), and Zellij/WezTerm integration markers all now use `panemog`.
+
+### Added
+- **Eye tracking & gaze focus (`mog pet eye`):** 3D L2CS-Net + MediaPipe CoreML/AVFoundation eye tracker, zero-flicker smooth-pursuit calibration TUI, `panemog_eye` pink border theme, and mouse-focus yielding while eye focus is active.
 
 ## [0.6.0] - 2026-12-10
 
@@ -22,13 +30,13 @@ All notable changes to mogmux. Versions follow [SemVer](https://semver.org); tag
 - Universal harness registry (`mog harnesses`), race arena (`mog race`), onboarding (`mog onboard`), terminal setup (`mog setup-terminal`), web cockpit (`mog serve`), agent context (`mog help --agent`, `mog context-inject`).
 - CyberPet 2.0: cursor physics, toys, skins, Missile Command, marquee bubbles and 572 Atari quips (`mog fun pet`).
 - `mog fun`: one home for the toys (`pet`, `vibe`, `scores`, `konami`, `cart`). Each still works as `mog <toy>`.
-- The ponysay splash is bundled: pure-Python renderer plus the pony art (GPL-3.0, under `src/mogmux/ponysay/assets/`). No external `ponysay-rust` install needed.
+- The ponysay splash is bundled: pure-Python renderer plus the pony art (GPL-3.0, under `src/panemog/ponysay/assets/`). No external `ponysay-rust` install needed.
 - GitHub Actions CI: pytest and pyflakes-level lint on Ubuntu and macOS, Python 3.11 and 3.13.
 - "First 5 Minutes" section in the README.
 
 ### Changed
-- Agent hooks are about 2.5x faster (~80ms to ~30ms per event): `mog hook`, `_worker`, `_flash` and `_watch` dispatch from a slim `mogmux.entry` module without loading the full CLI.
-- `cli.py` split: the argument parser lives in `mogmux.cli_parser`, and command modules load on first use instead of at startup.
+- Agent hooks are about 2.5x faster (~80ms to ~30ms per event): `mog hook`, `_worker`, `_flash` and `_watch` dispatch from a slim `panemog.entry` module without loading the full CLI.
+- `cli.py` split: the argument parser lives in `panemog.cli_parser`, and command modules load on first use instead of at startup.
 - `mog --help` hides internal (`_pane`, `_worker`, ...) and toy commands, showing `<command>` instead of a 60-name list.
 
 ### Fixed

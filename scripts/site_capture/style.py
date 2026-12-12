@@ -1,10 +1,10 @@
-"""Apply real mogmux pane titles/colors to the staged demo session."""
+"""Apply real panemog pane titles/colors to the staged demo session."""
 import sys
-from mogmux.config import load_config, format_pane_title, format_flash_title
-from mogmux.attention import apply_attention_visual
-from mogmux.zellij import rename_pane
+from panemog.config import load_config, format_pane_title, format_flash_title
+from panemog.attention import apply_attention_visual
+from panemog.zellij import rename_pane
 
-S = "mogmux-demo"
+S = "panemog-demo"
 cfg = load_config(None)
 frame = sys.argv[1] if len(sys.argv) > 1 else "rest"
 import json, subprocess, re

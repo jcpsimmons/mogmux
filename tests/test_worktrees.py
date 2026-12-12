@@ -10,11 +10,11 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import load_config
-from mogmux.hooks import handle_hook
-from mogmux.state import load_pane_state, save_pane_state
-from mogmux.worktrees import (
+from panemog.cli import main
+from panemog.config import load_config
+from panemog.hooks import handle_hook
+from panemog.state import load_pane_state, save_pane_state
+from panemog.worktrees import (
     clean_worktrees,
     cmd_wt,
     create_worktree,
@@ -70,7 +70,7 @@ class FindRepoRootTests(unittest.TestCase):
         ok_proc = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="/Users/dev/project\n", stderr=""
         )
-        with mock.patch("mogmux.worktrees.subprocess.run", return_value=ok_proc) as m_run:
+        with mock.patch("panemog.worktrees.subprocess.run", return_value=ok_proc) as m_run:
             root = find_repo_root("/Users/dev/project/src")
         self.assertEqual(root, Path("/Users/dev/project"))
         self.assertEqual(
@@ -81,11 +81,11 @@ class FindRepoRootTests(unittest.TestCase):
         fail_proc = subprocess.CompletedProcess(
             args=[], returncode=128, stdout="", stderr="not a git repository"
         )
-        with mock.patch("mogmux.worktrees.subprocess.run", return_value=fail_proc):
+        with mock.patch("panemog.worktrees.subprocess.run", return_value=fail_proc):
             self.assertIsNone(find_repo_root("/tmp/not-a-repo"))
 
         with mock.patch(
-            "mogmux.worktrees.subprocess.run", side_effect=OSError("git missing")
+            "panemog.worktrees.subprocess.run", side_effect=OSError("git missing")
         ):
             self.assertIsNone(find_repo_root("/tmp"))
 
@@ -119,7 +119,7 @@ class ListGitWorktreesTests(unittest.TestCase):
         proc = subprocess.CompletedProcess(
             args=[], returncode=0, stdout=porcelain, stderr=""
         )
-        with mock.patch("mogmux.worktrees.subprocess.run", return_value=proc) as m_run:
+        with mock.patch("panemog.worktrees.subprocess.run", return_value=proc) as m_run:
             wts = list_git_worktrees(Path("/Users/dev/app"))
 
         self.assertEqual(
@@ -162,7 +162,7 @@ class ListGitWorktreesTests(unittest.TestCase):
 
     def test_list_git_worktrees_error_returns_empty(self) -> None:
         fail = subprocess.CompletedProcess(args=[], returncode=128, stdout="", stderr="err")
-        with mock.patch("mogmux.worktrees.subprocess.run", return_value=fail):
+        with mock.patch("panemog.worktrees.subprocess.run", return_value=fail):
             self.assertEqual(list_git_worktrees(Path("/tmp/none")), [])
 
 
@@ -178,7 +178,7 @@ class CreateWorktreeTests(unittest.TestCase):
                 args=[], returncode=0, stdout="", stderr=""
             )
             with mock.patch(
-                "mogmux.worktrees.subprocess.run",
+                "panemog.worktrees.subprocess.run",
                 side_effect=[show_ref_miss, add_ok],
             ) as m_run:
                 wt_path, created = create_worktree(repo, "feat/auth", base_ref="origin/main")
@@ -217,7 +217,7 @@ class CreateWorktreeTests(unittest.TestCase):
                 args=[], returncode=0, stdout="", stderr=""
             )
             with mock.patch(
-                "mogmux.worktrees.subprocess.run",
+                "panemog.worktrees.subprocess.run",
                 side_effect=[show_ref_hit, add_ok],
             ) as m_run:
                 wt_path, created = create_worktree(repo, "feat/auth", base_dir=custom_base)
@@ -238,7 +238,7 @@ class CreateWorktreeTests(unittest.TestCase):
             existing.mkdir(parents=True)
             (existing / ".git").write_text("gitdir: ...\n", encoding="utf-8")
 
-            with mock.patch("mogmux.worktrees.subprocess.run") as m_run:
+            with mock.patch("panemog.worktrees.subprocess.run") as m_run:
                 wt_path, created = create_worktree(repo, "feat/auth")
 
         self.assertEqual(wt_path, existing)
@@ -270,8 +270,8 @@ class SpawnWorktreePaneTests(unittest.TestCase):
     def _isolated_env(self, stack: ExitStack) -> Path:
         tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         env = {
-            "MOGMUX_STATE_DIR": str(tmp / "state"),
-            "MOGMUX_CONFIG": str(tmp / "nonexistent.toml"),
+            "PANEMOG_STATE_DIR": str(tmp / "state"),
+            "PANEMOG_CONFIG": str(tmp / "nonexistent.toml"),
             "ZELLIJ_SESSION_NAME": "",
         }
         stack.enter_context(mock.patch.dict(os.environ, env, clear=False))
@@ -285,16 +285,16 @@ class SpawnWorktreePaneTests(unittest.TestCase):
             wt_dir = (tmp / "app-wt" / "feat-auth").resolve()
             cfg = load_config(tmp / "nonexistent.toml")
 
-            stack.enter_context(mock.patch("mogmux.worktrees.find_repo_root", return_value=repo))
+            stack.enter_context(mock.patch("panemog.worktrees.find_repo_root", return_value=repo))
             stack.enter_context(
-                mock.patch("mogmux.worktrees.create_worktree", return_value=(wt_dir, True))
+                mock.patch("panemog.worktrees.create_worktree", return_value=(wt_dir, True))
             )
             stack.enter_context(
-                mock.patch("mogmux.worktrees.current_tab_info", return_value={"tab_id": 0})
+                mock.patch("panemog.worktrees.current_tab_info", return_value={"tab_id": 0})
             )
             stack.enter_context(
                 mock.patch(
-                    "mogmux.worktrees.list_panes",
+                    "panemog.worktrees.list_panes",
                     return_value=[
                         {"id": 1, "is_plugin": False, "is_floating": False, "is_suppressed": False, "tab_id": 0},
                         {"id": 2, "is_plugin": False, "is_floating": False, "is_suppressed": False, "tab_id": 0},
@@ -302,10 +302,10 @@ class SpawnWorktreePaneTests(unittest.TestCase):
                 )
             )
             mock_new = stack.enter_context(
-                mock.patch("mogmux.worktrees.new_pane", return_value=(True, "terminal_12"))
+                mock.patch("panemog.worktrees.new_pane", return_value=(True, "terminal_12"))
             )
             mock_rename = stack.enter_context(
-                mock.patch("mogmux.worktrees.rename_pane", return_value=True)
+                mock.patch("panemog.worktrees.rename_pane", return_value=True)
             )
             mock_bal = mock.MagicMock(return_value=0)
             out = io.StringIO()
@@ -313,19 +313,19 @@ class SpawnWorktreePaneTests(unittest.TestCase):
 
             rc = spawn_worktree_pane(
                 cfg,
-                "mogmux",
+                "panemog",
                 "feat/auth",
                 "claude",
                 cwd=repo,
                 base_ref="master",
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
                 balance_fn=mock_bal,
             )
-            st = load_pane_state("mogmux", "12")
+            st = load_pane_state("panemog", "12")
 
         self.assertEqual(rc, 0)
         mock_new.assert_called_once_with(
-            "mogmux",
+            "panemog",
             [
                 "/usr/local/bin/mog",
                 "_pane",
@@ -341,9 +341,9 @@ class SpawnWorktreePaneTests(unittest.TestCase):
             direction=None,
             floating=False,
         )
-        mock_rename.assert_called_once_with("mogmux", "terminal_12", "○ feat/auth")
+        mock_rename.assert_called_once_with("panemog", "terminal_12", "○ feat/auth")
         mock_bal.assert_called_once()
-        self.assertEqual(mock_bal.call_args.args[0].session, "mogmux")
+        self.assertEqual(mock_bal.call_args.args[0].session, "panemog")
         self.assertEqual(st["title"], "feat/auth")
         self.assertTrue(st["title_locked"])
         self.assertEqual(st["title_source"], "manual")
@@ -359,24 +359,24 @@ class SpawnWorktreePaneTests(unittest.TestCase):
             cfg = load_config(tmp / "nonexistent.toml")
 
             stack.enter_context(
-                mock.patch("mogmux.worktrees.current_tab_info", return_value=None)
+                mock.patch("panemog.worktrees.current_tab_info", return_value=None)
             )
-            stack.enter_context(mock.patch("mogmux.worktrees.list_tabs", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.list_tabs", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.list_panes", return_value=[]))
             stack.enter_context(
-                mock.patch("mogmux.worktrees.new_pane", return_value=(True, "terminal_21"))
+                mock.patch("panemog.worktrees.new_pane", return_value=(True, "terminal_21"))
             )
-            stack.enter_context(mock.patch("mogmux.worktrees.rename_pane", return_value=True))
+            stack.enter_context(mock.patch("panemog.worktrees.rename_pane", return_value=True))
             stack.enter_context(redirect_stdout(io.StringIO()))
 
             rc = spawn_worktree_pane(
                 cfg,
-                "mogmux",
+                "panemog",
                 "feat/auth",
                 "claude",
                 cwd=repo,
                 no_balance=True,
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
             )
             self.assertEqual(rc, 0)
             wt_dir = repo.parent / "app-wt" / "feat-auth"
@@ -384,30 +384,30 @@ class SpawnWorktreePaneTests(unittest.TestCase):
             # Simulate `_pane` starting inside the newly created pane, then Claude hooks firing.
             pane_env = {
                 "ZELLIJ_PANE_ID": "21",
-                "ZELLIJ_SESSION_NAME": "mogmux",
+                "ZELLIJ_SESSION_NAME": "panemog",
             }
             stack.enter_context(mock.patch.dict(os.environ, pane_env, clear=False))
-            stack.enter_context(mock.patch("mogmux.cli.shutil.which", return_value=None))
-            stack.enter_context(mock.patch("mogmux.cli.apply_pane_appearance"))
-            stack.enter_context(mock.patch("mogmux.cli.set_pane_color"))
+            stack.enter_context(mock.patch("panemog.cli.shutil.which", return_value=None))
+            stack.enter_context(mock.patch("panemog.cli.apply_pane_appearance"))
+            stack.enter_context(mock.patch("panemog.cli.set_pane_color"))
             # Avoid deleting state when mock `which` returns None by stopping before exit cleanup:
             # Instead test `_cmd_pane` state preservation with shell_on_exit=False and mocked call.
             cfg_no_exit = tmp / "cfg.toml"
             cfg_no_exit.write_text("[grid]\nshell_on_exit = false\n", encoding="utf-8")
             with (
-                mock.patch("mogmux.cli.shutil.which", return_value="/usr/bin/claude"),
-                mock.patch("mogmux.cli.os.chdir"),
-                mock.patch("mogmux.cli.subprocess.call") as mock_call,
+                mock.patch("panemog.cli.shutil.which", return_value="/usr/bin/claude"),
+                mock.patch("panemog.cli.os.chdir"),
+                mock.patch("panemog.cli.subprocess.call") as mock_call,
             ):
                 def _run_claude_hooks(_cmd: list[str]) -> int:
-                    st_before = load_pane_state("mogmux", "21")
+                    st_before = load_pane_state("panemog", "21")
                     self.assertEqual(st_before["title"], "feat/auth")
                     self.assertTrue(st_before["title_locked"])
                     self.assertEqual(st_before["title_source"], "manual")
 
                     with (
-                        mock.patch("mogmux.hooks.apply_pane_appearance") as mock_hook_apply,
-                        mock.patch("mogmux.hooks._spawn_worker") as mock_worker,
+                        mock.patch("panemog.hooks.apply_pane_appearance") as mock_hook_apply,
+                        mock.patch("panemog.hooks._spawn_worker") as mock_worker,
                         mock.patch("sys.stdin", io.StringIO(json.dumps({
                             "session_id": "sid-1",
                             "source": "startup",
@@ -415,13 +415,13 @@ class SpawnWorktreePaneTests(unittest.TestCase):
                         }))),
                     ):
                         handle_hook("claude", "SessionStart")
-                        st_after_start = load_pane_state("mogmux", "21")
+                        st_after_start = load_pane_state("panemog", "21")
                         self.assertEqual(st_after_start["title"], "feat/auth")
                         self.assertTrue(st_after_start["title_locked"])
 
                     with (
-                        mock.patch("mogmux.hooks.apply_pane_appearance") as mock_hook_apply2,
-                        mock.patch("mogmux.hooks._spawn_worker") as mock_worker2,
+                        mock.patch("panemog.hooks.apply_pane_appearance") as mock_hook_apply2,
+                        mock.patch("panemog.hooks._spawn_worker") as mock_worker2,
                         mock.patch("sys.stdin", io.StringIO(json.dumps({
                             "session_id": "sid-1",
                             "cwd": str(wt_dir),
@@ -430,7 +430,7 @@ class SpawnWorktreePaneTests(unittest.TestCase):
                     ):
                         handle_hook("claude", "UserPromptSubmit")
                         mock_worker2.assert_not_called()
-                        st_after_prompt = load_pane_state("mogmux", "21")
+                        st_after_prompt = load_pane_state("panemog", "21")
                         self.assertEqual(st_after_prompt["title"], "feat/auth")
                         self.assertTrue(st_after_prompt["title_locked"])
                         self.assertEqual(mock_hook_apply2.call_args.args[5], "feat/auth")
@@ -447,13 +447,13 @@ class SpawnWorktreePaneTests(unittest.TestCase):
             wt_dir = repo.parent / "app-wt" / "fix-bug"
             cfg = load_config(tmp / "nonexistent.toml")
 
-            stack.enter_context(mock.patch("mogmux.worktrees.find_repo_root", return_value=repo))
-            stack.enter_context(mock.patch("mogmux.worktrees.current_tab_info", return_value=None))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_tabs", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_panes", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"))
-            mock_create = stack.enter_context(mock.patch("mogmux.worktrees.create_worktree"))
-            mock_new = stack.enter_context(mock.patch("mogmux.worktrees.new_pane"))
+            stack.enter_context(mock.patch("panemog.worktrees.find_repo_root", return_value=repo))
+            stack.enter_context(mock.patch("panemog.worktrees.current_tab_info", return_value=None))
+            stack.enter_context(mock.patch("panemog.worktrees.list_tabs", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"))
+            mock_create = stack.enter_context(mock.patch("panemog.worktrees.create_worktree"))
+            mock_new = stack.enter_context(mock.patch("panemog.worktrees.new_pane"))
             mock_bal = mock.MagicMock(return_value=0)
             out = io.StringIO()
             stack.enter_context(redirect_stdout(out))
@@ -465,7 +465,7 @@ class SpawnWorktreePaneTests(unittest.TestCase):
                 "codex",
                 cwd=repo,
                 dry_run=True,
-                mogmux_bin="/usr/local/bin/mog",
+                panemog_bin="/usr/local/bin/mog",
                 balance_fn=mock_bal,
             )
             self.assertEqual(rc_dry, 0)
@@ -500,7 +500,7 @@ class SpawnWorktreePaneTests(unittest.TestCase):
             # Floating skips balance
             mock_create.return_value = (wt_dir, False)
             mock_new.return_value = (True, "terminal_8")
-            with mock.patch("mogmux.worktrees.rename_pane"):
+            with mock.patch("panemog.worktrees.rename_pane"):
                 rc_float = spawn_worktree_pane(
                     cfg,
                     "work",
@@ -508,7 +508,7 @@ class SpawnWorktreePaneTests(unittest.TestCase):
                     "codex",
                     cwd=repo,
                     floating=True,
-                    mogmux_bin="/usr/local/bin/mog",
+                    panemog_bin="/usr/local/bin/mog",
                     balance_fn=mock_bal,
                 )
             self.assertEqual(rc_float, 0)
@@ -579,8 +579,8 @@ class CleanWorktreesTests(unittest.TestCase):
             raise AssertionError(f"Unexpected git args: {args}")
 
         with (
-            mock.patch("mogmux.worktrees.list_git_worktrees", return_value=fake_wts),
-            mock.patch("mogmux.worktrees._run_git", side_effect=fake_git) as m_git,
+            mock.patch("panemog.worktrees.list_git_worktrees", return_value=fake_wts),
+            mock.patch("panemog.worktrees._run_git", side_effect=fake_git) as m_git,
         ):
             cleaned = clean_worktrees(main_wt, {str(live_wt)}, dry_run=False)
 
@@ -596,8 +596,8 @@ class WorktreeCliTests(unittest.TestCase):
     def _isolated_env(self, stack: ExitStack) -> Path:
         tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         env = {
-            "MOGMUX_STATE_DIR": str(tmp / "state"),
-            "MOGMUX_CONFIG": str(tmp / "nonexistent.toml"),
+            "PANEMOG_STATE_DIR": str(tmp / "state"),
+            "PANEMOG_CONFIG": str(tmp / "nonexistent.toml"),
             "ZELLIJ_SESSION_NAME": "",
         }
         stack.enter_context(mock.patch.dict(os.environ, env, clear=False))
@@ -647,11 +647,11 @@ class WorktreeCliTests(unittest.TestCase):
             )
             stack.enter_context(
                 mock.patch(
-                    "mogmux.worktrees.list_panes",
+                    "panemog.worktrees.list_panes",
                     return_value=[{"id": 1, "is_plugin": False, "is_suppressed": False}],
                 )
             )
-            stack.enter_context(mock.patch("mogmux.worktrees.sys.stdin.isatty", return_value=False))
+            stack.enter_context(mock.patch("panemog.worktrees.sys.stdin.isatty", return_value=False))
 
             # Dry run previews wt_stale_state without removing it.
             out_dry = io.StringIO()
@@ -683,18 +683,18 @@ class WorktreeCliTests(unittest.TestCase):
             tmp = self._isolated_env(stack)
             repo = _init_git_repo(tmp / "repo")
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
-            stack.enter_context(mock.patch("mogmux.worktrees.current_tab_info", return_value=None))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_tabs", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.current_tab_info", return_value=None))
+            stack.enter_context(mock.patch("panemog.worktrees.list_tabs", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.list_panes", return_value=[]))
             mock_new = stack.enter_context(
-                mock.patch("mogmux.worktrees.new_pane", return_value=(True, "terminal_3"))
+                mock.patch("panemog.worktrees.new_pane", return_value=(True, "terminal_3"))
             )
             mock_rename = stack.enter_context(
-                mock.patch("mogmux.worktrees.rename_pane", return_value=True)
+                mock.patch("panemog.worktrees.rename_pane", return_value=True)
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
 
             # Shorthand: `mog wt feat/short codex`
             with redirect_stdout(io.StringIO()):
@@ -717,7 +717,7 @@ class WorktreeCliTests(unittest.TestCase):
 
             # Bare `mog wt` in non-TTY -> exit 2
             with (
-                mock.patch("mogmux.worktrees.sys.stdin.isatty", return_value=False),
+                mock.patch("panemog.worktrees.sys.stdin.isatty", return_value=False),
                 redirect_stderr(io.StringIO()),
             ):
                 rc_nontty = main(["wt", "-C", str(repo)])
@@ -725,7 +725,7 @@ class WorktreeCliTests(unittest.TestCase):
 
             # Bare `mog wt` in interactive TTY popup -> prompts for branch + agent
             with (
-                mock.patch("mogmux.worktrees.sys.stdin.isatty", return_value=True),
+                mock.patch("panemog.worktrees.sys.stdin.isatty", return_value=True),
                 mock.patch("builtins.input", side_effect=["feat/popup", ""]),
                 redirect_stdout(io.StringIO()),
             ):
@@ -740,18 +740,18 @@ class WorktreeCliTests(unittest.TestCase):
             tmp = self._isolated_env(stack)
             repo = _init_git_repo(tmp / "repo")
             stack.enter_context(
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog")
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog")
             )
-            stack.enter_context(mock.patch("mogmux.worktrees.current_tab_info", return_value=None))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_tabs", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.current_tab_info", return_value=None))
+            stack.enter_context(mock.patch("panemog.worktrees.list_tabs", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.list_panes", return_value=[]))
             mock_new = stack.enter_context(
-                mock.patch("mogmux.worktrees.new_pane", return_value=(True, "terminal_9"))
+                mock.patch("panemog.worktrees.new_pane", return_value=(True, "terminal_9"))
             )
             mock_rename = stack.enter_context(
-                mock.patch("mogmux.worktrees.rename_pane", return_value=True)
+                mock.patch("panemog.worktrees.rename_pane", return_value=True)
             )
-            mock_bal = stack.enter_context(mock.patch("mogmux.cli._cmd_balance", return_value=0))
+            mock_bal = stack.enter_context(mock.patch("panemog.cli._cmd_balance", return_value=0))
 
             out = io.StringIO()
             with redirect_stdout(out):
@@ -812,16 +812,16 @@ class WorktreeCliTests(unittest.TestCase):
             tmp = self._isolated_env(stack)
             repo = _init_git_repo(tmp / "repo")
             wt_idle, _ = create_worktree(repo, "feat/abort")
-            stack.enter_context(mock.patch("mogmux.worktrees.list_panes", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.worktrees.sys.stdin.isatty", return_value=True))
+            stack.enter_context(mock.patch("panemog.worktrees.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.sys.stdin.isatty", return_value=True))
 
             with (
                 mock.patch("builtins.input", return_value="n"),
                 redirect_stdout(io.StringIO()) as out_abort,
             ):
                 rc = cmd_wt(
-                    argparse.Namespace(action="clean", cwd=str(repo), session="mogmux"),
-                    mogmux_bin="mog",
+                    argparse.Namespace(action="clean", cwd=str(repo), session="panemog"),
+                    panemog_bin="mog",
                 )
             self.assertEqual(rc, 0)
             self.assertIn("Aborted.", out_abort.getvalue())
@@ -832,8 +832,8 @@ class WorktreeCliTests(unittest.TestCase):
                 redirect_stdout(io.StringIO()) as out_yes,
             ):
                 rc2 = cmd_wt(
-                    argparse.Namespace(action="clean", cwd=str(repo), session="mogmux"),
-                    mogmux_bin="mog",
+                    argparse.Namespace(action="clean", cwd=str(repo), session="panemog"),
+                    panemog_bin="mog",
                 )
             self.assertEqual(rc2, 0)
             self.assertIn("Removed worktree", out_yes.getvalue())
@@ -845,17 +845,17 @@ class WorktreeCliTests(unittest.TestCase):
             repo = _init_git_repo(tmp / "repo")
             wt_one, _ = create_worktree(repo, "feat/one")
             cfg = load_config(tmp / "nonexistent.toml")
-            stack.enter_context(mock.patch("mogmux.worktrees.current_tab_info", return_value=None))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_tabs", return_value=[]))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_panes", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.current_tab_info", return_value=None))
+            stack.enter_context(mock.patch("panemog.worktrees.list_tabs", return_value=[]))
+            stack.enter_context(mock.patch("panemog.worktrees.list_panes", return_value=[]))
             mock_new = stack.enter_context(
-                mock.patch("mogmux.worktrees.new_pane", return_value=(True, "terminal_4"))
+                mock.patch("panemog.worktrees.new_pane", return_value=(True, "terminal_4"))
             )
-            stack.enter_context(mock.patch("mogmux.worktrees.rename_pane", return_value=True))
+            stack.enter_context(mock.patch("panemog.worktrees.rename_pane", return_value=True))
             with redirect_stdout(io.StringIO()):
                 rc = spawn_worktree_pane(
                     cfg,
-                    "mogmux",
+                    "panemog",
                     "feat/two",
                     "claude",
                     cwd=wt_one,

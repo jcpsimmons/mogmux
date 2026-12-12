@@ -1,6 +1,6 @@
-# mogmux
+# panemog
 
-Docs and live preview: [mogmux.pdl.wtf](https://mogmux.pdl.wtf)
+Docs and live preview: [panemog.pdl.wtf](https://panemog.pdl.wtf)
 
 A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `codex`, or custom CLIs) with clean header color-coding, live 1-3 word task titles, flashing pane headers when an agent is waiting on you, and one-command grid balancing.
 
@@ -15,7 +15,7 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 ## First 5 Minutes
 
 ```sh
-./install.sh            # or: brew install jcpsimmons/tap/mogmux && mog init && mog install
+./install.sh            # or: brew install jcpsimmons/tap/panemog && mog init && mog install
 mog                     # 3x2 grid of agents (attach again any time with `mog`)
 mog next                # jump to whichever pane is waiting on you
 mog balance             # re-tile after opening or closing panes
@@ -47,26 +47,26 @@ That's the core loop. Everything below is optional. The toys live under `mog fun
 ## Install
 
 ```sh
-git clone https://github.com/jcpsimmons/mogmux.git ~/github/mogmux
-cd ~/github/mogmux
+git clone https://github.com/jcpsimmons/panemog.git ~/github/panemog
+cd ~/github/panemog
 ./install.sh
 ```
 
-`install.sh` installs `~/.local/bin/mog` (plus a `mogmux` alias) linked directly to your clone (so `git pull` updates it in place), writes `~/.config/mogmux/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`) and Claude Code (`~/.claude/settings.json`, preserving all existing hooks).
+`install.sh` installs `~/.local/bin/mog` (plus a `panemog` alias) linked directly to your clone (so `git pull` updates it in place), writes `~/.config/panemog/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`) and Claude Code (`~/.claude/settings.json`, preserving all existing hooks).
 
 Alternatively, install via **Homebrew**, **Nix**, or `uv`:
 
 ```sh
 # Homebrew (macOS / Linux)
-brew install jcpsimmons/tap/mogmux
+brew install jcpsimmons/tap/panemog
 mog init && mog install
 
 # Nix flake
-nix run github:jcpsimmons/mogmux
-nix profile install github:jcpsimmons/mogmux
+nix run github:jcpsimmons/panemog
+nix profile install github:jcpsimmons/panemog
 
 # uv / pipx
-uv tool install git+https://github.com/jcpsimmons/mogmux.git
+uv tool install git+https://github.com/jcpsimmons/panemog.git
 mog init
 mog install
 ```
@@ -76,7 +76,7 @@ mog install
 ```sh
 # Launch (or re-attach to) the default 3x2 grid, or spin up an extra parallel grid
 mog
-mog --new                # launch an independent session (mogmux-2, mogmux-3, ...) alongside the current one
+mog --new                # launch an independent session (panemog-2, panemog-3, ...) alongside the current one
 mog -s work --agents claude:4
 
 # Custom grid composition & columns
@@ -165,7 +165,7 @@ mog setup-zellij       # sets mouse_hover_effects false + Alt+Shift (n/f/i/t/b/a
 mog setup-wezterm      # right-click /clear, middle-click zoom, Shift+right-click clone inside Zellij panes
 mog mouse status       # inspect/toggle hover-to-focus and Wispr Flow dictation auto-Enter (hover-on/off, wispr-on/off, on/off)
 
-# Preview the fullscreen animated MOGMUX intro splash (plays on new sessions by default)
+# Preview the fullscreen animated PANEMOG intro splash (plays on new sessions by default)
 mog splash
 mog --no-splash        # skip intro splash on launch
 
@@ -191,15 +191,15 @@ mog diverge stop [--all]                      # emergency killswitch (also Ctrl+
 
 In the 3D view: drag to orbit, scroll to zoom, MMB/Shift+drag to pan, click any node card to jump straight to its pane, `[y]` fork, `[s]` steer prompts inline, `[b]` two-step merge, `[t]` dim/hide tangents, `[K]` stop run.
 
-`mogmux` also works as an alias for `mog`.
+`panemog` also works as an alias for `mog`.
 
 ## Credits
 
-The startup splash bundles a pure-Python port of [ponysay](https://github.com/jcpsimmons/ponysay-rust) with its pony art. The art and balloons are GPL-3.0-or-later and ship in `src/mogmux/ponysay/assets/` with their own `COPYING`, `LICENSE` and `CREDITS`. The rest of mogmux is MIT.
+The startup splash bundles a pure-Python port of [ponysay](https://github.com/jcpsimmons/ponysay-rust) with its pony art. The art and balloons are GPL-3.0-or-later and ship in `src/panemog/ponysay/assets/` with their own `COPYING`, `LICENSE` and `CREDITS`. The rest of panemog is MIT.
 
-## Configuration (`~/.config/mogmux/config.toml`)
+## Configuration (`~/.config/panemog/config.toml`)
 
-Run `mog init` to generate `~/.config/mogmux/config.toml`. Highlights:
+Run `mog init` to generate `~/.config/panemog/config.toml`. Highlights:
 
 - **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `show_git_branch` (`"worktree"`, `"always"`, `"off"`), `pane_tint` (`false` by default to preserve your terminal theme), `splash` (`"new_session"`, `"first_run"`, `"always"`, or `"off"`), `splash_duration`, and `shell_on_exit`.
 - **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `fresh_glyph` (`○`), `fresh_title` (`new session`), `stall_seconds` (`300`), `stall_glyph` (`⏳`), `notify_on_waiting_seconds`, `attention_style` (`"light"`, `"pulse"`, `"amber"`, or `"none"`), `attention_bg` / `attention_fg`, `ready_bg` / `ready_fg`, `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
@@ -222,5 +222,5 @@ Run `mog init` to generate `~/.config/mogmux/config.toml`. Highlights:
 ## Uninstall
 
 ```sh
-~/github/mogmux/install.sh --uninstall
+~/github/panemog/install.sh --uninstall
 ```

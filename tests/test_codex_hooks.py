@@ -8,17 +8,17 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.codex_hooks import (
+from panemog.cli import main
+from panemog.codex_hooks import (
     CODEX_HOOK_EVENTS,
     codex_hooks_path,
     handle_codex_hook,
     install_codex_hooks,
     uninstall_codex_hooks,
 )
-from mogmux.config import format_pane_title, load_config
-from mogmux.hooks import handle_hook
-from mogmux.state import load_pane_state, save_pane_state
+from panemog.config import format_pane_title, load_config
+from panemog.hooks import handle_hook
+from panemog.state import load_pane_state, save_pane_state
 
 
 class CodexHooksTests(unittest.TestCase):
@@ -71,14 +71,14 @@ class CodexHooksTests(unittest.TestCase):
             }
             hooks_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
 
-            out_path = install_codex_hooks("/usr/local/bin/mogmux", codex_dir=codex_dir)
+            out_path = install_codex_hooks("/usr/local/bin/panemog", codex_dir=codex_dir)
             self.assertEqual(out_path, hooks_file)
 
-            backup = codex_dir / "hooks.json.bak-mogmux"
+            backup = codex_dir / "hooks.json.bak-panemog"
             self.assertTrue(backup.is_file())
             self.assertEqual(json.loads(backup.read_text(encoding="utf-8")), existing)
 
-            # Re-install with different binary path must replace prior mogmux codex hooks only.
+            # Re-install with different binary path must replace prior panemog codex hooks only.
             install_codex_hooks("/opt/homebrew/bin/mog", codex_dir=codex_dir)
             install_codex_hooks("/opt/homebrew/bin/mog", codex_dir=codex_dir)
 
@@ -139,18 +139,18 @@ class CodexHooksTests(unittest.TestCase):
     def test_codex_full_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "31",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.watcher.apply_pane_appearance") as mock_fresh_apply,
-                mock.patch("mogmux.codex_hooks.apply_pane_appearance") as mock_apply,
-                mock.patch("mogmux.codex_hooks.set_pane_color") as mock_color,
-                mock.patch("mogmux.codex_hooks._spawn_worker") as mock_worker,
-                mock.patch("mogmux.codex_hooks._spawn_flasher") as mock_flash,
-                mock.patch("mogmux.codex_hooks.pane_focus_state", return_value="unfocused"),
+                mock.patch("panemog.watcher.apply_pane_appearance") as mock_fresh_apply,
+                mock.patch("panemog.codex_hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.codex_hooks.set_pane_color") as mock_color,
+                mock.patch("panemog.codex_hooks._spawn_worker") as mock_worker,
+                mock.patch("panemog.codex_hooks._spawn_flasher") as mock_flash,
+                mock.patch("panemog.codex_hooks.pane_focus_state", return_value="unfocused"),
             ):
                 # 1. Startup -> fresh state
                 with mock.patch(
@@ -280,15 +280,15 @@ class CodexHooksTests(unittest.TestCase):
     def test_codex_clear_lifecycle_and_slash_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "32",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.watcher.apply_pane_appearance") as mock_fresh_apply,
-                mock.patch("mogmux.codex_hooks.apply_pane_appearance"),
-                mock.patch("mogmux.codex_hooks._spawn_worker") as mock_worker,
+                mock.patch("panemog.watcher.apply_pane_appearance") as mock_fresh_apply,
+                mock.patch("panemog.codex_hooks.apply_pane_appearance"),
+                mock.patch("panemog.codex_hooks._spawn_worker") as mock_worker,
             ):
                 # Skill slash command DOES spawn worker; UI slash command does NOT.
                 with mock.patch(
@@ -377,13 +377,13 @@ class CodexHooksTests(unittest.TestCase):
     def test_codex_compact_preserves_llm_and_session_title(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "33",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.codex_hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.codex_hooks.apply_pane_appearance") as mock_apply,
             ):
                 save_pane_state(
                     "test-grid",
@@ -420,18 +420,18 @@ class CodexHooksTests(unittest.TestCase):
     def test_codex_camelcase_and_snakecase_payload_tolerance(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "34",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             cfg = load_config("/nonexistent.toml")
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.watcher.apply_pane_appearance"),
-                mock.patch("mogmux.codex_hooks.apply_pane_appearance"),
-                mock.patch("mogmux.codex_hooks._spawn_worker") as mock_worker,
-                mock.patch("mogmux.codex_hooks._spawn_flasher") as mock_flash,
-                mock.patch("mogmux.codex_hooks.pane_focus_state", return_value="focused"),
+                mock.patch("panemog.watcher.apply_pane_appearance"),
+                mock.patch("panemog.codex_hooks.apply_pane_appearance"),
+                mock.patch("panemog.codex_hooks._spawn_worker") as mock_worker,
+                mock.patch("panemog.codex_hooks._spawn_flasher") as mock_flash,
+                mock.patch("panemog.codex_hooks.pane_focus_state", return_value="focused"),
             ):
                 # No event_arg; read camelCase hookEventName, sessionId, workspacePaths, lastUserInput
                 with mock.patch(
@@ -499,13 +499,13 @@ class CodexHooksTests(unittest.TestCase):
                     os.environ,
                     {
                         "CODEX_HOME": str(codex_dir),
-                        "MOGMUX_STATE_DIR": str(root / "state"),
+                        "PANEMOG_STATE_DIR": str(root / "state"),
                         "ZELLIJ_PANE_ID": "40",
                         "ZELLIJ_SESSION_NAME": "cli-grid",
                     },
                     clear=False,
                 ),
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/bin/mog"),
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/bin/mog"),
                 redirect_stdout(buf),
             ):
                 rc_inst = main(["install", "--only", "codex"])
@@ -515,8 +515,8 @@ class CodexHooksTests(unittest.TestCase):
                 self.assertIn("Codex CLI hooks", buf.getvalue())
 
                 with (
-                    mock.patch("mogmux.codex_hooks.apply_pane_appearance"),
-                    mock.patch("mogmux.codex_hooks._spawn_worker"),
+                    mock.patch("panemog.codex_hooks.apply_pane_appearance"),
+                    mock.patch("panemog.codex_hooks._spawn_worker"),
                     mock.patch(
                         "sys.stdin",
                         io.StringIO(
@@ -540,16 +540,16 @@ class CodexHooksTests(unittest.TestCase):
                 with redirect_stdout(buf2):
                     rc_uninst = main(["uninstall", "--only", "codex"])
                 self.assertEqual(rc_uninst, 0)
-                self.assertIn("Removed mogmux hooks", buf2.getvalue())
+                self.assertIn("Removed panemog hooks", buf2.getvalue())
                 data = json.loads(hooks_file.read_text(encoding="utf-8"))
                 self.assertEqual(data["hooks"], {})
 
             # Verify default `install` and `uninstall` invoke all three agents.
             with (
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/bin/mog"),
-                mock.patch("mogmux.cli.install_claude_hooks", return_value=root / "c.json") as m_ic,
-                mock.patch("mogmux.cli.install_agy_hooks", return_value=root / "a.json") as m_ia,
-                mock.patch("mogmux.cli.install_codex_hooks", return_value=root / "x.json") as m_ix,
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/bin/mog"),
+                mock.patch("panemog.cli.install_claude_hooks", return_value=root / "c.json") as m_ic,
+                mock.patch("panemog.cli.install_agy_hooks", return_value=root / "a.json") as m_ia,
+                mock.patch("panemog.cli.install_codex_hooks", return_value=root / "x.json") as m_ix,
                 redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(main(["install"]), 0)
@@ -558,9 +558,9 @@ class CodexHooksTests(unittest.TestCase):
                 m_ix.assert_called_once_with("/usr/bin/mog")
 
             with (
-                mock.patch("mogmux.cli.uninstall_claude_hooks", return_value=root / "c.json") as m_uc,
-                mock.patch("mogmux.cli.uninstall_agy_hooks", return_value=root / "a.json") as m_ua,
-                mock.patch("mogmux.cli.uninstall_codex_hooks", return_value=root / "x.json") as m_ux,
+                mock.patch("panemog.cli.uninstall_claude_hooks", return_value=root / "c.json") as m_uc,
+                mock.patch("panemog.cli.uninstall_agy_hooks", return_value=root / "a.json") as m_ua,
+                mock.patch("panemog.cli.uninstall_codex_hooks", return_value=root / "x.json") as m_ux,
                 redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(main(["uninstall"]), 0)

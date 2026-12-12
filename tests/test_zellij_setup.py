@@ -7,8 +7,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.zellij_setup import (
+from panemog.cli import main
+from panemog.zellij_setup import (
     BLOCK_END,
     BLOCK_START,
     cmd_setup_zellij,
@@ -25,7 +25,7 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
             fake_home = Path(tmp) / "home"
             env = {
                 "HOME": str(fake_home),
-                "MOGMUX_STATE_DIR": str(Path(tmp) / "state"),
+                "PANEMOG_STATE_DIR": str(Path(tmp) / "state"),
                 "ZELLIJ_CONFIG_FILE": str(Path(tmp) / "custom.kdl"),
                 "ZELLIJ_CONFIG_DIR": str(Path(tmp) / "zdir"),
             }
@@ -67,13 +67,13 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
         self.assertTrue(full.endswith(BLOCK_END + "\n"))
         self.assertIn("mouse_hover_effects false", full)
         self.assertIn("support_kitty_graphics_protocol true", full)
-        self.assertIn("mogmux_eye {", full)
+        self.assertIn("panemog_eye {", full)
         self.assertIn("frame_selected {", full)
         self.assertIn("frame_highlight {", full)
         self.assertIn("255 62 181", full)
         self.assertNotIn("green 0 255 102", full)
         self.assertIn('theme_dark "default"', full)
-        self.assertIn('theme_light "mogmux_eye"', full)
+        self.assertIn('theme_light "panemog_eye"', full)
         self.assertIn('explicit_theme_hue "dark"', full)
         self.assertIn('shared_except "locked" {', full)
         for key, subcmd in (
@@ -107,8 +107,8 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
         self.assertIn('bind "Alt Shift n"', keep_hover)
 
         no_switch = render_zellij_block("/usr/local/bin/mog", eye_theme=True, eye_theme_switch=False)
-        self.assertIn("mogmux_eye {", no_switch)
-        self.assertNotIn('theme_light "mogmux_eye"', no_switch)
+        self.assertIn("panemog_eye {", no_switch)
+        self.assertNotIn('theme_light "panemog_eye"', no_switch)
 
         neither = render_zellij_block(
             "/usr/local/bin/mog",
@@ -118,7 +118,7 @@ class ZellijSetupPathAndRenderTests(unittest.TestCase):
         )
         self.assertEqual(neither, "")
 
-    def test_render_escapes_mogmux_bin(self) -> None:
+    def test_render_escapes_panemog_bin(self) -> None:
         block = render_zellij_block(r'/tmp/"my"\bin/mog', disable_hover=False, keys=True)
         self.assertIn(r'Run "/tmp/\"my\"\\bin/mog" "next"', block)
 
@@ -130,7 +130,7 @@ class ZellijSetupInstallUninstallTests(unittest.TestCase):
             target, block = install_zellij_config("/usr/local/bin/mog", config_file=cfg)
             self.assertEqual(target, cfg)
             self.assertTrue(cfg.is_file())
-            self.assertFalse(cfg.with_name("config.kdl.bak-mogmux").exists())
+            self.assertFalse(cfg.with_name("config.kdl.bak-panemog").exists())
             first_content = cfg.read_text(encoding="utf-8")
             self.assertEqual(first_content, block)
 
@@ -164,7 +164,7 @@ class ZellijSetupInstallUninstallTests(unittest.TestCase):
             cfg.write_text(original, encoding="utf-8")
 
             install_zellij_config("/usr/local/bin/mog", config_file=cfg)
-            bak = cfg.with_name("config.kdl.bak-mogmux")
+            bak = cfg.with_name("config.kdl.bak-panemog")
             self.assertTrue(bak.is_file())
             self.assertEqual(bak.read_text(encoding="utf-8"), original)
 
@@ -173,7 +173,7 @@ class ZellijSetupInstallUninstallTests(unittest.TestCase):
             self.assertEqual(installed.count(BLOCK_START), 1)
             self.assertIn("mouse_hover_effects false", installed)
 
-            # Second idempotent install keeps the original pre-mogmux backup intact.
+            # Second idempotent install keeps the original pre-panemog backup intact.
             install_zellij_config("/usr/local/bin/mog", config_file=cfg)
             self.assertEqual(bak.read_text(encoding="utf-8"), original)
             self.assertEqual(cfg.read_text(encoding="utf-8"), installed)
@@ -275,11 +275,11 @@ class ZellijSetupCliTests(unittest.TestCase):
     def test_cli_dry_run_makes_no_writes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "nonexistent" / "config.kdl"
-            env = {"MOGMUX_STATE_DIR": str(Path(tmp) / "state")}
+            env = {"PANEMOG_STATE_DIR": str(Path(tmp) / "state")}
             buf = io.StringIO()
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog"),
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog"),
                 redirect_stdout(buf),
             ):
                 rc = main(["setup-zellij", "--config-file", str(cfg), "--dry-run"])
@@ -297,11 +297,11 @@ class ZellijSetupCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "config.kdl"
             cfg.write_text('theme "gruvbox"\n', encoding="utf-8")
-            env = {"MOGMUX_STATE_DIR": str(Path(tmp) / "state")}
+            env = {"PANEMOG_STATE_DIR": str(Path(tmp) / "state")}
 
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog"),
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog"),
             ):
                 buf1 = io.StringIO()
                 with redirect_stdout(buf1):
@@ -338,11 +338,11 @@ class ZellijSetupCliTests(unittest.TestCase):
     def test_cmd_setup_zellij_top_level_dry_run_and_missing_uninstall(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "missing.kdl"
-            env = {"MOGMUX_STATE_DIR": str(Path(tmp) / "state")}
+            env = {"PANEMOG_STATE_DIR": str(Path(tmp) / "state")}
             buf = io.StringIO()
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.cli._resolve_mogmux_bin", return_value="/usr/local/bin/mog"),
+                mock.patch("panemog.cli._resolve_panemog_bin", return_value="/usr/local/bin/mog"),
                 redirect_stdout(buf),
             ):
                 rc_dry = main(["--dry-run", "setup-zellij", "--config-file", str(missing)])
@@ -364,7 +364,7 @@ class ZellijSetupCliTests(unittest.TestCase):
             )
             buf2 = io.StringIO()
             with redirect_stdout(buf2):
-                rc_direct = cmd_setup_zellij(args, mogmux_bin="/usr/local/bin/mog")
+                rc_direct = cmd_setup_zellij(args, panemog_bin="/usr/local/bin/mog")
             self.assertEqual(rc_direct, 0)
             self.assertIn("Nothing to add", buf2.getvalue())
 
@@ -372,7 +372,7 @@ class ZellijSetupCliTests(unittest.TestCase):
             partial = argparse.Namespace(config_file=str(missing), dry_run=True)
             buf3 = io.StringIO()
             with redirect_stdout(buf3):
-                rc_partial = cmd_setup_zellij(partial, mogmux_bin="/usr/local/bin/mog")
+                rc_partial = cmd_setup_zellij(partial, panemog_bin="/usr/local/bin/mog")
             self.assertEqual(rc_partial, 0)
             self.assertIn(BLOCK_START, buf3.getvalue())
             self.assertIn('bind "Alt Shift k"', buf3.getvalue())

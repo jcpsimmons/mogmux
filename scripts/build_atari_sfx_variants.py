@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build 69 varied Synthworld / Atari SF2 WAV cue variants for mogmux.
+"""Build 69 varied Synthworld / Atari SF2 WAV cue variants for panemog.
 
 Synthesizes strictly from the raw Atari SF2 WAV assets via build_atari_sfx.SynthEngine
 so every cue category has multiple genuinely distinct musical modes, voicings,
 arpeggio shapes, basslines, and Atari 2600 percussion takes in
-`src/mogmux/assets/sfx/variants/`.
+`src/panemog/assets/sfx/variants/`.
 
 Zero third-party dependencies (Python 3.11+ standard library only).
 """
@@ -36,7 +36,7 @@ from build_atari_sfx import (  # noqa: E402
 )
 
 DEFAULT_VARIANTS_DIR = (
-    SCRIPT_DIR.parent / "src" / "mogmux" / "assets" / "sfx" / "variants"
+    SCRIPT_DIR.parent / "src" / "panemog" / "assets" / "sfx" / "variants"
 )
 
 
@@ -1126,7 +1126,7 @@ def build_all_variants(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build 69 varied Synthworld Atari SF2 WAV cues for mogmux."
+        description="Build 69 varied Synthworld Atari SF2 WAV cues for panemog."
     )
     parser.add_argument(
         "--source-dir",

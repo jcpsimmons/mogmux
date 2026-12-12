@@ -8,10 +8,10 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from mogmux.cli import main
-from mogmux.peek import resolve_single_pane, strip_ansi, tail_pane_output
-from mogmux.state import save_pane_state
-from mogmux.zellij import dump_screen
+from panemog.cli import main
+from panemog.peek import resolve_single_pane, strip_ansi, tail_pane_output
+from panemog.state import save_pane_state
+from panemog.zellij import dump_screen
 
 
 class _FakeTTYStream(io.StringIO):
@@ -29,10 +29,10 @@ class ZellijDumpScreenTests(unittest.TestCase):
             args=[], returncode=0, stdout="line 1\nline 2\n", stderr=""
         )
         with (
-            patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            patch("mogmux.zellij.subprocess.run", return_value=ok_res) as mock_run,
+            patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            patch("panemog.zellij.subprocess.run", return_value=ok_res) as mock_run,
         ):
-            out = dump_screen("mogmux", "terminal_3", full=True, ansi=True)
+            out = dump_screen("panemog", "terminal_3", full=True, ansi=True)
 
         self.assertEqual(out, "line 1\nline 2\n")
         mock_run.assert_called_once()
@@ -41,7 +41,7 @@ class ZellijDumpScreenTests(unittest.TestCase):
             [
                 "/usr/bin/zellij",
                 "--session",
-                "mogmux",
+                "panemog",
                 "action",
                 "dump-screen",
                 "-p",
@@ -59,8 +59,8 @@ class ZellijDumpScreenTests(unittest.TestCase):
             args=[], returncode=0, stdout="focused screen\n", stderr=""
         )
         with (
-            patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            patch("mogmux.zellij.subprocess.run", return_value=ok_res) as mock_run,
+            patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            patch("panemog.zellij.subprocess.run", return_value=ok_res) as mock_run,
         ):
             out = dump_screen(None)
 
@@ -76,11 +76,11 @@ class ZellijDumpScreenTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-                patch("mogmux.zellij.subprocess.run", return_value=fail_res),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+                patch("panemog.zellij.subprocess.run", return_value=fail_res),
             ):
-                out = dump_screen("mogmux", "terminal_99")
+                out = dump_screen("panemog", "terminal_99")
             self.assertEqual(out, "")
             log_text = (Path(tmp) / "log").read_text(encoding="utf-8")
             self.assertIn("dump-screen failed rc=1", log_text)
@@ -89,20 +89,20 @@ class ZellijDumpScreenTests(unittest.TestCase):
     def test_dump_screen_missing_binary_and_timeout(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.zellij.find_zellij", return_value=None),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.zellij.find_zellij", return_value=None),
             ):
-                self.assertEqual(dump_screen("mogmux", "terminal_1"), "")
+                self.assertEqual(dump_screen("panemog", "terminal_1"), "")
 
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
                 patch(
-                    "mogmux.zellij.subprocess.run",
+                    "panemog.zellij.subprocess.run",
                     side_effect=subprocess.TimeoutExpired(cmd="zellij", timeout=5),
                 ),
             ):
-                self.assertEqual(dump_screen("mogmux", "terminal_1"), "")
+                self.assertEqual(dump_screen("panemog", "terminal_1"), "")
 
 
 class TailPaneOutputTests(unittest.TestCase):
@@ -202,7 +202,7 @@ class CmdPeekTests(unittest.TestCase):
         {"id": 2, "is_plugin": False, "is_suppressed": False, "is_focused": True, "title": "🟠 ! tests"},
     ]
 
-    def _seed_states(self, session: str = "mogmux") -> None:
+    def _seed_states(self, session: str = "panemog") -> None:
         save_pane_state(
             session,
             "1",
@@ -232,12 +232,12 @@ class CmdPeekTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
                 mock_dump = stack.enter_context(
                     patch(
-                        "mogmux.peek.dump_screen",
+                        "panemog.peek.dump_screen",
                         return_value="\x1b[32mline 1\x1b[0m\nline 2\nline 3\n───\n\n",
                     )
                 )
@@ -246,7 +246,7 @@ class CmdPeekTests(unittest.TestCase):
                 rc = main(["peek", "--config", cfg_path, "-n", "2", "--full", "--ansi"])
 
             self.assertEqual(rc, 0)
-            mock_dump.assert_called_once_with("mogmux", "terminal_2", full=True, ansi=True)
+            mock_dump.assert_called_once_with("panemog", "terminal_2", full=True, ansi=True)
             rendered = out.getvalue()
             self.assertIn("=== Pane 2 · fix failing tests ===", rendered)
             self.assertIn("line 2\nline 3", rendered)
@@ -256,12 +256,12 @@ class CmdPeekTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states("dev")
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
                 mock_dump = stack.enter_context(
                     patch(
-                        "mogmux.peek.dump_screen",
+                        "panemog.peek.dump_screen",
                         return_value="\x1b[33mstripe retry ok\x1b[0m\nready\n\n",
                     )
                 )
@@ -283,10 +283,10 @@ class CmdPeekTests(unittest.TestCase):
 
             # Top-level -s flag before subcommand is also respected
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
                 mock_dump2 = stack.enter_context(
-                    patch("mogmux.peek.dump_screen", return_value="top level session\n")
+                    patch("panemog.peek.dump_screen", return_value="top level session\n")
                 )
                 out2 = io.StringIO()
                 stack.enter_context(redirect_stdout(out2))
@@ -298,11 +298,11 @@ class CmdPeekTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.peek.dump_screen", return_value="picked pane output\n")
+                    patch("panemog.peek.dump_screen", return_value="picked pane output\n")
                 )
                 fake_in = _FakeTTYStream("bad\n1\n", tty=True)
                 fake_out = _FakeTTYStream("", tty=True)
@@ -320,10 +320,10 @@ class CmdPeekTests(unittest.TestCase):
 
             # Empty Enter selects focused pane (Pane 2)
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
                 stack.enter_context(
-                    patch("mogmux.peek.dump_screen", return_value="focused output\n")
+                    patch("panemog.peek.dump_screen", return_value="focused output\n")
                 )
                 fake_in = _FakeTTYStream("\n", tty=True)
                 fake_out = _FakeTTYStream("", tty=True)
@@ -335,9 +335,9 @@ class CmdPeekTests(unittest.TestCase):
 
             # 'q' cancels cleanly without calling dump_screen
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
-                mock_dump = stack.enter_context(patch("mogmux.peek.dump_screen"))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
+                mock_dump = stack.enter_context(patch("panemog.peek.dump_screen"))
                 fake_in = _FakeTTYStream("q\n", tty=True)
                 fake_out = _FakeTTYStream("", tty=True)
                 stack.enter_context(patch("sys.stdin", fake_in))
@@ -350,11 +350,11 @@ class CmdPeekTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.peek.dump_screen", return_value=""))
-                mock_wait = stack.enter_context(patch("mogmux.peek._wait_for_dismiss"))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.peek.dump_screen", return_value=""))
+                mock_wait = stack.enter_context(patch("panemog.peek._wait_for_dismiss"))
                 fake_in = _FakeTTYStream("", tty=True)
                 fake_out = _FakeTTYStream("", tty=True)
                 stack.enter_context(patch("sys.stdin", fake_in))
@@ -366,8 +366,8 @@ class CmdPeekTests(unittest.TestCase):
 
             # Missing target returns 1
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
                 err = io.StringIO()
                 stack.enter_context(redirect_stderr(err))
                 rc_miss = main(["peek", "99", "--config", cfg_path])
@@ -391,7 +391,7 @@ class CmdDigestTests(unittest.TestCase):
         {"id": 5, "is_plugin": False, "is_suppressed": False, "is_focused": False, "title": "zsh"},
     ]
 
-    def _seed_states(self, session: str = "mogmux", now: float = 1000.0) -> None:
+    def _seed_states(self, session: str = "panemog", now: float = 1000.0) -> None:
         save_pane_state(
             session,
             "1",
@@ -465,11 +465,11 @@ class CmdDigestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states(now=now)
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.peek.dump_screen", side_effect=self._mock_dump))
-                stack.enter_context(patch("mogmux.peek.time.time", return_value=now))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.peek.dump_screen", side_effect=self._mock_dump))
+                stack.enter_context(patch("panemog.peek.time.time", return_value=now))
                 out = io.StringIO()
                 stack.enter_context(redirect_stdout(out))
                 rc = main(["digest", "--lines", "2", "--config", cfg_path, "--json"])
@@ -488,17 +488,17 @@ class CmdDigestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = str(Path(tmp) / "missing.toml")
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.peek.dump_screen", side_effect=self._mock_dump))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.peek.dump_screen", side_effect=self._mock_dump))
                 out = io.StringIO()
                 stack.enter_context(redirect_stdout(out))
                 rc = main(["digest", "--all", "--config", cfg_path])
 
             self.assertEqual(rc, 0)
             rendered = out.getvalue()
-            self.assertIn("Session: mogmux (5 panes)", rendered)
+            self.assertIn("Session: panemog (5 panes)", rendered)
             self.assertIn("Pane 2 · approve bash [claude · waiting", rendered)
             self.assertIn("Pane 3 · refactor cli [codex · ready", rendered)
             self.assertIn("Pane 1 · build api [agy · working", rendered)
@@ -513,13 +513,13 @@ class CmdDigestTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.peek.dump_screen", side_effect=self._mock_dump))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.peek.dump_screen", side_effect=self._mock_dump))
                 mock_sum = stack.enter_context(
                     patch(
-                        "mogmux.peek.summarize_with_providers",
+                        "panemog.peek.summarize_with_providers",
                         side_effect=[
                             ("confirm rm dist", "llm"),
                             (None, "none"),
@@ -550,10 +550,10 @@ class CmdDigestTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=self.PANES))
-                stack.enter_context(patch("mogmux.peek.dump_screen", side_effect=self._mock_dump))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=self.PANES))
+                stack.enter_context(patch("panemog.peek.dump_screen", side_effect=self._mock_dump))
                 out = io.StringIO()
                 stack.enter_context(redirect_stdout(out))
                 rc = main(["digest", "--summarize", "--config", str(cfg_path)])
@@ -563,10 +563,10 @@ class CmdDigestTests(unittest.TestCase):
 
             # Empty attention set returns 0 gracefully
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 stack.enter_context(
                     patch(
-                        "mogmux.peek.list_panes",
+                        "panemog.peek.list_panes",
                         return_value=[self.PANES[1]],
                     )
                 )
@@ -578,11 +578,11 @@ class CmdDigestTests(unittest.TestCase):
 
             # Empty dump_screen skips summarize_with_providers
             with ExitStack() as stack:
-                stack.enter_context(patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False))
+                stack.enter_context(patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False))
                 self._seed_states()
-                stack.enter_context(patch("mogmux.peek.list_panes", return_value=[self.PANES[2]]))
-                stack.enter_context(patch("mogmux.peek.dump_screen", return_value=""))
-                mock_sum = stack.enter_context(patch("mogmux.peek.summarize_with_providers"))
+                stack.enter_context(patch("panemog.peek.list_panes", return_value=[self.PANES[2]]))
+                stack.enter_context(patch("panemog.peek.dump_screen", return_value=""))
+                mock_sum = stack.enter_context(patch("panemog.peek.summarize_with_providers"))
                 out_blank = io.StringIO()
                 stack.enter_context(redirect_stdout(out_blank))
                 rc_blank = main(["digest", "--summarize", "--config", str(cfg_path), "--json"])

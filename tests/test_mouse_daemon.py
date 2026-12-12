@@ -5,6 +5,7 @@ import os
 import sqlite3
 import subprocess
 import tempfile
+import time
 import tomllib
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
@@ -12,10 +13,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
-from mogmux.doctor import run_doctor
-from mogmux.mouse_daemon import (
+from panemog.cli import main
+from panemog.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
+from panemog.doctor import run_doctor
+from panemog.mouse_daemon import (
     DEFAULT_WISPR_APP_BUNDLE,
     DEFAULT_WISPR_DB_PATH,
     HoverFocusTracker,
@@ -211,7 +212,7 @@ class WisprTimestampAndWatcherTests(unittest.TestCase):
                 self.assertEqual(watcher.init_cursor(db_path), 1)
 
                 # Unchanged stat signature skips opening SQLite completely.
-                with mock.patch("mogmux.mouse_daemon.sqlite3.connect") as mock_connect:
+                with mock.patch("panemog.mouse_daemon.sqlite3.connect") as mock_connect:
                     self.assertEqual(
                         watcher.poll_new_dictations(db_path, now=now_ts),
                         [],
@@ -248,7 +249,7 @@ class WisprTimestampAndWatcherTests(unittest.TestCase):
                 self.assertEqual(watcher.last_rowid, 5)
 
                 # Polling again returns empty without opening SQLite.
-                with mock.patch("mogmux.mouse_daemon.sqlite3.connect") as mock_connect2:
+                with mock.patch("panemog.mouse_daemon.sqlite3.connect") as mock_connect2:
                     self.assertEqual(watcher.poll_new_dictations(db_path, now=poll_now), [])
                 mock_connect2.assert_not_called()
             finally:
@@ -296,13 +297,13 @@ class PastedTailAndDeliverEnterTests(unittest.TestCase):
             }
         ]
         with (
-            mock.patch("mogmux.mouse_daemon.time.sleep"),
-            mock.patch("mogmux.mouse_daemon.list_panes", return_value=shell_panes),
-            mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
-            mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
-            mock.patch("mogmux.mouse_daemon.write_bytes") as mock_wb,
+            mock.patch("panemog.mouse_daemon.time.sleep"),
+            mock.patch("panemog.mouse_daemon.list_panes", return_value=shell_panes),
+            mock.patch("panemog.mouse_daemon.list_tabs", return_value=tabs),
+            mock.patch("panemog.mouse_daemon.list_pane_states", return_value=[]),
+            mock.patch("panemog.mouse_daemon.write_bytes") as mock_wb,
         ):
-            ok, msg = deliver_wispr_enter("mogmux", "ls -la", delay_ms=200)
+            ok, msg = deliver_wispr_enter("panemog", "ls -la", delay_ms=200)
         self.assertFalse(ok)
         self.assertEqual(msg, "not an agent pane")
         mock_wb.assert_not_called()
@@ -321,18 +322,18 @@ class PastedTailAndDeliverEnterTests(unittest.TestCase):
         ]
         screens = iter(["> ", "> check the auth tests"])
         with (
-            mock.patch("mogmux.mouse_daemon.time.sleep") as mock_sleep,
-            mock.patch("mogmux.mouse_daemon.list_panes", return_value=agent_panes),
-            mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
+            mock.patch("panemog.mouse_daemon.time.sleep") as mock_sleep,
+            mock.patch("panemog.mouse_daemon.list_panes", return_value=agent_panes),
+            mock.patch("panemog.mouse_daemon.list_tabs", return_value=tabs),
             mock.patch(
-                "mogmux.mouse_daemon.list_pane_states",
+                "panemog.mouse_daemon.list_pane_states",
                 return_value=[{"pane_id": "terminal_1", "agent": "claude"}],
             ),
-            mock.patch("mogmux.mouse_daemon.dump_screen", side_effect=lambda *a: next(screens, "")) as mock_dump,
-            mock.patch("mogmux.mouse_daemon.write_bytes", return_value=True) as mock_wb,
+            mock.patch("panemog.mouse_daemon.dump_screen", side_effect=lambda *a: next(screens, "")) as mock_dump,
+            mock.patch("panemog.mouse_daemon.write_bytes", return_value=True) as mock_wb,
         ):
             ok2, pane_id2 = deliver_wispr_enter(
-                "mogmux",
+                "panemog",
                 "check the auth tests",
                 delay_ms=200,
                 max_wait_ms=900,
@@ -340,23 +341,23 @@ class PastedTailAndDeliverEnterTests(unittest.TestCase):
         self.assertTrue(ok2)
         self.assertEqual(pane_id2, "terminal_1")
         self.assertEqual(mock_dump.call_count, 2)
-        mock_wb.assert_called_once_with("mogmux", "terminal_1", 13)
+        mock_wb.assert_called_once_with("panemog", "terminal_1", 13)
         self.assertGreaterEqual(mock_sleep.call_count, 1)
 
         # Deadline expiry bounded cleanly when dump_screen never matches & sleep is mocked.
         with (
-            mock.patch("mogmux.mouse_daemon.time.sleep"),
-            mock.patch("mogmux.mouse_daemon.list_panes", return_value=agent_panes),
-            mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
-            mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
-            mock.patch("mogmux.mouse_daemon.dump_screen", return_value="> empty") as mock_dump2,
-            mock.patch("mogmux.mouse_daemon.write_bytes", return_value=True) as mock_wb2,
+            mock.patch("panemog.mouse_daemon.time.sleep"),
+            mock.patch("panemog.mouse_daemon.list_panes", return_value=agent_panes),
+            mock.patch("panemog.mouse_daemon.list_tabs", return_value=tabs),
+            mock.patch("panemog.mouse_daemon.list_pane_states", return_value=[]),
+            mock.patch("panemog.mouse_daemon.dump_screen", return_value="> empty") as mock_dump2,
+            mock.patch("panemog.mouse_daemon.write_bytes", return_value=True) as mock_wb2,
         ):
-            ok3, pane_id3 = deliver_wispr_enter("mogmux", "hello world", delay_ms=100, max_wait_ms=300)
+            ok3, pane_id3 = deliver_wispr_enter("panemog", "hello world", delay_ms=100, max_wait_ms=300)
         self.assertTrue(ok3)
         self.assertEqual(pane_id3, "terminal_1")
         self.assertLessEqual(mock_dump2.call_count, 10)
-        mock_wb2.assert_called_once_with("mogmux", "terminal_1", 13)
+        mock_wb2.assert_called_once_with("panemog", "terminal_1", 13)
 
 
 class MacosHelpersTests(unittest.TestCase):
@@ -381,15 +382,15 @@ class MacosHelpersTests(unittest.TestCase):
         ]
         self.assertIsNone(_select_frontmost_owner_window(windows_safari_front, "WezTerm"))
 
-        with mock.patch("mogmux.mouse_daemon.sys.platform", "linux"):
+        with mock.patch("panemog.mouse_daemon.sys.platform", "linux"):
             self.assertIsNone(get_frontmost_window_if_owner("WezTerm"))
             self.assertIsNone(get_mouse_location())
             self.assertFalse(is_mouse_button_down(0))
 
         with (
-            mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+            mock.patch("panemog.mouse_daemon.sys.platform", "darwin"),
             mock.patch(
-                "mogmux.mouse_daemon._query_macos_cg",
+                "panemog.mouse_daemon._query_macos_cg",
                 return_value=((10.0, 20.0), windows_wez_front),
             ),
         ):
@@ -399,9 +400,9 @@ class MacosHelpersTests(unittest.TestCase):
             )
 
         with (
-            mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+            mock.patch("panemog.mouse_daemon.sys.platform", "darwin"),
             mock.patch(
-                "mogmux.mouse_daemon._query_macos_cg",
+                "panemog.mouse_daemon._query_macos_cg",
                 return_value=((10.0, 20.0), windows_safari_front),
             ),
         ):
@@ -410,29 +411,29 @@ class MacosHelpersTests(unittest.TestCase):
         windows_wez_titled = [
             (25, "ControlCenter", (0.0, 0.0, 300.0, 300.0), ""),
             (0, "WezTerm", (0.0, -44.0, 2560.0, 44.0), ""),
-            (0, "WezTerm", (0.0, 0.0, 2560.0, 1440.0), "mogmux | 🔵 ● task"),
+            (0, "WezTerm", (0.0, 0.0, 2560.0, 1440.0), "panemog | 🔵 ● task"),
             (0, "WezTerm", (100.0, 100.0, 1200.0, 900.0), "hermes"),
         ]
         self.assertEqual(
             _select_frontmost_owner_window_info(windows_wez_titled, "WezTerm"),
-            ((0.0, 0.0, 2560.0, 1440.0), "mogmux | 🔵 ● task"),
+            ((0.0, 0.0, 2560.0, 1440.0), "panemog | 🔵 ● task"),
         )
         windows_safari_titled = [
             (0, "Safari", (100.0, 100.0, 1000.0, 800.0), "Docs"),
-            (0, "WezTerm", (0.0, 0.0, 2560.0, 1440.0), "mogmux | tab"),
+            (0, "WezTerm", (0.0, 0.0, 2560.0, 1440.0), "panemog | tab"),
         ]
         self.assertIsNone(_select_frontmost_owner_window_info(windows_safari_titled, "WezTerm"))
 
         with (
-            mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
+            mock.patch("panemog.mouse_daemon.sys.platform", "darwin"),
             mock.patch(
-                "mogmux.mouse_daemon._query_macos_cg_detailed",
+                "panemog.mouse_daemon._query_macos_cg_detailed",
                 return_value=((10.0, 20.0), windows_wez_titled),
             ),
         ):
             self.assertEqual(
                 get_frontmost_window_info_if_owner("WezTerm"),
-                ((0.0, 0.0, 2560.0, 1440.0), "mogmux | 🔵 ● task"),
+                ((0.0, 0.0, 2560.0, 1440.0), "panemog | 🔵 ● task"),
             )
 
     def test_mouse_location_and_button_state_mocked_cg(self) -> None:
@@ -446,8 +447,8 @@ class MacosHelpersTests(unittest.TestCase):
             return fake_cg if "CoreGraphics" in path else fake_cf
 
         with (
-            mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
-            mock.patch("mogmux.mouse_daemon.ctypes.CDLL", side_effect=_cdll),
+            mock.patch("panemog.mouse_daemon.sys.platform", "darwin"),
+            mock.patch("panemog.mouse_daemon.ctypes.CDLL", side_effect=_cdll),
         ):
             self.assertEqual(get_mouse_location(), (412.5, 288.25))
             fake_cf.CFRelease.assert_called_once_with(0x1234)
@@ -460,14 +461,14 @@ class MacosHelpersTests(unittest.TestCase):
             {
                 "pane_id": 1,
                 "is_active": True,
-                "title": "mogmux | Tab #1",
+                "title": "panemog | Tab #1",
                 "size": {"cols": 160, "rows": 48, "pixel_width": 1600, "pixel_height": 960, "dpi": 144},
             },
         ]
         ok_res = subprocess.CompletedProcess(args=[], returncode=0, stdout=json.dumps(sample), stderr="")
         with (
-            mock.patch("mogmux.mouse_daemon.shutil.which", return_value="/usr/local/bin/wezterm"),
-            mock.patch("mogmux.mouse_daemon.subprocess.run", return_value=ok_res) as mock_run,
+            mock.patch("panemog.mouse_daemon.shutil.which", return_value="/usr/local/bin/wezterm"),
+            mock.patch("panemog.mouse_daemon.subprocess.run", return_value=ok_res) as mock_run,
         ):
             pane = query_wezterm_active_pane()
         self.assertIsNotNone(pane)
@@ -478,8 +479,8 @@ class MacosHelpersTests(unittest.TestCase):
         )
 
         with (
-            mock.patch("mogmux.mouse_daemon.shutil.which", return_value=None),
-            mock.patch("mogmux.mouse_daemon.os.path.isfile", return_value=False),
+            mock.patch("panemog.mouse_daemon.shutil.which", return_value=None),
+            mock.patch("panemog.mouse_daemon.os.path.isfile", return_value=False),
         ):
             self.assertIsNone(query_wezterm_active_pane())
 
@@ -487,7 +488,7 @@ class MacosHelpersTests(unittest.TestCase):
 class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
     def test_flags_and_flock_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 cfg = load_config(Path(tmp) / "missing.toml")
                 self.assertEqual(load_mouse_flags("sess-a", cfg), (True, True))
 
@@ -508,8 +509,8 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
 
                     # ensure_mouse_daemon returns True without spawning when lock is held
                     with (
-                        mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
-                        mock.patch("mogmux.mouse_daemon.subprocess.Popen") as mock_popen,
+                        mock.patch("panemog.mouse_daemon.sys.platform", "darwin"),
+                        mock.patch("panemog.mouse_daemon.subprocess.Popen") as mock_popen,
                     ):
                         self.assertTrue(ensure_mouse_daemon("sess-a", cfg=cfg))
                     mock_popen.assert_not_called()
@@ -519,8 +520,8 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
 
                 # When unlocked, ensure_mouse_daemon spawns detached `_mouse`
                 with (
-                    mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
-                    mock.patch("mogmux.mouse_daemon.subprocess.Popen") as mock_popen,
+                    mock.patch("panemog.mouse_daemon.sys.platform", "darwin"),
+                    mock.patch("panemog.mouse_daemon.subprocess.Popen") as mock_popen,
                 ):
                     self.assertTrue(ensure_mouse_daemon("sess-a", config_path="/tmp/c.toml", cfg=cfg))
                 cmd = mock_popen.call_args.args[0]
@@ -529,24 +530,24 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                 # Disabled both flags -> ensure_mouse_daemon returns False
                 save_mouse_flags("sess-a", hover_focus=False, wispr_auto_enter=False, cfg=cfg)
                 with (
-                    mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"),
-                    mock.patch("mogmux.mouse_daemon.subprocess.Popen") as mock_popen2,
+                    mock.patch("panemog.mouse_daemon.sys.platform", "darwin"),
+                    mock.patch("panemog.mouse_daemon.subprocess.Popen") as mock_popen2,
                 ):
                     self.assertFalse(ensure_mouse_daemon("sess-a", cfg=cfg))
                 mock_popen2.assert_not_called()
 
     def test_stop_mouse_daemon_mocked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 with (
-                    mock.patch("mogmux.mouse_daemon._probe_lock", side_effect=[(True, 99999), (False, None)]),
-                    mock.patch("mogmux.mouse_daemon.os.kill") as mock_kill,
+                    mock.patch("panemog.mouse_daemon._probe_lock", side_effect=[(True, 99999), (False, None)]),
+                    mock.patch("panemog.mouse_daemon.os.kill") as mock_kill,
                 ):
-                    self.assertTrue(stop_mouse_daemon("mogmux"))
+                    self.assertTrue(stop_mouse_daemon("panemog"))
                 mock_kill.assert_called_once()
 
-                with mock.patch("mogmux.mouse_daemon._probe_lock", return_value=(False, None)):
-                    self.assertFalse(stop_mouse_daemon("mogmux"))
+                with mock.patch("panemog.mouse_daemon._probe_lock", return_value=(False, None)):
+                    self.assertFalse(stop_mouse_daemon("panemog"))
 
     def test_run_mouse_daemon_hover_wispr_and_session_exit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -588,7 +589,7 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                 tabs = [{"tab_id": 0, "active": True, "are_floating_panes_visible": False}]
                 wt_pane = {
                     "is_active": True,
-                    "title": "mogmux | Tab #1",
+                    "title": "panemog | Tab #1",
                     "size": {"cols": 160, "rows": 40, "pixel_width": 1600, "pixel_height": 800, "dpi": 72},
                 }
 
@@ -612,40 +613,40 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                         conn.commit()
 
                 with (
-                    mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                    mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1600.0, 800.0)),
-                    mock.patch("mogmux.mouse_daemon.get_mouse_location", return_value=(1000.0, 100.0)),
-                    mock.patch("mogmux.mouse_daemon.is_mouse_button_down", return_value=False),
-                    mock.patch("mogmux.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
-                    mock.patch("mogmux.mouse_daemon.list_panes", return_value=panes),
-                    mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
-                    mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
-                    mock.patch("mogmux.mouse_daemon.list_sessions", return_value=[("mogmux", False)]),
+                    mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                    mock.patch("panemog.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1600.0, 800.0)),
+                    mock.patch("panemog.mouse_daemon.get_mouse_location", return_value=(1000.0, 100.0)),
+                    mock.patch("panemog.mouse_daemon.is_mouse_button_down", return_value=False),
+                    mock.patch("panemog.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
+                    mock.patch("panemog.mouse_daemon.list_panes", return_value=panes),
+                    mock.patch("panemog.mouse_daemon.list_tabs", return_value=tabs),
+                    mock.patch("panemog.mouse_daemon.list_pane_states", return_value=[]),
+                    mock.patch("panemog.mouse_daemon.list_sessions", return_value=[("panemog", False)]),
                     mock.patch(
-                        "mogmux.mouse_daemon.focus_pane_id",
+                        "panemog.mouse_daemon.focus_pane_id",
                         side_effect=lambda s, p: focus_calls.append((s, p)) or True,
                     ),
                     mock.patch(
-                        "mogmux.mouse_daemon.deliver_wispr_enter",
+                        "panemog.mouse_daemon.deliver_wispr_enter",
                         side_effect=lambda s, txt, **_kw: wispr_calls.append((s, txt)) or (True, "terminal_2"),
                     ),
-                    mock.patch("mogmux.mouse_daemon.time.sleep", side_effect=_fake_sleep),
+                    mock.patch("panemog.mouse_daemon.time.sleep", side_effect=_fake_sleep),
                 ):
-                    rc = run_mouse_daemon("mogmux", cfg, max_iterations=2)
+                    rc = run_mouse_daemon("panemog", cfg, max_iterations=2)
 
                 self.assertEqual(rc, 0)
-                self.assertEqual(focus_calls, [("mogmux", "terminal_2")])
-                self.assertEqual(wispr_calls, [("mogmux", "run tests now")])
+                self.assertEqual(focus_calls, [("panemog", "terminal_2")])
+                self.assertEqual(wispr_calls, [("panemog", "run tests now")])
 
                 # Session disappearance stops daemon cleanly after 3 consecutive misses.
                 with (
-                    mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                    mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", return_value=None),
-                    mock.patch("mogmux.mouse_daemon.list_sessions", return_value=[]),
-                    mock.patch("mogmux.mouse_daemon.time.sleep"),
+                    mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                    mock.patch("panemog.mouse_daemon.get_frontmost_window_if_owner", return_value=None),
+                    mock.patch("panemog.mouse_daemon.list_sessions", return_value=[]),
+                    mock.patch("panemog.mouse_daemon.time.sleep"),
                 ):
                     rc_gone = run_mouse_daemon(
-                        "mogmux",
+                        "panemog",
                         cfg,
                         max_iterations=10,
                         session_check_interval=0.0,
@@ -657,15 +658,15 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
     def test_cli_mouse_commands_and_doctor_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_file = Path(tmp) / "missing.toml"
-            env = {"MOGMUX_STATE_DIR": tmp}
+            env = {"PANEMOG_STATE_DIR": tmp}
             with ExitStack() as stack:
                 stack.enter_context(mock.patch.dict(os.environ, env, clear=False))
-                stack.enter_context(mock.patch("mogmux.mouse_daemon.sys.platform", "darwin"))
+                stack.enter_context(mock.patch("panemog.mouse_daemon.sys.platform", "darwin"))
                 mock_ensure = stack.enter_context(
-                    mock.patch("mogmux.mouse_daemon.ensure_mouse_daemon", return_value=True)
+                    mock.patch("panemog.mouse_daemon.ensure_mouse_daemon", return_value=True)
                 )
                 mock_stop = stack.enter_context(
-                    mock.patch("mogmux.mouse_daemon.stop_mouse_daemon", return_value=True)
+                    mock.patch("panemog.mouse_daemon.stop_mouse_daemon", return_value=True)
                 )
 
                 # status --json
@@ -723,19 +724,19 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                     self.assertEqual(main(["mouse", "start", "-s", "work", "--config", str(cfg_file)]), 0)
 
                 # _mouse hidden subcommand
-                with mock.patch("mogmux.mouse_daemon.run_mouse_daemon", return_value=0) as mock_run_d:
+                with mock.patch("panemog.mouse_daemon.run_mouse_daemon", return_value=0) as mock_run_d:
                     self.assertEqual(main(["_mouse", "work", "--config", str(cfg_file)]), 0)
                 mock_run_d.assert_called_once()
 
                 # doctor mouse check: warn when stopped -> ok when fix=True -> ok disabled when flags off
                 cfg = load_config(cfg_file)
                 with (
-                    mock.patch("mogmux.doctor.sys.platform", "darwin"),
-                    mock.patch("mogmux.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
-                    mock.patch("mogmux.doctor.list_panes", return_value=[]),
-                    mock.patch("mogmux.doctor.is_watcher_running", return_value=False),
-                    mock.patch("mogmux.doctor._zsh_completion_paths", return_value=()),
-                    mock.patch("mogmux.doctor.ensure_mouse_daemon", return_value=True) as mock_doc_fix,
+                    mock.patch("panemog.doctor.sys.platform", "darwin"),
+                    mock.patch("panemog.doctor.check_zellij", return_value=("/usr/bin/zellij", "0.41.2")),
+                    mock.patch("panemog.doctor.list_panes", return_value=[]),
+                    mock.patch("panemog.doctor.is_watcher_running", return_value=False),
+                    mock.patch("panemog.doctor._zsh_completion_paths", return_value=()),
+                    mock.patch("panemog.doctor.ensure_mouse_daemon", return_value=True) as mock_doc_fix,
                 ):
                     rep_warn = run_doctor(cfg, "work", fix=False, config_override=str(cfg_file))
                     mouse_warn = {c["name"]: c for c in rep_warn["checks"]}["mouse"]
@@ -755,10 +756,10 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
 
                 # _cmd_launch invokes ensure_mouse_daemon for both new session and attach
                 with (
-                    mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    mock.patch("mogmux.cli.list_sessions", side_effect=[[], [("work", False)]]),
-                    mock.patch("mogmux.cli.should_play_splash", return_value=False),
-                    mock.patch("mogmux.cli.ensure_mouse_daemon") as mock_launch_mouse,
+                    mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    mock.patch("panemog.cli.list_sessions", side_effect=[[], [("work", False)]]),
+                    mock.patch("panemog.cli.should_play_splash", return_value=False),
+                    mock.patch("panemog.cli.ensure_mouse_daemon") as mock_launch_mouse,
                     mock.patch("os.execvp"),
                 ):
                     main(["launch", "-s", "work", "--no-splash", "--config", str(cfg_file)])
@@ -766,19 +767,19 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                 self.assertEqual(mock_launch_mouse.call_count, 2)
 
     def test_hover_focus_tags_done_flash_and_click_acknowledges_and_already_focused(self) -> None:
-        from mogmux.mouse_daemon import _acknowledge_pane_click, _mark_hover_focus
-        from mogmux.state import load_pane_state, save_pane_state
-        from mogmux.zellij import focus_pane_id
+        from panemog.mouse_daemon import _acknowledge_pane_click, _mark_hover_focus
+        from panemog.state import load_pane_state, save_pane_state
+        from panemog.zellij import focus_pane_id
 
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "idle",
                         "title": "ready job",
@@ -786,20 +787,20 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                         "flash_mode": "done",
                     },
                 )
-                _mark_hover_focus("mogmux", "3")
-                st = load_pane_state("mogmux", "3")
+                _mark_hover_focus("panemog", "3")
+                st = load_pane_state("panemog", "3")
                 self.assertEqual(st.get("focus_source"), "hover")
 
                 with (
-                    mock.patch("mogmux.mouse_daemon.apply_attention_visual", return_value=True) as mock_vis,
-                    mock.patch("mogmux.mouse_daemon.rename_pane", return_value=True) as mock_ren,
+                    mock.patch("panemog.mouse_daemon.apply_attention_visual", return_value=True) as mock_vis,
+                    mock.patch("panemog.mouse_daemon.rename_pane", return_value=True) as mock_ren,
                 ):
-                    self.assertTrue(_acknowledge_pane_click("mogmux", "3", cfg))
-                    self.assertFalse(_acknowledge_pane_click("mogmux", "3", cfg))
+                    self.assertTrue(_acknowledge_pane_click("panemog", "3", cfg))
+                    self.assertFalse(_acknowledge_pane_click("panemog", "3", cfg))
 
                 mock_vis.assert_called_once_with(
                     cfg,
-                    "mogmux",
+                    "panemog",
                     "3",
                     "done",
                     active=False,
@@ -807,7 +808,7 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                     status="idle",
                 )
                 mock_ren.assert_called_once()
-                st_after = load_pane_state("mogmux", "3")
+                st_after = load_pane_state("panemog", "3")
                 self.assertNotIn("flash_token", st_after)
                 self.assertNotIn("flash_mode", st_after)
                 self.assertNotIn("focus_source", st_after)
@@ -815,13 +816,13 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
         # focus_pane_id treats Zellij's "already focused" rc=2 as benign True
         fake_res = mock.Mock(returncode=2, stderr="Pane Terminal(3) is already focused")
         with (
-            mock.patch("mogmux.zellij._base_cmd", return_value=["zellij", "--session", "mogmux"]),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=fake_res),
+            mock.patch("panemog.zellij._base_cmd", return_value=["zellij", "--session", "panemog"]),
+            mock.patch("panemog.zellij.subprocess.run", return_value=fake_res),
         ):
-            self.assertTrue(focus_pane_id("mogmux", "terminal_3"))
+            self.assertTrue(focus_pane_id("panemog", "terminal_3"))
 
     def test_fast_trackpad_tap_via_click_counter_and_ignores_background_clicks(self) -> None:
-        from mogmux.mouse_daemon import run_mouse_daemon
+        from panemog.mouse_daemon import run_mouse_daemon
 
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
@@ -845,7 +846,7 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
             tabs = [{"tab_id": 0, "active": True, "are_floating_panes_visible": False}]
             wt_pane = {
                 "is_active": True,
-                "title": "mogmux | Tab #1",
+                "title": "panemog | Tab #1",
                 "size": {"cols": 80, "rows": 40, "pixel_width": 800, "pixel_height": 800, "dpi": 72},
             }
             # Sequence:
@@ -857,31 +858,31 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
             click_seq = [10, 11, 11, 12]
 
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", side_effect=front_seq),
-                mock.patch("mogmux.mouse_daemon.get_left_click_count", side_effect=[10] + click_seq),
-                mock.patch("mogmux.mouse_daemon.get_mouse_location", return_value=(100.0, 100.0)),
-                mock.patch("mogmux.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
-                mock.patch("mogmux.mouse_daemon.list_panes", return_value=panes),
-                mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
-                mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
-                mock.patch("mogmux.mouse_daemon.is_mouse_button_down", return_value=False),
-                mock.patch("mogmux.mouse_daemon._acknowledge_pane_click", return_value=True) as mock_ack,
-                mock.patch("mogmux.mouse_daemon.time.sleep"),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.mouse_daemon.get_frontmost_window_if_owner", side_effect=front_seq),
+                mock.patch("panemog.mouse_daemon.get_left_click_count", side_effect=[10] + click_seq),
+                mock.patch("panemog.mouse_daemon.get_mouse_location", return_value=(100.0, 100.0)),
+                mock.patch("panemog.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
+                mock.patch("panemog.mouse_daemon.list_panes", return_value=panes),
+                mock.patch("panemog.mouse_daemon.list_tabs", return_value=tabs),
+                mock.patch("panemog.mouse_daemon.list_pane_states", return_value=[]),
+                mock.patch("panemog.mouse_daemon.is_mouse_button_down", return_value=False),
+                mock.patch("panemog.mouse_daemon._acknowledge_pane_click", return_value=True) as mock_ack,
+                mock.patch("panemog.mouse_daemon.time.sleep"),
             ):
-                rc = run_mouse_daemon("mogmux", cfg, max_iterations=4)
+                rc = run_mouse_daemon("panemog", cfg, max_iterations=4)
 
             self.assertEqual(rc, 0)
-            mock_ack.assert_called_once_with("mogmux", "1", cfg)
+            mock_ack.assert_called_once_with("panemog", "1", cfg)
 
     def test_cli_new_flag_picks_next_session_and_guards_nested_same_session(self) -> None:
-        from mogmux.cli import _next_available_session_name, main
+        from panemog.cli import _next_available_session_name, main
 
-        self.assertEqual(_next_available_session_name("mogmux", {}), "mogmux")
-        self.assertEqual(_next_available_session_name("mogmux", {"mogmux": False}), "mogmux-2")
+        self.assertEqual(_next_available_session_name("panemog", {}), "panemog")
+        self.assertEqual(_next_available_session_name("panemog", {"panemog": False}), "panemog-2")
         self.assertEqual(
-            _next_available_session_name("mogmux", {"mogmux": False, "mogmux-2": True, "mogmux-3": False}),
-            "mogmux-4",
+            _next_available_session_name("panemog", {"panemog": False, "panemog-2": True, "panemog-3": False}),
+            "panemog-4",
         )
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -890,16 +891,16 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
             with (
                 mock.patch.dict(
                     os.environ,
-                    {"MOGMUX_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": "mogmux"},
+                    {"PANEMOG_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": "panemog"},
                     clear=False,
                 ),
-                mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                mock.patch("mogmux.cli.list_sessions", return_value=[("mogmux", False)]),
-                mock.patch("mogmux.cli.should_play_splash", return_value=False),
-                mock.patch("mogmux.cli.ensure_mouse_daemon"),
+                mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                mock.patch("panemog.cli.list_sessions", return_value=[("panemog", False)]),
+                mock.patch("panemog.cli.should_play_splash", return_value=False),
+                mock.patch("panemog.cli.ensure_mouse_daemon"),
                 mock.patch("os.execvp") as mock_exec,
             ):
-                # Without --new inside active 'mogmux' session -> cleanly refuses nested attach
+                # Without --new inside active 'panemog' session -> cleanly refuses nested attach
                 err_buf = io.StringIO()
                 with mock.patch("sys.stderr", err_buf):
                     rc_nested = main(["--config", str(cfg_file)])
@@ -907,17 +908,17 @@ class DaemonFlagsLifecycleAndCliTests(unittest.TestCase):
                 self.assertIn("--new", err_buf.getvalue())
                 mock_exec.assert_not_called()
 
-                # With --new -> launches independent mogmux-2 session
+                # With --new -> launches independent panemog-2 session
                 rc_new = main(["--new", "--no-splash", "--config", str(cfg_file)])
                 self.assertEqual(rc_new, 0)
                 exec_args = mock_exec.call_args[0][1]
                 self.assertIn("--new-session-with-layout", exec_args)
-                self.assertEqual(exec_args[-2:], ["--session", "mogmux-2"])
+                self.assertEqual(exec_args[-2:], ["--session", "panemog-2"])
 
 
 class FocusDisambiguationAndHoverDedupTests(unittest.TestCase):
     def test_focused_client_pane_id_parses_list_clients(self) -> None:
-        from mogmux.zellij import focused_client_pane_id
+        from panemog.zellij import focused_client_pane_id
 
         stdout = (
             "CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND\n"
@@ -925,20 +926,20 @@ class FocusDisambiguationAndHoverDedupTests(unittest.TestCase):
         )
         ok_res = mock.Mock(returncode=0, stdout=stdout, stderr="")
         with (
-            mock.patch("mogmux.zellij._base_cmd", return_value=["zellij", "--session", "mogmux"]),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=ok_res),
+            mock.patch("panemog.zellij._base_cmd", return_value=["zellij", "--session", "panemog"]),
+            mock.patch("panemog.zellij.subprocess.run", return_value=ok_res),
         ):
-            self.assertEqual(focused_client_pane_id("mogmux"), "16")
+            self.assertEqual(focused_client_pane_id("panemog"), "16")
 
         fail_res = mock.Mock(returncode=1, stdout="", stderr="err")
         with (
-            mock.patch("mogmux.zellij._base_cmd", return_value=["zellij", "--session", "mogmux"]),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=fail_res),
+            mock.patch("panemog.zellij._base_cmd", return_value=["zellij", "--session", "panemog"]),
+            mock.patch("panemog.zellij.subprocess.run", return_value=fail_res),
         ):
-            self.assertIsNone(focused_client_pane_id("mogmux"))
+            self.assertIsNone(focused_client_pane_id("panemog"))
 
     def test_find_focused_tiled_pane_ignores_hidden_floating_and_disambiguates_duplicates(self) -> None:
-        from mogmux.mouse_daemon import _find_focused_tiled_pane
+        from panemog.mouse_daemon import _find_focused_tiled_pane
 
         panes = [
             {"id": 0, "is_plugin": False, "is_floating": False, "is_suppressed": False, "is_focused": True, "tab_id": 0},
@@ -1016,7 +1017,7 @@ class FocusDisambiguationAndHoverDedupTests(unittest.TestCase):
             tabs = [{"tab_id": 0, "active": True, "are_floating_panes_visible": False}]
             wt_pane = {
                 "is_active": True,
-                "title": "mogmux | Tab #1",
+                "title": "panemog | Tab #1",
                 "size": {"cols": 160, "rows": 40, "pixel_width": 1600, "pixel_height": 800, "dpi": 72},
             }
 
@@ -1048,30 +1049,30 @@ class FocusDisambiguationAndHoverDedupTests(unittest.TestCase):
                 return True
 
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1600.0, 800.0)),
-                mock.patch("mogmux.mouse_daemon.get_mouse_location", side_effect=mouse_seq),
-                mock.patch("mogmux.mouse_daemon.is_mouse_button_down", return_value=False),
-                mock.patch("mogmux.mouse_daemon.get_left_click_count", return_value=0),
-                mock.patch("mogmux.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
-                mock.patch("mogmux.mouse_daemon.list_panes", side_effect=lambda _s: _make_panes()),
-                mock.patch("mogmux.mouse_daemon.list_tabs", return_value=tabs),
-                mock.patch("mogmux.mouse_daemon.list_pane_states", return_value=[]),
-                mock.patch("mogmux.mouse_daemon.focused_client_pane_id", side_effect=lambda _s: client_focus[0]),
-                mock.patch("mogmux.mouse_daemon.list_sessions", return_value=[("mogmux", False)]),
-                mock.patch("mogmux.mouse_daemon.focus_pane_id", side_effect=_focus_side_effect) as mock_focus,
-                mock.patch("mogmux.atari_sfx.play_cue", side_effect=_play_side_effect),
-                mock.patch("mogmux.mouse_daemon.time.monotonic", side_effect=mono_seq),
-                mock.patch("mogmux.mouse_daemon.time.sleep"),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1600.0, 800.0)),
+                mock.patch("panemog.mouse_daemon.get_mouse_location", side_effect=mouse_seq),
+                mock.patch("panemog.mouse_daemon.is_mouse_button_down", return_value=False),
+                mock.patch("panemog.mouse_daemon.get_left_click_count", return_value=0),
+                mock.patch("panemog.mouse_daemon.query_wezterm_active_pane", return_value=wt_pane),
+                mock.patch("panemog.mouse_daemon.list_panes", side_effect=lambda _s: _make_panes()),
+                mock.patch("panemog.mouse_daemon.list_tabs", return_value=tabs),
+                mock.patch("panemog.mouse_daemon.list_pane_states", return_value=[]),
+                mock.patch("panemog.mouse_daemon.focused_client_pane_id", side_effect=lambda _s: client_focus[0]),
+                mock.patch("panemog.mouse_daemon.list_sessions", return_value=[("panemog", False)]),
+                mock.patch("panemog.mouse_daemon.focus_pane_id", side_effect=_focus_side_effect) as mock_focus,
+                mock.patch("panemog.atari_sfx.play_cue", side_effect=_play_side_effect),
+                mock.patch("panemog.mouse_daemon.time.monotonic", side_effect=mono_seq),
+                mock.patch("panemog.mouse_daemon.time.sleep"),
             ):
-                rc = run_mouse_daemon("mogmux", cfg, max_iterations=len(mouse_seq))
+                rc = run_mouse_daemon("panemog", cfg, max_iterations=len(mouse_seq))
 
             self.assertEqual(rc, 0)
             self.assertEqual(
                 mock_focus.call_args_list,
                 [
-                    mock.call("mogmux", "terminal_16"),
-                    mock.call("mogmux", "terminal_0"),
+                    mock.call("panemog", "terminal_16"),
+                    mock.call("panemog", "terminal_0"),
                 ],
             )
             self.assertEqual(hover_calls, [("hover", 2), ("hover", 1)])
@@ -1085,27 +1086,27 @@ class FocusDisambiguationAndHoverDedupTests(unittest.TestCase):
                 cfg["mouse"]["wispr_db_path"] = str(db_path)
                 cfg["mouse"]["hover_dwell_ms"] = 0
 
-                with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+                with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                     # 1. is_eye_focus_active requires BOTH mode=="focus" AND a live pet lock.
-                    self.assertFalse(is_eye_focus_active("mogmux"))
-                    eye_path = Path(tmp) / "pet" / "mogmux.eye.json"
+                    self.assertFalse(is_eye_focus_active("panemog"))
+                    eye_path = Path(tmp) / "pet" / "panemog.eye.json"
                     eye_path.parent.mkdir(parents=True, exist_ok=True)
                     eye_path.write_text(json.dumps({"mode": "focus"}), encoding="utf-8")
-                    self.assertFalse(is_eye_focus_active("mogmux"))  # pet daemon not running
+                    self.assertFalse(is_eye_focus_active("panemog"))  # pet daemon not running
 
-                    pet_lock_path = Path(tmp) / "pet-mogmux.lock"
+                    pet_lock_path = Path(tmp) / "pet-panemog.lock"
                     pet_lock = pet_lock_path.open("a+", encoding="utf-8")
                     try:
                         fcntl.flock(pet_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        self.assertTrue(is_eye_focus_active("mogmux"))
+                        self.assertTrue(is_eye_focus_active("panemog"))
 
                         # Non-focus eye modes (eyes/follow/off) must NOT pause mouse hover/side-button focus.
                         for other_mode in ("eyes", "follow", "off"):
                             eye_path.write_text(json.dumps({"mode": other_mode}), encoding="utf-8")
-                            self.assertFalse(is_eye_focus_active("mogmux"))
+                            self.assertFalse(is_eye_focus_active("panemog"))
 
                         eye_path.write_text(json.dumps({"mode": "focus"}), encoding="utf-8")
-                        self.assertTrue(is_eye_focus_active("mogmux"))
+                        self.assertTrue(is_eye_focus_active("panemog"))
 
                         # 2. While eye focus is active, holding extra mouse button (e.g. MX Master side
                         # button for Wispr Flow) over another pane must NOT steal focus, while Wispr
@@ -1118,31 +1119,31 @@ class FocusDisambiguationAndHoverDedupTests(unittest.TestCase):
                                 conn.execute(
                                     "INSERT INTO History (timestamp, app, status, pastedText, formattedText, transcriptCommand) "
                                     "VALUES (?, ?, ?, ?, ?, ?)",
-                                    ("2026-12-11T19:00:00Z", DEFAULT_WISPR_APP_BUNDLE, "formatted", "eye dictated prompt", "", ""),
+                                    (time.time(), DEFAULT_WISPR_APP_BUNDLE, "formatted", "eye dictated prompt", "", ""),
                                 )
                                 conn.commit()
 
                         with (
-                            mock.patch("mogmux.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1200.0, 800.0)),
-                            mock.patch("mogmux.mouse_daemon.get_mouse_location", return_value=(900.0, 400.0)),
-                            mock.patch("mogmux.mouse_daemon.is_mouse_button_down", side_effect=lambda b: b == 3),
-                            mock.patch("mogmux.mouse_daemon.get_left_click_count", return_value=0),
-                            mock.patch("mogmux.mouse_daemon.list_sessions", return_value=[("mogmux", False)]),
+                            mock.patch("panemog.mouse_daemon.get_frontmost_window_if_owner", return_value=(0.0, 0.0, 1200.0, 800.0)),
+                            mock.patch("panemog.mouse_daemon.get_mouse_location", return_value=(900.0, 400.0)),
+                            mock.patch("panemog.mouse_daemon.is_mouse_button_down", side_effect=lambda b: b == 3),
+                            mock.patch("panemog.mouse_daemon.get_left_click_count", return_value=0),
+                            mock.patch("panemog.mouse_daemon.list_sessions", return_value=[("panemog", False)]),
                             mock.patch(
-                                "mogmux.mouse_daemon.focus_pane_id",
+                                "panemog.mouse_daemon.focus_pane_id",
                                 side_effect=lambda s, p: focus_calls.append((s, p)) or True,
                             ),
                             mock.patch(
-                                "mogmux.mouse_daemon.deliver_wispr_enter",
+                                "panemog.mouse_daemon.deliver_wispr_enter",
                                 side_effect=lambda s, txt, **_kw: wispr_calls.append((s, txt)) or (True, "terminal_1"),
                             ),
-                            mock.patch("mogmux.mouse_daemon.time.sleep", side_effect=_fake_sleep),
+                            mock.patch("panemog.mouse_daemon.time.sleep", side_effect=_fake_sleep),
                         ):
-                            rc = run_mouse_daemon("mogmux", cfg, max_iterations=2)
+                            rc = run_mouse_daemon("panemog", cfg, max_iterations=2)
 
                         self.assertEqual(rc, 0)
                         self.assertEqual(focus_calls, [])
-                        self.assertEqual(wispr_calls, [("mogmux", "eye dictated prompt")])
+                        self.assertEqual(wispr_calls, [("panemog", "eye dictated prompt")])
                     finally:
                         fcntl.flock(pet_lock.fileno(), fcntl.LOCK_UN)
                         pet_lock.close()

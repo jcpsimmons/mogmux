@@ -9,9 +9,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from mogmux.config import load_config
-from mogmux.state import save_pane_state
-from mogmux.templates import (
+from panemog.config import load_config
+from panemog.state import save_pane_state
+from panemog.templates import (
     capture_live_template,
     cmd_template,
     delete_template,
@@ -68,13 +68,13 @@ class TemplatesStorageTests(unittest.TestCase):
 
             with patch.dict(
                 os.environ,
-                {"MOGMUX_CONFIG": str(cfg_file)},
+                {"PANEMOG_CONFIG": str(cfg_file)},
                 clear=False,
             ):
-                os.environ.pop("MOGMUX_TEMPLATES_DIR", None)
+                os.environ.pop("PANEMOG_TEMPLATES_DIR", None)
                 self.assertEqual(templates_dir(), cfg_file.parent / "templates")
 
-                with patch.dict(os.environ, {"MOGMUX_TEMPLATES_DIR": str(custom_dir)}):
+                with patch.dict(os.environ, {"PANEMOG_TEMPLATES_DIR": str(custom_dir)}):
                     self.assertEqual(templates_dir(), custom_dir)
 
     def test_sanitize_template_name_and_traversal_containment(self) -> None:
@@ -91,7 +91,7 @@ class TemplatesStorageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp) / "templates"
             outside_target = Path(tmp) / "escape.json"
-            with patch.dict(os.environ, {"MOGMUX_TEMPLATES_DIR": str(tdir)}):
+            with patch.dict(os.environ, {"PANEMOG_TEMPLATES_DIR": str(tdir)}):
                 saved = save_template("../escape", {"rows": [[{"agent": "agy", "cwd": tmp}]]})
                 self.assertEqual(saved.resolve().parent, tdir.resolve())
                 self.assertEqual(saved.name, "escape.json")
@@ -100,7 +100,7 @@ class TemplatesStorageTests(unittest.TestCase):
     def test_save_load_list_delete_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp) / "templates"
-            with patch.dict(os.environ, {"MOGMUX_TEMPLATES_DIR": str(tdir)}):
+            with patch.dict(os.environ, {"PANEMOG_TEMPLATES_DIR": str(tdir)}):
                 self.assertEqual(list_templates(), [])
                 self.assertFalse(delete_template("missing"))
                 with self.assertRaises(FileNotFoundError):
@@ -159,10 +159,10 @@ class TemplatesStorageTests(unittest.TestCase):
     def test_atomic_save_failure_leaves_existing_template_intact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp) / "templates"
-            with patch.dict(os.environ, {"MOGMUX_TEMPLATES_DIR": str(tdir)}):
+            with patch.dict(os.environ, {"PANEMOG_TEMPLATES_DIR": str(tdir)}):
                 original = {"name": "work", "rows": [[{"agent": "agy", "cwd": "/tmp/a"}]]}
                 target = save_template("work", original)
-                with patch("mogmux.presets.os.replace", side_effect=OSError("disk full")):
+                with patch("panemog.presets.os.replace", side_effect=OSError("disk full")):
                     with self.assertRaises(OSError):
                         save_template("work", {"name": "work", "rows": [[{"agent": "claude", "cwd": "/tmp/b"}]]})
                 self.assertEqual(load_template("work")["rows"], original["rows"])
@@ -190,7 +190,7 @@ class CaptureLiveTemplateTests(unittest.TestCase):
             non_git_dir.mkdir()
 
             state_root = tmp_path / "state"
-            cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+            cfg = load_config(Path("/nonexistent/panemog-config.toml"))
 
             panes = [
                 # Ignored panes: plugin, floating, suppressed, other tab
@@ -237,7 +237,7 @@ class CaptureLiveTemplateTests(unittest.TestCase):
                 },
             ]
 
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(state_root)}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(state_root)}):
                 save_pane_state(
                     "multi",
                     "terminal_1",
@@ -259,8 +259,8 @@ class CaptureLiveTemplateTests(unittest.TestCase):
                     },
                 )
                 with (
-                    patch("mogmux.templates.current_tab_info", return_value={"tab_id": 1}),
-                    patch("mogmux.templates.list_panes", return_value=panes),
+                    patch("panemog.templates.current_tab_info", return_value={"tab_id": 1}),
+                    patch("panemog.templates.list_panes", return_value=panes),
                 ):
                     spec = capture_live_template("multi", cfg, name="fullstack")
 
@@ -292,7 +292,7 @@ class CaptureLiveTemplateTests(unittest.TestCase):
             self.assertEqual(pane_3["title"], "scratch notes")
 
     def test_capture_fallback_state_branch_worktree_and_direct_command(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         panes = [
             {
                 "id": 7,
@@ -326,7 +326,7 @@ class CaptureLiveTemplateTests(unittest.TestCase):
 
 class RenderTemplateKdlTests(unittest.TestCase):
     def test_multi_cwd_kdl_generation_and_agent_specs(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         cfg["agents"]["reviewer"] = {
             "command": ["claude", "--review"],
             "args": [],
@@ -373,7 +373,7 @@ class RenderTemplateKdlTests(unittest.TestCase):
         self.assertEqual(kdl.count('"--frame-style"'), 1)
 
     def test_single_row_and_kdl_escaping(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         spec = {
             "name": "quoted",
             "compact_bar": False,
@@ -402,7 +402,7 @@ class RenderTemplateKdlTests(unittest.TestCase):
         self.assertIn('"--cwd" "/tmp/my \\"repo\\"\\\\sub"', kdl)
 
     def test_invalid_rows_raise_value_error(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         for bad_spec in ({"rows": []}, {"rows": [[]]}, {}):
             with self.subTest(bad_spec=bad_spec):
                 with self.assertRaises(ValueError):
@@ -414,10 +414,10 @@ class LaunchAndCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp) / "templates"
             sdir = Path(tmp) / "state"
-            cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+            cfg = load_config(Path("/nonexistent/panemog-config.toml"))
             with patch.dict(
                 os.environ,
-                {"MOGMUX_TEMPLATES_DIR": str(tdir), "MOGMUX_STATE_DIR": str(sdir)},
+                {"PANEMOG_TEMPLATES_DIR": str(tdir), "PANEMOG_STATE_DIR": str(sdir)},
             ):
                 err = io.StringIO()
                 with redirect_stderr(err):
@@ -456,14 +456,14 @@ class LaunchAndCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp) / "templates"
             sdir = Path(tmp) / "state"
-            cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+            cfg = load_config(Path("/nonexistent/panemog-config.toml"))
             with patch.dict(
                 os.environ,
                 {
-                    "MOGMUX_TEMPLATES_DIR": str(tdir),
-                    "MOGMUX_STATE_DIR": str(sdir),
-                    "MOGMUX_NO_MOUSE_DAEMON": "1",
-                    "MOGMUX_NO_SPLASH": "1",
+                    "PANEMOG_TEMPLATES_DIR": str(tdir),
+                    "PANEMOG_STATE_DIR": str(sdir),
+                    "PANEMOG_NO_MOUSE_DAEMON": "1",
+                    "PANEMOG_NO_SPLASH": "1",
                 },
             ):
                 save_template(
@@ -476,9 +476,9 @@ class LaunchAndCliTests(unittest.TestCase):
                 )
 
                 with (
-                    patch("mogmux.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.templates.list_sessions", return_value=[]),
-                    patch("mogmux.templates.os.execvp") as mock_exec,
+                    patch("panemog.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.templates.list_sessions", return_value=[]),
+                    patch("panemog.templates.os.execvp") as mock_exec,
                 ):
                     rc = launch_template("stack", cfg, script_bin="mog")
                 self.assertEqual(rc, 0)
@@ -497,9 +497,9 @@ class LaunchAndCliTests(unittest.TestCase):
                 )
 
                 with (
-                    patch("mogmux.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.templates.list_sessions", return_value=[("stack-sess", False)]),
-                    patch("mogmux.templates.os.execvp") as mock_attach,
+                    patch("panemog.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.templates.list_sessions", return_value=[("stack-sess", False)]),
+                    patch("panemog.templates.os.execvp") as mock_attach,
                 ):
                     rc_attach = launch_template("stack", cfg, script_bin="mog")
                 self.assertEqual(rc_attach, 0)
@@ -511,9 +511,9 @@ class LaunchAndCliTests(unittest.TestCase):
                 # Already inside target session returns 1 without execvp
                 with (
                     patch.dict(os.environ, {"ZELLIJ_SESSION_NAME": "stack-sess"}),
-                    patch("mogmux.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.templates.list_sessions", return_value=[("stack-sess", False)]),
-                    patch("mogmux.templates.os.execvp") as mock_noop,
+                    patch("panemog.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.templates.list_sessions", return_value=[("stack-sess", False)]),
+                    patch("panemog.templates.os.execvp") as mock_noop,
                     redirect_stderr(io.StringIO()) as inside_err,
                 ):
                     rc_inside = launch_template("stack", cfg, script_bin="mog")
@@ -523,11 +523,11 @@ class LaunchAndCliTests(unittest.TestCase):
 
                 # fresh=True kills active session, deletes it, and recreates
                 with (
-                    patch("mogmux.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.templates.list_sessions", return_value=[("stack-sess", False)]),
-                    patch("mogmux.templates.subprocess.run") as mock_kill,
-                    patch("mogmux.templates.delete_session") as mock_del,
-                    patch("mogmux.templates.os.execvp") as mock_fresh_exec,
+                    patch("panemog.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.templates.list_sessions", return_value=[("stack-sess", False)]),
+                    patch("panemog.templates.subprocess.run") as mock_kill,
+                    patch("panemog.templates.delete_session") as mock_del,
+                    patch("panemog.templates.os.execvp") as mock_fresh_exec,
                 ):
                     rc_fresh = launch_template("stack", cfg, fresh=True, script_bin="mog")
                 self.assertEqual(rc_fresh, 0)
@@ -537,9 +537,9 @@ class LaunchAndCliTests(unittest.TestCase):
 
                 # new=True allocates next available session name
                 with (
-                    patch("mogmux.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.templates.list_sessions", return_value=[("stack-sess", False)]),
-                    patch("mogmux.templates.os.execvp") as mock_new_exec,
+                    patch("panemog.templates.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.templates.list_sessions", return_value=[("stack-sess", False)]),
+                    patch("panemog.templates.os.execvp") as mock_new_exec,
                 ):
                     rc_new = launch_template("stack", cfg, new=True, script_bin="mog")
                 self.assertEqual(rc_new, 0)
@@ -579,7 +579,7 @@ class LaunchAndCliTests(unittest.TestCase):
 
             with patch.dict(
                 os.environ,
-                {"MOGMUX_TEMPLATES_DIR": str(tdir), "MOGMUX_STATE_DIR": str(sdir)},
+                {"PANEMOG_TEMPLATES_DIR": str(tdir), "PANEMOG_STATE_DIR": str(sdir)},
             ):
                 # Missing action returns usage error 2
                 err = io.StringIO()
@@ -588,8 +588,8 @@ class LaunchAndCliTests(unittest.TestCase):
 
                 # Save --dry-run does not create file
                 with (
-                    patch("mogmux.templates.current_tab_info", return_value={"tab_id": 0}),
-                    patch("mogmux.templates.list_panes", return_value=panes),
+                    patch("panemog.templates.current_tab_info", return_value={"tab_id": 0}),
+                    patch("panemog.templates.list_panes", return_value=panes),
                 ):
                     dry_save_out = io.StringIO()
                     with redirect_stdout(dry_save_out):

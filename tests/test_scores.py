@@ -14,8 +14,8 @@ import tomllib
 import unittest
 from unittest import mock
 
-from mogmux.config import DEFAULT_CONFIG_TOML, load_config
-from mogmux.scores import (
+from panemog.config import DEFAULT_CONFIG_TOML, load_config
+from panemog.scores import (
     LEADERBOARD_LIMIT,
     RANK_THRESHOLDS,
     RANK_TITLES,
@@ -105,7 +105,7 @@ class InitialsSanitizationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             cfg_file = tmp_path / "config.toml"
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # 1. Creates missing config file
                 res = set_initials("j.c.s!", cfg_path=cfg_file)
                 self.assertEqual(res, "JCS")
@@ -117,11 +117,11 @@ class InitialsSanitizationTests(unittest.TestCase):
                 self.assertEqual(res2, "SIM")
                 parsed = tomllib.loads(cfg_file.read_text(encoding="utf-8"))
                 self.assertEqual(parsed["retro"]["arcade_initials"], "SIM")
-                self.assertEqual(parsed["grid"]["session"], "mogmux")
+                self.assertEqual(parsed["grid"]["session"], "panemog")
 
                 # 3. Replaces existing [retro].arcade_initials preserving comments and subsequent sections
                 cfg_file.write_text(
-                    '[grid]\nsession = "mogmux"\n\n[retro]\n# retro settings\narcade_initials = "OLD#1"  # keep me\n\n[sound]\nenabled = false\n',
+                    '[grid]\nsession = "panemog"\n\n[retro]\n# retro settings\narcade_initials = "OLD#1"  # keep me\n\n[sound]\nenabled = false\n',
                     encoding="utf-8",
                 )
                 record_score_event("prompt_sent", now=_ts(2026, 12, 9))
@@ -171,7 +171,7 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "USER": "simsies"},
+                {"PANEMOG_STATE_DIR": tmp, "USER": "simsies"},
                 clear=False,
             ):
                 self.assertEqual(scores_path(), Path(tmp) / "scores.json")
@@ -227,9 +227,9 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = {"retro": {"arcade_initials": "JCS"}}
             day_ts = _ts(2026, 12, 9, 14, 30)
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 r1 = record_score_event(
-                    "prompt_sent", cfg=cfg, session="mogmux", pane_id="1", now=day_ts
+                    "prompt_sent", cfg=cfg, session="panemog", pane_id="1", now=day_ts
                 )
                 self.assertEqual(r1["event"], "prompt_sent")
                 self.assertEqual(r1["delta"], 100)
@@ -307,7 +307,7 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
     def test_daily_rollover_and_top_10_leaderboard_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = {"retro": {"arcade_initials": "JCS"}}
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # Record 12 separate days with varying scores
                 for day_num in range(1, 13):
                     pts = day_num * 1000
@@ -342,11 +342,11 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
 
     def test_atomic_save_and_reset_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 record_score_event("race_win", cfg={"retro": {"arcade_initials": "JCS"}}, now=_ts(2026, 12, 9))
                 original = scores_path().read_text(encoding="utf-8")
 
-                with mock.patch("mogmux.scores.os.replace", side_effect=OSError("disk full")):
+                with mock.patch("panemog.scores.os.replace", side_effect=OSError("disk full")):
                     with self.assertRaises(OSError):
                         save_scores({"profile": {"initials": "BAD", "total_points": 999}})
 
@@ -366,13 +366,13 @@ class CabinetRenderAndCliTests(unittest.TestCase):
     def test_render_arcade_cabinet_and_cpu_rivals_toggle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = {"retro": {"arcade_initials": "JCS"}}
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 empty = load_scores(cfg=cfg)
 
                 plain_no_rivals = render_arcade_cabinet(
                     empty, today="2026-12-09", include_cpu_rivals=False
                 )
-                self.assertIn("MOGMUX ARCADE // HIGH SCORES", plain_no_rivals)
+                self.assertIn("PANEMOG ARCADE // HIGH SCORES", plain_no_rivals)
                 self.assertIn("SYNTH NOVICE", plain_no_rivals)
                 self.assertIn("NO RUNS RECORDED YET", plain_no_rivals)
                 self.assertNotIn("ATR", plain_no_rivals)
@@ -445,9 +445,9 @@ class CabinetRenderAndCliTests(unittest.TestCase):
             cfg_file = Path(tmp) / "config.toml"
             cfg_file.write_text(DEFAULT_CONFIG_TOML, encoding="utf-8")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
-                "MOGMUX_CONFIG": str(cfg_file),
-                "MOGMUX_NO_TOKEN_SYNC": "1",
+                "PANEMOG_STATE_DIR": tmp,
+                "PANEMOG_CONFIG": str(cfg_file),
+                "PANEMOG_NO_TOKEN_SYNC": "1",
                 "USER": "simsies",
             }
             with mock.patch.dict(os.environ, env, clear=False):
@@ -504,7 +504,7 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                 with redirect_stdout(out_text):
                     rc = cmd_scores(parser.parse_args(["--config", str(cfg_file)]))
                 self.assertEqual(rc, 0)
-                self.assertIn("MOGMUX ARCADE // HIGH SCORES", out_text.getvalue())
+                self.assertIn("PANEMOG ARCADE // HIGH SCORES", out_text.getvalue())
                 self.assertIn("NEO        001,750", out_text.getvalue())
                 self.assertIn("ATR     50,000,000", out_text.getvalue())
 
@@ -518,7 +518,7 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                 with redirect_stdout(out_today_txt):
                     rc = cmd_scores(parser.parse_args(["--today", "--config", str(cfg_file)]))
                 self.assertEqual(rc, 0)
-                self.assertIn("MOGMUX ARCADE // TODAY", out_today_txt.getvalue())
+                self.assertIn("PANEMOG ARCADE // TODAY", out_today_txt.getvalue())
                 self.assertIn("NEO  001,750", out_today_txt.getvalue())
 
                 # 3. Reset confirmation gates & --yes
@@ -574,7 +574,7 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                 ):
                     rc = cmd_scores(argparse.Namespace())
                 self.assertEqual(rc, 0)
-                self.assertIn("MOGMUX ARCADE // HIGH SCORES", out_min.getvalue())
+                self.assertIn("PANEMOG ARCADE // HIGH SCORES", out_min.getvalue())
                 self.assertNotIn("\x1b[", out_min.getvalue())
 
                 # Unknown action returns exit 2
@@ -716,7 +716,7 @@ class TokenScoringSyncTests(unittest.TestCase):
                 encoding="utf-8",
             )
             cfg = {"retro": {"arcade_initials": "JCS"}}
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(state_dir_path)}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(state_dir_path)}, clear=False):
                 # Record existing action counters before token sync
                 record_score_event("prompt_sent", cfg=cfg, streak=4, now=now_ts)
                 record_score_event("turn_done", cfg=cfg, now=now_ts)
@@ -774,8 +774,8 @@ class TokenScoringSyncTests(unittest.TestCase):
             cfg_file = Path(tmp) / "config.toml"
             cfg_file.write_text(DEFAULT_CONFIG_TOML, encoding="utf-8")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
-                "MOGMUX_CONFIG": str(cfg_file),
+                "PANEMOG_STATE_DIR": tmp,
+                "PANEMOG_CONFIG": str(cfg_file),
                 "USER": "simsies",
             }
             today_str = datetime.now().strftime("%Y-%m-%d")
@@ -784,7 +784,7 @@ class TokenScoringSyncTests(unittest.TestCase):
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.scores.scan_local_token_usage", return_value=fake_usage),
+                mock.patch("panemog.scores.scan_local_token_usage", return_value=fake_usage),
             ):
                 out_sync = io.StringIO()
                 with redirect_stdout(out_sync):
@@ -832,7 +832,7 @@ class TokenScoringSyncTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(state_root)}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(state_root)}, clear=False):
                 first = scan_local_token_usage(
                     since_days=1,
                     claude_dir=root / "claude",
@@ -845,9 +845,9 @@ class TokenScoringSyncTests(unittest.TestCase):
 
                 # Second call hits cache with zero file reparses
                 with (
-                    mock.patch("mogmux.scores._parse_claude_file_tokens", side_effect=AssertionError("reparse claude")),
-                    mock.patch("mogmux.scores._parse_agy_file_tokens", side_effect=AssertionError("reparse agy")),
-                    mock.patch("mogmux.scores._parse_codex_file_tokens", side_effect=AssertionError("reparse codex")),
+                    mock.patch("panemog.scores._parse_claude_file_tokens", side_effect=AssertionError("reparse claude")),
+                    mock.patch("panemog.scores._parse_agy_file_tokens", side_effect=AssertionError("reparse agy")),
+                    mock.patch("panemog.scores._parse_codex_file_tokens", side_effect=AssertionError("reparse codex")),
                 ):
                     second = scan_local_token_usage(
                         since_days=1,
@@ -864,8 +864,8 @@ class TokenScoringSyncTests(unittest.TestCase):
                         json.dumps({"created_at": ts_iso, "input_tokens": 400, "output_tokens": 100}) + "\n"
                     )
                 with (
-                    mock.patch("mogmux.scores._parse_claude_file_tokens", side_effect=AssertionError("reparse claude")),
-                    mock.patch("mogmux.scores._parse_codex_file_tokens", side_effect=AssertionError("reparse codex")),
+                    mock.patch("panemog.scores._parse_claude_file_tokens", side_effect=AssertionError("reparse claude")),
+                    mock.patch("panemog.scores._parse_codex_file_tokens", side_effect=AssertionError("reparse codex")),
                 ):
                     third = scan_local_token_usage(
                         since_days=1,

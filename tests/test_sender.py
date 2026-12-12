@@ -8,20 +8,20 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from mogmux.cli import main
-from mogmux.sender import resolve_target_panes, send_to_pane
-from mogmux.state import save_pane_state
-from mogmux.zellij import send_keys, write_bytes, write_chars
+from panemog.cli import main
+from panemog.sender import resolve_target_panes, send_to_pane
+from panemog.state import save_pane_state
+from panemog.zellij import send_keys, write_bytes, write_chars
 
 
 class ZellijSendHelperTests(unittest.TestCase):
     def test_write_chars_command_with_and_without_session(self) -> None:
         ok_res = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
         with (
-            patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            patch("mogmux.zellij.subprocess.run", return_value=ok_res) as mock_run,
+            patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            patch("panemog.zellij.subprocess.run", return_value=ok_res) as mock_run,
         ):
-            self.assertTrue(write_chars("mogmux", "terminal_3", "/clear"))
+            self.assertTrue(write_chars("panemog", "terminal_3", "/clear"))
             self.assertTrue(write_chars(None, "terminal_4", "echo hi"))
 
         self.assertEqual(mock_run.call_count, 2)
@@ -30,7 +30,7 @@ class ZellijSendHelperTests(unittest.TestCase):
             [
                 "/usr/bin/zellij",
                 "--session",
-                "mogmux",
+                "panemog",
                 "action",
                 "write-chars",
                 "-p",
@@ -53,14 +53,14 @@ class ZellijSendHelperTests(unittest.TestCase):
     def test_send_keys_and_write_bytes_commands(self) -> None:
         ok_res = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
         with (
-            patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            patch("mogmux.zellij.subprocess.run", return_value=ok_res) as mock_run,
+            patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            patch("panemog.zellij.subprocess.run", return_value=ok_res) as mock_run,
         ):
-            self.assertTrue(send_keys("mogmux", "terminal_2", "Ctrl-c", "Enter"))
-            self.assertTrue(write_bytes("mogmux", "terminal_2", 13))
+            self.assertTrue(send_keys("panemog", "terminal_2", "Ctrl-c", "Enter"))
+            self.assertTrue(write_bytes("panemog", "terminal_2", 13))
             self.assertTrue(write_bytes(None, "terminal_2", 27, 91, 65))
-            self.assertTrue(send_keys("mogmux", "terminal_2"))
-            self.assertTrue(write_bytes("mogmux", "terminal_2"))
+            self.assertTrue(send_keys("panemog", "terminal_2"))
+            self.assertTrue(write_bytes("panemog", "terminal_2"))
 
         self.assertEqual(mock_run.call_count, 3)
         self.assertEqual(
@@ -68,7 +68,7 @@ class ZellijSendHelperTests(unittest.TestCase):
             [
                 "/usr/bin/zellij",
                 "--session",
-                "mogmux",
+                "panemog",
                 "action",
                 "send-keys",
                 "-p",
@@ -82,7 +82,7 @@ class ZellijSendHelperTests(unittest.TestCase):
             [
                 "/usr/bin/zellij",
                 "--session",
-                "mogmux",
+                "panemog",
                 "action",
                 "write",
                 "-p",
@@ -110,36 +110,36 @@ class ZellijSendHelperTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-                patch("mogmux.zellij.subprocess.run", return_value=fail_res),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+                patch("panemog.zellij.subprocess.run", return_value=fail_res),
             ):
-                self.assertFalse(write_chars("mogmux", "terminal_9", "hi"))
+                self.assertFalse(write_chars("panemog", "terminal_9", "hi"))
 
     def test_send_to_pane_with_and_without_enter(self) -> None:
         with (
-            patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-            patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+            patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+            patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
         ):
-            self.assertTrue(send_to_pane("mogmux", "terminal_3", "/clear"))
-            mock_wc.assert_called_once_with("mogmux", "terminal_3", "/clear")
-            mock_wb.assert_called_once_with("mogmux", "terminal_3", 13)
+            self.assertTrue(send_to_pane("panemog", "terminal_3", "/clear"))
+            mock_wc.assert_called_once_with("panemog", "terminal_3", "/clear")
+            mock_wb.assert_called_once_with("panemog", "terminal_3", 13)
 
         with (
-            patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-            patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+            patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+            patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
         ):
             self.assertTrue(
-                send_to_pane("mogmux", "terminal_3", "draft", press_enter=False)
+                send_to_pane("panemog", "terminal_3", "draft", press_enter=False)
             )
-            mock_wc.assert_called_once_with("mogmux", "terminal_3", "draft")
+            mock_wc.assert_called_once_with("panemog", "terminal_3", "draft")
             mock_wb.assert_not_called()
 
         with (
-            patch("mogmux.sender.write_chars", return_value=False),
-            patch("mogmux.sender.write_bytes") as mock_wb,
+            patch("panemog.sender.write_chars", return_value=False),
+            patch("panemog.sender.write_bytes") as mock_wb,
         ):
-            self.assertFalse(send_to_pane("mogmux", "terminal_3", "fail"))
+            self.assertFalse(send_to_pane("panemog", "terminal_3", "fail"))
             mock_wb.assert_not_called()
 
 
@@ -264,7 +264,7 @@ class SendCliTests(unittest.TestCase):
         {"id": 3, "is_plugin": False, "is_suppressed": False, "title": "🟠 ✓ docs cleanup"},
     ]
 
-    def _seed_states(self, tmp: str, session: str = "mogmux") -> None:
+    def _seed_states(self, tmp: str, session: str = "panemog") -> None:
         save_pane_state(
             session,
             "1",
@@ -303,25 +303,25 @@ class SendCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.sender.list_panes", return_value=self.PANES),
-                patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.sender.list_panes", return_value=self.PANES),
+                patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
                 redirect_stdout(io.StringIO()) as out,
             ):
                 self._seed_states(tmp)
-                rc = main(["send", "-s", "mogmux", "--config", missing_cfg, "2", "/clear"])
+                rc = main(["send", "-s", "panemog", "--config", missing_cfg, "2", "/clear"])
                 self.assertEqual(rc, 0)
                 self.assertIn("terminal_2", out.getvalue())
-                mock_wc.assert_called_once_with("mogmux", "terminal_2", "/clear")
-                mock_wb.assert_called_once_with("mogmux", "terminal_2", 13)
+                mock_wc.assert_called_once_with("panemog", "terminal_2", "/clear")
+                mock_wb.assert_called_once_with("panemog", "terminal_2", 13)
 
                 mock_wc.reset_mock()
                 mock_wb.reset_mock()
                 rc2 = main(
                     [
                         "-s",
-                        "mogmux",
+                        "panemog",
                         "--config",
                         missing_cfg,
                         "send",
@@ -333,27 +333,27 @@ class SendCliTests(unittest.TestCase):
                     ]
                 )
                 self.assertEqual(rc2, 0)
-                mock_wc.assert_called_once_with("mogmux", "terminal_3", "git status -s")
-                mock_wb.assert_called_once_with("mogmux", "terminal_3", 13)
+                mock_wc.assert_called_once_with("panemog", "terminal_3", "git status -s")
+                mock_wb.assert_called_once_with("panemog", "terminal_3", 13)
 
     def test_send_idle_and_status_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.sender.list_panes", return_value=self.PANES),
-                patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.sender.list_panes", return_value=self.PANES),
+                patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
                 redirect_stdout(io.StringIO()),
             ):
                 self._seed_states(tmp)
-                rc = main(["send", "-s", "mogmux", "--config", missing_cfg, "--idle", "/clear"])
+                rc = main(["send", "-s", "panemog", "--config", missing_cfg, "--idle", "/clear"])
                 self.assertEqual(rc, 0)
                 self.assertEqual(
                     [call.args for call in mock_wc.call_args_list],
                     [
-                        ("mogmux", "terminal_2", "/clear"),
-                        ("mogmux", "terminal_3", "/clear"),
+                        ("panemog", "terminal_2", "/clear"),
+                        ("panemog", "terminal_3", "/clear"),
                     ],
                 )
                 self.assertEqual(mock_wb.call_count, 2)
@@ -364,7 +364,7 @@ class SendCliTests(unittest.TestCase):
                     [
                         "send",
                         "-s",
-                        "mogmux",
+                        "panemog",
                         "--config",
                         missing_cfg,
                         "--status",
@@ -377,8 +377,8 @@ class SendCliTests(unittest.TestCase):
                 self.assertEqual(
                     [call.args for call in mock_wc.call_args_list],
                     [
-                        ("mogmux", "terminal_2", "/compact"),
-                        ("mogmux", "terminal_3", "/compact"),
+                        ("panemog", "terminal_2", "/compact"),
+                        ("panemog", "terminal_3", "/compact"),
                     ],
                 )
 
@@ -386,16 +386,16 @@ class SendCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.sender.list_panes", return_value=self.PANES),
-                patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.sender.list_panes", return_value=self.PANES),
+                patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
             ):
                 self._seed_states(tmp)
 
                 err = io.StringIO()
                 with redirect_stderr(err):
-                    rc = main(["send", "-s", "mogmux", "--config", missing_cfg, "all", "/clear"])
+                    rc = main(["send", "-s", "panemog", "--config", missing_cfg, "all", "/clear"])
                 self.assertEqual(rc, 2)
                 self.assertIn("Pass --yes to send to all 3 panes", err.getvalue())
                 mock_wc.assert_not_called()
@@ -404,7 +404,7 @@ class SendCliTests(unittest.TestCase):
                 err2 = io.StringIO()
                 with redirect_stderr(err2):
                     rc2 = main(
-                        ["send", "-s", "mogmux", "--config", missing_cfg, "--all", "-m", "/clear"]
+                        ["send", "-s", "panemog", "--config", missing_cfg, "--all", "-m", "/clear"]
                     )
                 self.assertEqual(rc2, 2)
                 self.assertIn("Pass --yes to send to all 3 panes", err2.getvalue())
@@ -416,7 +416,7 @@ class SendCliTests(unittest.TestCase):
                         [
                             "send",
                             "-s",
-                            "mogmux",
+                            "panemog",
                             "--config",
                             missing_cfg,
                             "--all",
@@ -434,7 +434,7 @@ class SendCliTests(unittest.TestCase):
                         [
                             "send",
                             "-s",
-                            "mogmux",
+                            "panemog",
                             "--config",
                             missing_cfg,
                             "all",
@@ -449,12 +449,12 @@ class SendCliTests(unittest.TestCase):
     def test_send_no_enter_exclude_self_and_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
-            env = {"MOGMUX_STATE_DIR": tmp, "ZELLIJ_PANE_ID": "2"}
+            env = {"PANEMOG_STATE_DIR": tmp, "ZELLIJ_PANE_ID": "2"}
             with (
                 patch.dict(os.environ, env, clear=False),
-                patch("mogmux.sender.list_panes", return_value=self.PANES),
-                patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+                patch("panemog.sender.list_panes", return_value=self.PANES),
+                patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
             ):
                 self._seed_states(tmp)
                 out = io.StringIO()
@@ -463,7 +463,7 @@ class SendCliTests(unittest.TestCase):
                         [
                             "send",
                             "-s",
-                            "mogmux",
+                            "panemog",
                             "--config",
                             missing_cfg,
                             "--agent",
@@ -476,11 +476,11 @@ class SendCliTests(unittest.TestCase):
                         ]
                     )
                 self.assertEqual(rc, 0)
-                mock_wc.assert_called_once_with("mogmux", "terminal_3", "partial input")
+                mock_wc.assert_called_once_with("panemog", "terminal_3", "partial input")
                 mock_wb.assert_not_called()
 
                 payload = json.loads(out.getvalue())
-                self.assertEqual(payload["session"], "mogmux")
+                self.assertEqual(payload["session"], "panemog")
                 self.assertFalse(payload["dry_run"])
                 self.assertFalse(payload["press_enter"])
                 self.assertEqual(payload["text"], "partial input")
@@ -493,8 +493,8 @@ class SendCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.sender.list_panes", return_value=self.PANES),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.sender.list_panes", return_value=self.PANES),
                 redirect_stderr(io.StringIO()),
             ):
                 self.assertEqual(main(["send", "3"]), 2)
@@ -503,17 +503,17 @@ class SendCliTests(unittest.TestCase):
                     main(["send", "--idle", "--status", "working", "-m", "hi"]), 2
                 )
                 self.assertEqual(
-                    main(["send", "-s", "mogmux", "--config", missing_cfg, "99", "hi"]), 1
+                    main(["send", "-s", "panemog", "--config", missing_cfg, "99", "hi"]), 1
                 )
 
     def test_send_title_substring_text_flag_dry_run_json_and_partial_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.sender.list_panes", return_value=self.PANES),
-                patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.sender.list_panes", return_value=self.PANES),
+                patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
             ):
                 self._seed_states(tmp)
                 with redirect_stdout(io.StringIO()):
@@ -521,7 +521,7 @@ class SendCliTests(unittest.TestCase):
                         [
                             "send",
                             "-s",
-                            "mogmux",
+                            "panemog",
                             "--config",
                             missing_cfg,
                             "stripe",
@@ -530,8 +530,8 @@ class SendCliTests(unittest.TestCase):
                         ]
                     )
                 self.assertEqual(rc, 0)
-                mock_wc.assert_called_once_with("mogmux", "terminal_1", "run pytest")
-                mock_wb.assert_called_once_with("mogmux", "terminal_1", 13)
+                mock_wc.assert_called_once_with("panemog", "terminal_1", "run pytest")
+                mock_wb.assert_called_once_with("panemog", "terminal_1", 13)
 
                 mock_wc.reset_mock()
                 mock_wb.reset_mock()
@@ -541,7 +541,7 @@ class SendCliTests(unittest.TestCase):
                         [
                             "send",
                             "-s",
-                            "mogmux",
+                            "panemog",
                             "--config",
                             missing_cfg,
                             "--idle",
@@ -565,26 +565,26 @@ class SendCliTests(unittest.TestCase):
                 self.assertTrue(all(not p["sent"] and p["ok"] for p in dry_payload["panes"]))
 
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.sender.list_panes", return_value=self.PANES),
-                patch("mogmux.sender.write_chars", side_effect=[True, False]),
-                patch("mogmux.sender.write_bytes", return_value=True),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.sender.list_panes", return_value=self.PANES),
+                patch("panemog.sender.write_chars", side_effect=[True, False]),
+                patch("panemog.sender.write_bytes", return_value=True),
                 redirect_stdout(io.StringIO()),
                 redirect_stderr(io.StringIO()) as err,
             ):
                 rc_fail = main(
-                    ["send", "-s", "mogmux", "--config", missing_cfg, "--idle", "/clear"]
+                    ["send", "-s", "panemog", "--config", missing_cfg, "--idle", "/clear"]
                 )
                 self.assertEqual(rc_fail, 1)
                 self.assertIn("terminal_3", err.getvalue())
 
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                patch("mogmux.sender.list_panes", side_effect=RuntimeError("zellij binary not found")),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                patch("panemog.sender.list_panes", side_effect=RuntimeError("zellij binary not found")),
                 redirect_stderr(io.StringIO()) as err,
             ):
                 rc_missing = main(
-                    ["send", "-s", "mogmux", "--config", missing_cfg, "1", "hi"]
+                    ["send", "-s", "panemog", "--config", missing_cfg, "1", "hi"]
                 )
                 self.assertEqual(rc_missing, 1)
                 self.assertIn("zellij binary not found", err.getvalue())

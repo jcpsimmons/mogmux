@@ -8,8 +8,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from mogmux.config import load_config
-from mogmux.snapshots import (
+from panemog.config import load_config
+from panemog.snapshots import (
     build_restore_kdl,
     capture_snapshot,
     checkpoint_session,
@@ -19,17 +19,17 @@ from mogmux.snapshots import (
     load_snapshot,
     snapshots_dir,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 def _cfg() -> dict:
-    return load_config(Path("/nonexistent/mogmux-config.toml"))
+    return load_config(Path("/nonexistent/panemog-config.toml"))
 
 
 class SnapshotsDirTests(unittest.TestCase):
     def test_snapshots_dir_sanitizes_session_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 self.assertEqual(
                     snapshots_dir("work-1"),
                     Path(tmp) / "snapshots" / "work-1",
@@ -51,7 +51,7 @@ class SnapshotsDirTests(unittest.TestCase):
 class CaptureAndRetentionTests(unittest.TestCase):
     def test_capture_snapshot_collects_panes_state_and_row_grouping(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 save_pane_state(
                     "work",
                     "terminal_1",
@@ -151,7 +151,7 @@ class CaptureAndRetentionTests(unittest.TestCase):
                     },
                 ]
 
-                with patch("mogmux.snapshots.list_panes", return_value=panes):
+                with patch("panemog.snapshots.list_panes", return_value=panes):
                     snap = capture_snapshot("work", _cfg(), now=1700000000.0)
 
                 self.assertEqual(snap["session"], "work")
@@ -192,7 +192,7 @@ class CaptureAndRetentionTests(unittest.TestCase):
 
     def test_rolling_10_snapshot_retention_and_same_timestamp_collisions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 panes = [
                     {
                         "id": 1,
@@ -203,7 +203,7 @@ class CaptureAndRetentionTests(unittest.TestCase):
                     }
                 ]
                 captured_ids: list[str] = []
-                with patch("mogmux.snapshots.list_panes", return_value=panes):
+                with patch("panemog.snapshots.list_panes", return_value=panes):
                     for i in range(15):
                         save_pane_state(
                             "roll",
@@ -247,7 +247,7 @@ class CaptureAndRetentionTests(unittest.TestCase):
 
     def test_empty_panes_does_not_clobber_existing_latest_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 panes = [
                     {
                         "id": 1,
@@ -257,11 +257,11 @@ class CaptureAndRetentionTests(unittest.TestCase):
                         "terminal_command": "mog _pane --agent claude --slot 1 --cwd /tmp/a",
                     }
                 ]
-                with patch("mogmux.snapshots.list_panes", return_value=panes):
+                with patch("panemog.snapshots.list_panes", return_value=panes):
                     first = capture_snapshot("keep", _cfg(), now=1000.0)
 
                 with patch(
-                    "mogmux.snapshots.list_panes",
+                    "panemog.snapshots.list_panes",
                     return_value=[{"id": 99, "is_plugin": True}],
                 ):
                     empty = capture_snapshot("keep", _cfg(), now=1060.0)
@@ -275,7 +275,7 @@ class CaptureAndRetentionTests(unittest.TestCase):
 class CheckpointAndLoadEdgeTests(unittest.TestCase):
     def test_checkpoint_session_throttling_and_empty_pane_skip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 cfg = _cfg()
                 panes = [
                     {
@@ -288,35 +288,35 @@ class CheckpointAndLoadEdgeTests(unittest.TestCase):
                 ]
 
                 # No live panes -> returns False without writing.
-                with patch("mogmux.snapshots.list_panes", return_value=[]):
-                    self.assertFalse(checkpoint_session("mogmux", cfg, min_interval=60.0, now=1000.0))
-                self.assertIsNone(load_snapshot("mogmux"))
+                with patch("panemog.snapshots.list_panes", return_value=[]):
+                    self.assertFalse(checkpoint_session("panemog", cfg, min_interval=60.0, now=1000.0))
+                self.assertIsNone(load_snapshot("panemog"))
 
                 # First checkpoint with live panes -> True.
-                with patch("mogmux.snapshots.list_panes", return_value=panes) as mock_lp:
-                    self.assertTrue(checkpoint_session("mogmux", cfg, min_interval=60.0, now=1000.0))
+                with patch("panemog.snapshots.list_panes", return_value=panes) as mock_lp:
+                    self.assertTrue(checkpoint_session("panemog", cfg, min_interval=60.0, now=1000.0))
                     self.assertEqual(mock_lp.call_count, 1)
 
                 # Within min_interval -> skipped without even querying list_panes.
-                with patch("mogmux.snapshots.list_panes", side_effect=AssertionError("should not query")):
-                    self.assertFalse(checkpoint_session("mogmux", cfg, min_interval=60.0, now=1030.0))
-                    self.assertFalse(checkpoint_session("mogmux", cfg, min_interval=60.0, now=1059.9))
+                with patch("panemog.snapshots.list_panes", side_effect=AssertionError("should not query")):
+                    self.assertFalse(checkpoint_session("panemog", cfg, min_interval=60.0, now=1030.0))
+                    self.assertFalse(checkpoint_session("panemog", cfg, min_interval=60.0, now=1059.9))
 
                 # At interval boundary -> captures new checkpoint.
-                with patch("mogmux.snapshots.list_panes", return_value=panes) as mock_lp:
-                    self.assertTrue(checkpoint_session("mogmux", cfg, min_interval=60.0, now=1060.0))
+                with patch("panemog.snapshots.list_panes", return_value=panes) as mock_lp:
+                    self.assertTrue(checkpoint_session("panemog", cfg, min_interval=60.0, now=1060.0))
                     self.assertEqual(mock_lp.call_count, 1)
 
                 # RuntimeError from missing zellij binary is swallowed safely.
                 with patch(
-                    "mogmux.snapshots.list_panes",
+                    "panemog.snapshots.list_panes",
                     side_effect=RuntimeError("zellij binary not found"),
                 ):
-                    self.assertFalse(checkpoint_session("mogmux", cfg, min_interval=60.0, now=2000.0))
+                    self.assertFalse(checkpoint_session("panemog", cfg, min_interval=60.0, now=2000.0))
 
     def test_load_and_list_missing_corrupt_and_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 self.assertIsNone(load_snapshot("missing"))
                 self.assertEqual(list_snapshots("missing"), [])
 
@@ -467,8 +467,8 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
             ]
 
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}),
-                patch("mogmux.snapshots.list_panes", return_value=panes),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}),
+                patch("panemog.snapshots.list_panes", return_value=panes),
             ):
                 save_pane_state(
                     "work",
@@ -532,8 +532,8 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
             # Empty live panes returns 1 cleanly
             err = io.StringIO()
             with (
-                patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}),
-                patch("mogmux.snapshots.list_panes", return_value=[]),
+                patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}),
+                patch("panemog.snapshots.list_panes", return_value=[]),
                 redirect_stderr(err),
             ):
                 rc = cmd_save(argparse.Namespace(session="work", config=str(cfg_path)))
@@ -545,7 +545,7 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
             cfg_path = Path(tmp) / "config.toml"
             cfg_path.write_text('[grid]\nsession = "work"\n', encoding="utf-8")
 
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 # Missing snapshot returns 1
                 err = io.StringIO()
                 with redirect_stderr(err):
@@ -601,7 +601,7 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                     {"id": 1, "is_plugin": False, "pane_x": 0, "pane_y": 0},
                     {"id": 2, "is_plugin": False, "pane_x": 80, "pane_y": 0},
                 ]
-                with patch("mogmux.snapshots.list_panes", return_value=panes):
+                with patch("panemog.snapshots.list_panes", return_value=panes):
                     snap = capture_snapshot("work", load_config(cfg_path), now=1700000500.0)
 
                 # Dry-run defaults to resume=True even when separate store_true flags are both False.
@@ -660,7 +660,7 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
             cfg_path = Path(tmp) / "config.toml"
             cfg_path.write_text('[grid]\nsession = "work"\n', encoding="utf-8")
 
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 save_pane_state(
                     "work",
                     "terminal_1",
@@ -674,7 +674,7 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                     },
                 )
                 with patch(
-                    "mogmux.snapshots.list_panes",
+                    "panemog.snapshots.list_panes",
                     return_value=[{"id": 1, "is_plugin": False, "pane_x": 0, "pane_y": 0}],
                 ):
                     capture_snapshot("work", load_config(cfg_path), now=1700000900.0)
@@ -682,8 +682,8 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                 # Active session blocks restore unless --fresh is given.
                 err = io.StringIO()
                 with (
-                    patch("mogmux.snapshots.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.snapshots.list_sessions", return_value=[("work", False)]),
+                    patch("panemog.snapshots.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.snapshots.list_sessions", return_value=[("work", False)]),
                     redirect_stderr(err),
                 ):
                     rc = cmd_restore(argparse.Namespace(session="work", config=str(cfg_path)))
@@ -694,10 +694,10 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                 mock_exec = MagicMock()
                 mock_del = MagicMock(return_value=True)
                 with (
-                    patch("mogmux.snapshots.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.snapshots.list_sessions", return_value=[("work", True)]),
-                    patch("mogmux.snapshots.delete_session", mock_del),
-                    patch("mogmux.snapshots.os.execvp", mock_exec),
+                    patch("panemog.snapshots.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.snapshots.list_sessions", return_value=[("work", True)]),
+                    patch("panemog.snapshots.delete_session", mock_del),
+                    patch("panemog.snapshots.os.execvp", mock_exec),
                 ):
                     rc = cmd_restore(argparse.Namespace(session="work", config=str(cfg_path)))
                 self.assertEqual(rc, 0)
@@ -718,11 +718,11 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                 mock_run = MagicMock()
                 with (
                     patch.dict(os.environ, {"ZELLIJ_SESSION_NAME": "other"}, clear=False),
-                    patch("mogmux.snapshots.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.snapshots.list_sessions", return_value=[("work", False)]),
-                    patch("mogmux.snapshots.subprocess.run", mock_run),
-                    patch("mogmux.snapshots.delete_session", mock_del2),
-                    patch("mogmux.snapshots.os.execvp", mock_exec2),
+                    patch("panemog.snapshots.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.snapshots.list_sessions", return_value=[("work", False)]),
+                    patch("panemog.snapshots.subprocess.run", mock_run),
+                    patch("panemog.snapshots.delete_session", mock_del2),
+                    patch("panemog.snapshots.os.execvp", mock_exec2),
                 ):
                     rc = cmd_restore(
                         argparse.Namespace(session="work", config=str(cfg_path), fresh=True)
@@ -737,8 +737,8 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                 err_self = io.StringIO()
                 with (
                     patch.dict(os.environ, {"ZELLIJ_SESSION_NAME": "work"}, clear=False),
-                    patch("mogmux.snapshots.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                    patch("mogmux.snapshots.list_sessions", return_value=[("work", False)]),
+                    patch("panemog.snapshots.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                    patch("panemog.snapshots.list_sessions", return_value=[("work", False)]),
                     redirect_stderr(err_self),
                 ):
                     rc = cmd_restore(
@@ -750,7 +750,7 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                 # Missing zellij binary reports error cleanly.
                 err_zj = io.StringIO()
                 with (
-                    patch("mogmux.snapshots.check_zellij", side_effect=RuntimeError("zellij missing")),
+                    patch("panemog.snapshots.check_zellij", side_effect=RuntimeError("zellij missing")),
                     redirect_stderr(err_zj),
                 ):
                     rc = cmd_restore(argparse.Namespace(session="work", config=str(cfg_path)))
@@ -762,7 +762,7 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
             cfg_path = Path(tmp) / "config.toml"
             cfg_path.write_text('[grid]\nsession = "work"\ncompact_bar = false\nframe_style = "titles"\n', encoding="utf-8")
 
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 save_pane_state(
                     "work",
                     "terminal_1",
@@ -776,7 +776,7 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                     },
                 )
                 with patch(
-                    "mogmux.snapshots.list_panes",
+                    "panemog.snapshots.list_panes",
                     return_value=[{"id": 1, "is_plugin": False, "pane_x": 0, "pane_y": 0}],
                 ):
                     old_snap = capture_snapshot("work", load_config(cfg_path), now=1700000100.0)
@@ -794,7 +794,7 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
                     },
                 )
                 with patch(
-                    "mogmux.snapshots.list_panes",
+                    "panemog.snapshots.list_panes",
                     return_value=[{"id": 1, "is_plugin": False, "pane_x": 0, "pane_y": 0}],
                 ):
                     capture_snapshot("work", load_config(cfg_path), now=1700000200.0)
@@ -838,9 +838,9 @@ class CmdSaveAndRestoreTests(unittest.TestCase):
 
         # Clock skew backward & min_interval=0.0 in checkpoint_session
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 panes = [{"id": 1, "is_plugin": False, "pane_x": 0, "pane_y": 0}]
-                with patch("mogmux.snapshots.list_panes", return_value=panes):
+                with patch("panemog.snapshots.list_panes", return_value=panes):
                     self.assertTrue(checkpoint_session("skew", cfg, min_interval=60.0, now=1000.0))
                     # Backward clock skew does not lock out checkpoints
                     self.assertTrue(checkpoint_session("skew", cfg, min_interval=60.0, now=900.0))

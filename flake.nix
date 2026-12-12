@@ -19,9 +19,9 @@
     {
       packages = forAllSystems (pkgs:
         let
-          mogmux = pkgs.python3Packages.buildPythonApplication {
-            pname = "mogmux";
-            version = "0.6.0";
+          panemog = pkgs.python3Packages.buildPythonApplication {
+            pname = "panemog";
+            version = "0.7.0";
             pyproject = true;
 
             src = self;
@@ -43,7 +43,7 @@
             ];
 
             preCheck = ''
-              export MOGMUX_STATE_DIR="$(mktemp -d)"
+              export PANEMOG_STATE_DIR="$(mktemp -d)"
             '';
 
             unittestFlags = [
@@ -51,7 +51,7 @@
               "tests"
             ];
 
-            pythonImportsCheck = [ "mogmux" ];
+            pythonImportsCheck = [ "panemog" ];
 
             postInstall = pkgs.lib.optionalString
               (pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) ''
@@ -61,7 +61,7 @@
 
             meta = with pkgs.lib; {
               description = "Configurable multi-agent Zellij workspace with live task titles and floating mission control";
-              homepage = "https://github.com/jcpsimmons/mogmux";
+              homepage = "https://github.com/jcpsimmons/panemog";
               license = licenses.mit;
               mainProgram = "mog";
               platforms = platforms.unix;
@@ -69,15 +69,15 @@
           };
         in
         {
-          inherit mogmux;
-          default = mogmux;
+          inherit panemog;
+          default = panemog;
         });
 
       apps = forAllSystems (pkgs: {
         default = {
           type = "app";
           program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/mog";
-          meta.description = "Launch or manage the mogmux multi-agent Zellij grid";
+          meta.description = "Launch or manage the panemog multi-agent Zellij grid";
         };
       });
 

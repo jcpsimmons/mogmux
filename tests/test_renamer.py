@@ -7,13 +7,13 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import load_config
-from mogmux.hooks import _should_spawn_worker, handle_hook
-from mogmux.renamer import lock_pane_title, unlock_pane_title
-from mogmux.state import load_pane_state, save_pane_state
-from mogmux.summarizer import run_worker
-from mogmux.watcher import apply_agy_clear_entry
+from panemog.cli import main
+from panemog.config import load_config
+from panemog.hooks import _should_spawn_worker, handle_hook
+from panemog.renamer import lock_pane_title, unlock_pane_title
+from panemog.state import load_pane_state, save_pane_state
+from panemog.summarizer import run_worker
+from panemog.watcher import apply_agy_clear_entry
 
 
 class RenamerTests(unittest.TestCase):
@@ -21,51 +21,51 @@ class RenamerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.renamer.apply_pane_appearance") as mock_apply,
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.renamer.apply_pane_appearance") as mock_apply,
             ):
                 with self.assertRaises(ValueError):
-                    lock_pane_title(cfg, "mogmux", "5", "   ")
+                    lock_pane_title(cfg, "panemog", "5", "   ")
 
-                st = lock_pane_title(cfg, "mogmux", "5", "  deploy hotfix  ")
+                st = lock_pane_title(cfg, "panemog", "5", "  deploy hotfix  ")
                 self.assertEqual(st["pane_id"], "5")
-                self.assertEqual(st["session"], "mogmux")
+                self.assertEqual(st["session"], "panemog")
                 self.assertEqual(st["agent"], "agy")
                 self.assertEqual(st["status"], "idle")
                 self.assertEqual(st["title"], "deploy hotfix")
                 self.assertEqual(st["title_source"], "manual")
                 self.assertTrue(st["title_locked"])
                 mock_apply.assert_called_once_with(
-                    cfg, "mogmux", "5", "agy", "idle", "deploy hotfix"
+                    cfg, "panemog", "5", "agy", "idle", "deploy hotfix"
                 )
 
-                loaded = load_pane_state("mogmux", "5")
+                loaded = load_pane_state("panemog", "5")
                 self.assertTrue(loaded["title_locked"])
                 self.assertEqual(loaded["title"], "deploy hotfix")
 
-                unlocked = unlock_pane_title(cfg, "mogmux", "5")
+                unlocked = unlock_pane_title(cfg, "panemog", "5")
                 self.assertFalse(unlocked["title_locked"])
                 self.assertEqual(unlocked["title_source"], "default")
                 self.assertEqual(unlocked["title"], "deploy hotfix")
 
-                reloaded = load_pane_state("mogmux", "5")
+                reloaded = load_pane_state("panemog", "5")
                 self.assertFalse(reloaded["title_locked"])
                 self.assertEqual(reloaded["title_source"], "default")
 
                 # Missing pane returns empty dict without creating state.
-                self.assertEqual(unlock_pane_title(cfg, "mogmux", "999"), {})
-                self.assertEqual(load_pane_state("mogmux", "999"), {})
+                self.assertEqual(unlock_pane_title(cfg, "panemog", "999"), {})
+                self.assertEqual(load_pane_state("panemog", "999"), {})
 
     def test_lock_preserves_existing_state_and_unlock_keeps_non_manual_source(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "8",
                     {
                         "pane_id": "8",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "session_id": "sid-8",
                         "title": "old llm title",
@@ -75,8 +75,8 @@ class RenamerTests(unittest.TestCase):
                         "history": ["first prompt"],
                     },
                 )
-                with mock.patch("mogmux.renamer.apply_pane_appearance") as mock_apply:
-                    st = lock_pane_title(cfg, "mogmux", "8", "auth refactor")
+                with mock.patch("panemog.renamer.apply_pane_appearance") as mock_apply:
+                    st = lock_pane_title(cfg, "panemog", "8", "auth refactor")
                 self.assertEqual(st["agent"], "claude")
                 self.assertEqual(st["status"], "working")
                 self.assertEqual(st["session_id"], "sid-8")
@@ -86,16 +86,16 @@ class RenamerTests(unittest.TestCase):
                 self.assertEqual(st["title_source"], "manual")
                 self.assertTrue(st["title_locked"])
                 mock_apply.assert_called_once_with(
-                    cfg, "mogmux", "8", "claude", "working", "auth refactor"
+                    cfg, "panemog", "8", "claude", "working", "auth refactor"
                 )
 
                 # Unlocking a state whose source was 'llm' preserves 'llm'.
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "9",
                     {
                         "pane_id": "9",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "title": "llm title",
                         "title_source": "llm",
@@ -103,7 +103,7 @@ class RenamerTests(unittest.TestCase):
                         "status": "idle",
                     },
                 )
-                st9 = unlock_pane_title(cfg, "mogmux", "9")
+                st9 = unlock_pane_title(cfg, "panemog", "9")
                 self.assertFalse(st9["title_locked"])
                 self.assertEqual(st9["title_source"], "llm")
 
@@ -115,13 +115,13 @@ class RenamerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "3",
                 "ZELLIJ_SESSION_NAME": "env-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.renamer.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.renamer.apply_pane_appearance") as mock_apply,
             ):
                 # Multi-word rename using env vars
                 out = io.StringIO()
@@ -178,7 +178,7 @@ class RenamerTests(unittest.TestCase):
                 self.assertFalse(load_pane_state("env-grid", "3")["title_locked"])
 
                 # `--config` after `rename` resolves default session from config when env unset
-                env_no_sess = {"MOGMUX_STATE_DIR": tmp, "ZELLIJ_PANE_ID": "5"}
+                env_no_sess = {"PANEMOG_STATE_DIR": tmp, "ZELLIJ_PANE_ID": "5"}
                 with (
                     mock.patch.dict(os.environ, env_no_sess, clear=True),
                     redirect_stdout(io.StringIO()),
@@ -198,7 +198,7 @@ class RenamerTests(unittest.TestCase):
     def test_cli_fallback_to_focused_pane_when_env_unset(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             clean_env = os.environ.copy()
-            clean_env["MOGMUX_STATE_DIR"] = tmp
+            clean_env["PANEMOG_STATE_DIR"] = tmp
             clean_env.pop("ZELLIJ_PANE_ID", None)
             clean_env.pop("ZELLIJ_SESSION_NAME", None)
 
@@ -215,12 +215,12 @@ class RenamerTests(unittest.TestCase):
             ]
             with (
                 mock.patch.dict(os.environ, clean_env, clear=True),
-                mock.patch("mogmux.renamer.list_panes", return_value=panes),
-                mock.patch("mogmux.renamer.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.renamer.list_panes", return_value=panes),
+                mock.patch("panemog.renamer.apply_pane_appearance") as mock_apply,
                 redirect_stdout(io.StringIO()),
             ):
-                rc = main(["rename", "-s", "mogmux", "focused task"])
-                st = load_pane_state("mogmux", "2")
+                rc = main(["rename", "-s", "panemog", "focused task"])
+                st = load_pane_state("panemog", "2")
 
             self.assertEqual(rc, 0)
             self.assertEqual(st["agent"], "claude")
@@ -231,11 +231,11 @@ class RenamerTests(unittest.TestCase):
             # Also resolves existing `terminal_<id>` state file when list_panes gives numeric id
             with mock.patch.dict(os.environ, clean_env, clear=True):
                 save_pane_state(
-                    "mogmux-term",
+                    "panemog-term",
                     "terminal_2",
                     {
                         "pane_id": "terminal_2",
-                        "session": "mogmux-term",
+                        "session": "panemog-term",
                         "agent": "agy",
                         "status": "working",
                         "title": "old",
@@ -243,13 +243,13 @@ class RenamerTests(unittest.TestCase):
                     },
                 )
                 with (
-                    mock.patch("mogmux.renamer.list_panes", return_value=panes),
-                    mock.patch("mogmux.renamer.apply_pane_appearance"),
+                    mock.patch("panemog.renamer.list_panes", return_value=panes),
+                    mock.patch("panemog.renamer.apply_pane_appearance"),
                     redirect_stdout(io.StringIO()),
                 ):
-                    rc_term = main(["pin", "-s", "mogmux-term", "kept key"])
+                    rc_term = main(["pin", "-s", "panemog-term", "kept key"])
                 self.assertEqual(rc_term, 0)
-                st_term = load_pane_state("mogmux-term", "terminal_2")
+                st_term = load_pane_state("panemog-term", "terminal_2")
                 self.assertEqual(st_term["title"], "kept key")
                 self.assertTrue(st_term["title_locked"])
 
@@ -258,12 +258,12 @@ class RenamerTests(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, clean_env, clear=True),
                 mock.patch(
-                    "mogmux.renamer.list_panes",
+                    "panemog.renamer.list_panes",
                     return_value=[{"id": 0, "is_plugin": True, "is_focused": True}],
                 ),
                 redirect_stderr(err),
             ):
-                rc_err = main(["rename", "-s", "mogmux", "orphan"])
+                rc_err = main(["rename", "-s", "panemog", "orphan"])
             self.assertEqual(rc_err, 1)
             self.assertIn("Could not find a focused pane", err.getvalue())
 
@@ -271,17 +271,17 @@ class RenamerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "12",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.renamer.apply_pane_appearance"),
-                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
-                mock.patch("mogmux.hooks._spawn_worker") as mock_spawn,
-                mock.patch("mogmux.hooks._spawn_flasher"),
-                mock.patch("mogmux.hooks.pane_focus_state", return_value="unfocused"),
+                mock.patch("panemog.renamer.apply_pane_appearance"),
+                mock.patch("panemog.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.hooks._spawn_worker") as mock_spawn,
+                mock.patch("panemog.hooks._spawn_flasher"),
+                mock.patch("panemog.hooks.pane_focus_state", return_value="unfocused"),
             ):
                 save_pane_state(
                     "test-grid",
@@ -354,19 +354,19 @@ class RenamerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "7",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.renamer.apply_pane_appearance"),
-                mock.patch("mogmux.hooks.apply_pane_appearance") as mock_apply,
-                mock.patch("mogmux.hooks._spawn_worker") as mock_spawn,
-                mock.patch("mogmux.hooks._spawn_flasher"),
-                mock.patch("mogmux.hooks._ensure_watcher"),
-                mock.patch("mogmux.hooks.pane_focus_state", return_value="unfocused"),
-                mock.patch("mogmux.hooks._agy_db_title", return_value="db summary"),
+                mock.patch("panemog.renamer.apply_pane_appearance"),
+                mock.patch("panemog.hooks.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.hooks._spawn_worker") as mock_spawn,
+                mock.patch("panemog.hooks._spawn_flasher"),
+                mock.patch("panemog.hooks._ensure_watcher"),
+                mock.patch("panemog.hooks.pane_focus_state", return_value="unfocused"),
+                mock.patch("panemog.hooks._agy_db_title", return_value="db summary"),
                 redirect_stdout(io.StringIO()),
             ):
                 # Lock BEFORE any agy hook fires (session_id is still empty)
@@ -420,14 +420,14 @@ class RenamerTests(unittest.TestCase):
     def test_summarizer_run_worker_aborts_when_locked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # Case 1: locked before worker starts
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "10",
                     {
                         "pane_id": "10",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "session_id": "s10",
                         "title": "pinned title",
@@ -445,24 +445,24 @@ class RenamerTests(unittest.TestCase):
                     },
                 )
                 with (
-                    mock.patch("mogmux.summarizer.summarize_with_providers") as mock_sum,
-                    mock.patch("mogmux.summarizer.apply_pane_appearance") as mock_apply,
+                    mock.patch("panemog.summarizer.summarize_with_providers") as mock_sum,
+                    mock.patch("panemog.summarizer.apply_pane_appearance") as mock_apply,
                 ):
-                    run_worker("mogmux", "10", config_override=str(Path(tmp) / "missing.toml"))
+                    run_worker("panemog", "10", config_override=str(Path(tmp) / "missing.toml"))
                 mock_sum.assert_not_called()
                 mock_apply.assert_not_called()
-                st10 = load_pane_state("mogmux", "10")
+                st10 = load_pane_state("panemog", "10")
                 self.assertEqual(st10["title"], "pinned title")
                 self.assertIsNone(st10["job"])
                 self.assertNotIn("busy", st10)
 
                 # Case 2: locked while summarize_with_providers is in flight
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "11",
                     {
                         "pane_id": "11",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "session_id": "s11",
                         "title": "agy · repo",
@@ -480,21 +480,21 @@ class RenamerTests(unittest.TestCase):
                 )
 
                 def lock_during_summarize(**_kwargs: object) -> tuple[str, str]:
-                    with mock.patch("mogmux.renamer.apply_pane_appearance"):
-                        lock_pane_title(cfg, "mogmux", "11", "user override")
+                    with mock.patch("panemog.renamer.apply_pane_appearance"):
+                        lock_pane_title(cfg, "panemog", "11", "user override")
                     return "billing retry queue", "llm"
 
                 with (
                     mock.patch(
-                        "mogmux.summarizer.summarize_with_providers",
+                        "panemog.summarizer.summarize_with_providers",
                         side_effect=lock_during_summarize,
                     ),
-                    mock.patch("mogmux.summarizer.apply_pane_appearance") as mock_apply2,
+                    mock.patch("panemog.summarizer.apply_pane_appearance") as mock_apply2,
                 ):
-                    run_worker("mogmux", "11", config_override=str(Path(tmp) / "missing.toml"))
+                    run_worker("panemog", "11", config_override=str(Path(tmp) / "missing.toml"))
 
                 mock_apply2.assert_not_called()
-                st11 = load_pane_state("mogmux", "11")
+                st11 = load_pane_state("panemog", "11")
                 self.assertEqual(st11["title"], "user override")
                 self.assertEqual(st11["title_source"], "manual")
                 self.assertTrue(st11["title_locked"])
@@ -505,17 +505,17 @@ class RenamerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "14",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.renamer.apply_pane_appearance"),
-                mock.patch("mogmux.watcher.apply_pane_appearance"),
-                mock.patch("mogmux.hooks.apply_pane_appearance"),
-                mock.patch("mogmux.hooks._spawn_worker") as mock_spawn,
-                mock.patch("mogmux.hooks._ensure_watcher"),
+                mock.patch("panemog.renamer.apply_pane_appearance"),
+                mock.patch("panemog.watcher.apply_pane_appearance"),
+                mock.patch("panemog.hooks.apply_pane_appearance"),
+                mock.patch("panemog.hooks._spawn_worker") as mock_spawn,
+                mock.patch("panemog.hooks._ensure_watcher"),
                 redirect_stdout(io.StringIO()),
             ):
                 # 1) Claude /clear via UserPromptSubmit unlocks and next prompt spawns worker

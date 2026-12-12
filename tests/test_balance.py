@@ -3,8 +3,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
-from mogmux.cli import _inspect_active_tab, main
-from mogmux.layout import (
+from panemog.cli import _inspect_active_tab, main
+from panemog.layout import (
     balanced_row_counts,
     generate_balance_layout_kdl,
     parse_terminal_command,
@@ -54,10 +54,10 @@ class BalanceLayoutTests(unittest.TestCase):
         self.assertIsNone(parse_terminal_command("   "))
         self.assertEqual(
             parse_terminal_command(
-                "/usr/local/bin/mogmux _pane --agent agy --slot 1 --cwd /tmp/My Project --frame-style full"
+                "/usr/local/bin/panemog _pane --agent agy --slot 1 --cwd /tmp/My Project --frame-style full"
             ),
             (
-                "/usr/local/bin/mogmux",
+                "/usr/local/bin/panemog",
                 [
                     "_pane",
                     "--agent",
@@ -248,10 +248,10 @@ class BalanceCliTests(unittest.TestCase):
 
     def test_inspect_active_tab_sorts_and_filters(self) -> None:
         with (
-            patch("mogmux.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
-            patch("mogmux.cli.list_panes", return_value=self.SAMPLE_PANES),
+            patch("panemog.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
+            patch("panemog.cli.list_panes", return_value=self.SAMPLE_PANES),
         ):
-            terminals, count, top_bars, bottom_bars, tab_id = _inspect_active_tab("mogmux")
+            terminals, count, top_bars, bottom_bars, tab_id = _inspect_active_tab("panemog")
         self.assertEqual(count, 5)
         self.assertEqual(tab_id, 0)
         self.assertEqual([p["id"] for p in terminals], [0, 1, 3, 2, 4])
@@ -261,21 +261,21 @@ class BalanceCliTests(unittest.TestCase):
     def test_cmd_balance_applies_2_plus_3_grid_matching_commands_and_focus(self) -> None:
         buf = io.StringIO()
         with (
-            patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.45.1")),
-            patch("mogmux.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
-            patch("mogmux.cli.list_panes", return_value=self.SAMPLE_PANES),
-            patch("mogmux.cli.override_layout", return_value=(True, "")) as mock_override,
-            patch("mogmux.cli.close_pane") as mock_close,
-            patch("mogmux.cli.focus_pane_id") as mock_focus,
+            patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.45.1")),
+            patch("panemog.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
+            patch("panemog.cli.list_panes", return_value=self.SAMPLE_PANES),
+            patch("panemog.cli.override_layout", return_value=(True, "")) as mock_override,
+            patch("panemog.cli.close_pane") as mock_close,
+            patch("panemog.cli.focus_pane_id") as mock_focus,
             redirect_stdout(buf),
         ):
-            rc = main(["-s", "mogmux", "balance"])
+            rc = main(["-s", "panemog", "balance"])
 
         self.assertEqual(rc, 0)
         self.assertEqual(buf.getvalue().strip(), "Balanced 5 panes -> 2 + 3")
         mock_override.assert_called_once()
         args, kwargs = mock_override.call_args
-        self.assertEqual(args[0], "mogmux")
+        self.assertEqual(args[0], "panemog")
         self.assertIn('pane command="/usr/local/bin/mog"', args[1])
         self.assertIn('args "_pane" "--agent" "agy" "--slot" "1"', args[1])
         self.assertIn('plugin location="compact-bar"', args[1])
@@ -283,7 +283,7 @@ class BalanceCliTests(unittest.TestCase):
         self.assertTrue(kwargs["retain_existing_terminal_panes"])
         self.assertFalse(kwargs["retain_existing_plugin_panes"])
         mock_close.assert_not_called()
-        mock_focus.assert_called_once_with("mogmux", "terminal_0")
+        mock_focus.assert_called_once_with("panemog", "terminal_0")
 
     def test_cmd_balance_cleans_up_stray_panes(self) -> None:
         buf = io.StringIO()
@@ -298,29 +298,29 @@ class BalanceCliTests(unittest.TestCase):
             }
         ]
         with (
-            patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.45.1")),
-            patch("mogmux.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
-            patch("mogmux.cli.list_panes", side_effect=[self.SAMPLE_PANES, after_with_stray]),
-            patch("mogmux.cli.override_layout", return_value=(True, "")),
-            patch("mogmux.cli.close_pane") as mock_close,
-            patch("mogmux.cli.focus_pane_id"),
+            patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.45.1")),
+            patch("panemog.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
+            patch("panemog.cli.list_panes", side_effect=[self.SAMPLE_PANES, after_with_stray]),
+            patch("panemog.cli.override_layout", return_value=(True, "")),
+            patch("panemog.cli.close_pane") as mock_close,
+            patch("panemog.cli.focus_pane_id"),
             redirect_stdout(buf),
         ):
-            rc = main(["balance", "-s", "mogmux"])
+            rc = main(["balance", "-s", "panemog"])
 
         self.assertEqual(rc, 0)
-        mock_close.assert_called_once_with("mogmux", "terminal_99")
+        mock_close.assert_called_once_with("panemog", "terminal_99")
 
     def test_cmd_balance_dry_run_and_cols_flag(self) -> None:
         buf = io.StringIO()
         with (
-            patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.45.1")),
-            patch("mogmux.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
-            patch("mogmux.cli.list_panes", return_value=self.SAMPLE_PANES),
-            patch("mogmux.cli.override_layout") as mock_override,
+            patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.45.1")),
+            patch("panemog.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
+            patch("panemog.cli.list_panes", return_value=self.SAMPLE_PANES),
+            patch("panemog.cli.override_layout") as mock_override,
             redirect_stdout(buf),
         ):
-            rc = main(["balance", "-s", "mogmux", "--cols", "1", "--dry-run"])
+            rc = main(["balance", "-s", "panemog", "--cols", "1", "--dry-run"])
 
         self.assertEqual(rc, 0)
         mock_override.assert_not_called()
@@ -330,9 +330,9 @@ class BalanceCliTests(unittest.TestCase):
     def test_cmd_balance_no_panes_returns_error(self) -> None:
         err = io.StringIO()
         with (
-            patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.45.1")),
-            patch("mogmux.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
-            patch("mogmux.cli.list_panes", return_value=[]),
+            patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "zellij 0.45.1")),
+            patch("panemog.cli.current_tab_info", return_value={"tab_id": 0, "position": 0}),
+            patch("panemog.cli.list_panes", return_value=[]),
             redirect_stderr(err),
         ):
             rc = main(["balance", "-s", "empty"])

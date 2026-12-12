@@ -9,10 +9,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.codex_hooks import handle_codex_hook
-from mogmux.config import load_config
-from mogmux.history import (
+from panemog.cli import main
+from panemog.codex_hooks import handle_codex_hook
+from panemog.config import load_config
+from panemog.history import (
     MAX_HISTORY_BYTES,
     ROTATE_KEEP_LINES,
     history_log_path,
@@ -21,24 +21,24 @@ from mogmux.history import (
     record_event,
     summarize_history,
 )
-from mogmux.hooks import handle_hook
-from mogmux.renamer import lock_pane_title
-from mogmux.state import load_pane_state, save_pane_state
-from mogmux.summarizer import run_worker
-from mogmux.watcher import apply_fresh_state
+from panemog.hooks import handle_hook
+from panemog.renamer import lock_pane_title
+from panemog.state import load_pane_state, save_pane_state
+from panemog.summarizer import run_worker
+from panemog.watcher import apply_fresh_state
 
 
 class HistoryLogTests(unittest.TestCase):
     def test_history_log_path_respects_state_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 self.assertEqual(history_log_path(), Path(tmp) / "history.jsonl")
 
     def test_record_event_compact_json_and_swallows_oserror(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 record_event(
-                    "mogmux",
+                    "panemog",
                     "7",
                     "claude",
                     "turn_done",
@@ -48,7 +48,7 @@ class HistoryLogTests(unittest.TestCase):
                     ts=1796800100.5,
                 )
                 record_event(
-                    "mogmux",
+                    "panemog",
                     "7",
                     "claude",
                     "title_locked",
@@ -66,7 +66,7 @@ class HistoryLogTests(unittest.TestCase):
                     ev1,
                     {
                         "ts": 1796800100.5,
-                        "session": "mogmux",
+                        "session": "panemog",
                         "pane_id": "7",
                         "agent": "claude",
                         "kind": "turn_done",
@@ -81,12 +81,12 @@ class HistoryLogTests(unittest.TestCase):
             # Pointing state_dir inside a regular file causes OSError on mkdir; must not raise.
             blocker = Path(tmp) / "not-a-dir"
             blocker.write_text("x", encoding="utf-8")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(blocker)}, clear=False):
-                record_event("mogmux", "1", "agy", "turn_done", duration=1.0)
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(blocker)}, clear=False):
+                record_event("panemog", "1", "agy", "turn_done", duration=1.0)
 
     def test_record_event_rotates_past_512kb_atomically(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 path = history_log_path()
                 path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -99,12 +99,12 @@ class HistoryLogTests(unittest.TestCase):
                             json.dumps(
                                 {
                                     "ts": 1796800000.0 + i,
-                                    "session": "mogmux",
+                                    "session": "panemog",
                                     "pane_id": "1",
                                     "agent": "claude",
                                     "kind": "turn_done",
                                     "title": f"task {i} {pad}",
-                                    "cwd": "/tmp/mogmux",
+                                    "cwd": "/tmp/panemog",
                                     "duration": 5.0,
                                 },
                                 separators=(",", ":"),
@@ -114,13 +114,13 @@ class HistoryLogTests(unittest.TestCase):
                 self.assertGreater(path.stat().st_size, MAX_HISTORY_BYTES)
 
                 record_event(
-                    "mogmux",
+                    "panemog",
                     "1",
                     "claude",
                     "turn_done",
                     title="newest event",
                     duration=9.0,
-                    cwd="/tmp/mogmux",
+                    cwd="/tmp/panemog",
                     ts=1796809999.0,
                 )
 
@@ -158,7 +158,7 @@ class HistoryLogTests(unittest.TestCase):
 
     def test_read_history_ignores_corrupt_lines_and_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 self.assertEqual(read_history(), [])
 
                 path = history_log_path()
@@ -198,8 +198,8 @@ class HistoryLogTests(unittest.TestCase):
 
     def test_summarize_history_aggregates_metrics(self) -> None:
         events = [
-            {"ts": 10.0, "session": "s", "pane_id": "1", "agent": "claude", "kind": "title_set", "title": "sprint replay", "cwd": "/Users/dev/mogmux"},
-            {"ts": 20.0, "session": "s", "pane_id": "1", "agent": "claude", "kind": "turn_done", "title": "sprint replay", "cwd": "/Users/dev/mogmux", "duration": 45.5},
+            {"ts": 10.0, "session": "s", "pane_id": "1", "agent": "claude", "kind": "title_set", "title": "sprint replay", "cwd": "/Users/dev/panemog"},
+            {"ts": 20.0, "session": "s", "pane_id": "1", "agent": "claude", "kind": "turn_done", "title": "sprint replay", "cwd": "/Users/dev/panemog", "duration": 45.5},
             {"ts": 30.0, "session": "s", "pane_id": "2", "agent": "agy", "kind": "waiting_resolved", "title": "call ui", "cwd": "/Users/dev/callbridge", "duration": 12.25},
             {"ts": 40.0, "session": "s", "pane_id": "2", "agent": "agy", "kind": "turn_done", "title": "call ui", "cwd": "/Users/dev/callbridge", "duration": 14.5},
             {"ts": 50.0, "session": "s", "pane_id": "2", "agent": "agy", "kind": "cleared", "title": "new session", "cwd": "/Users/dev/callbridge"},
@@ -210,7 +210,7 @@ class HistoryLogTests(unittest.TestCase):
         self.assertEqual(summary["clears"], 1)
         self.assertEqual(summary["total_active_seconds"], 60.0)
         self.assertEqual(summary["total_wait_seconds"], 12.25)
-        self.assertEqual(summary["repos"], ["mogmux", "callbridge"])
+        self.assertEqual(summary["repos"], ["panemog", "callbridge"])
         self.assertEqual(summary["titles"], ["sprint replay", "call ui"])
         self.assertEqual(
             summary["by_agent"]["claude"],
@@ -250,7 +250,7 @@ class HistoryWiringTests(unittest.TestCase):
     def test_claude_hooks_emit_waiting_resolved_and_turn_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "12",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
@@ -258,17 +258,17 @@ class HistoryWiringTests(unittest.TestCase):
 
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.hooks.apply_pane_appearance"),
-                mock.patch("mogmux.hooks._spawn_worker"),
-                mock.patch("mogmux.hooks._spawn_flasher"),
-                mock.patch("mogmux.hooks.pane_focus_state", return_value="focused"),
-                mock.patch("mogmux.hooks.time.time", side_effect=lambda: cur_time[0]),
+                mock.patch("panemog.hooks.apply_pane_appearance"),
+                mock.patch("panemog.hooks._spawn_worker"),
+                mock.patch("panemog.hooks._spawn_flasher"),
+                mock.patch("panemog.hooks.pane_focus_state", return_value="focused"),
+                mock.patch("panemog.hooks.time.time", side_effect=lambda: cur_time[0]),
             ):
                 # 1. Start working at t=1000
                 with mock.patch(
                     "sys.stdin",
                     io.StringIO(
-                        json.dumps({"session_id": "s1", "cwd": "/tmp/mogmux", "prompt": "fix tests"})
+                        json.dumps({"session_id": "s1", "cwd": "/tmp/panemog", "prompt": "fix tests"})
                     ),
                 ):
                     handle_hook("claude", "UserPromptSubmit")
@@ -318,7 +318,7 @@ class HistoryWiringTests(unittest.TestCase):
             )
             self.assertEqual(events[0]["agent"], "claude")
             self.assertEqual(events[0]["duration"], 15.0)
-            self.assertEqual(events[0]["cwd"], "/tmp/mogmux")
+            self.assertEqual(events[0]["cwd"], "/tmp/panemog")
             self.assertEqual(events[1]["agent"], "claude")
             self.assertEqual(events[1]["duration"], 45.0)
             self.assertEqual(events[1]["ts"], 1080.0)
@@ -327,7 +327,7 @@ class HistoryWiringTests(unittest.TestCase):
     def test_agy_hooks_emit_waiting_resolved_and_turn_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "7",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
@@ -335,12 +335,12 @@ class HistoryWiringTests(unittest.TestCase):
 
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.hooks.apply_pane_appearance"),
-                mock.patch("mogmux.hooks._spawn_worker"),
-                mock.patch("mogmux.hooks._spawn_flasher"),
-                mock.patch("mogmux.hooks._ensure_watcher"),
-                mock.patch("mogmux.hooks.pane_focus_state", return_value="focused"),
-                mock.patch("mogmux.hooks.time.time", side_effect=lambda: cur_time[0]),
+                mock.patch("panemog.hooks.apply_pane_appearance"),
+                mock.patch("panemog.hooks._spawn_worker"),
+                mock.patch("panemog.hooks._spawn_flasher"),
+                mock.patch("panemog.hooks._ensure_watcher"),
+                mock.patch("panemog.hooks.pane_focus_state", return_value="focused"),
+                mock.patch("panemog.hooks.time.time", side_effect=lambda: cur_time[0]),
                 redirect_stdout(io.StringIO()),
             ):
                 # 1. PreInvocation -> working at t=2000
@@ -413,7 +413,7 @@ class HistoryWiringTests(unittest.TestCase):
     def test_codex_hooks_emit_waiting_resolved_and_turn_done(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "31",
                 "ZELLIJ_SESSION_NAME": "test-grid",
             }
@@ -422,11 +422,11 @@ class HistoryWiringTests(unittest.TestCase):
 
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.codex_hooks.apply_pane_appearance"),
-                mock.patch("mogmux.codex_hooks._spawn_worker"),
-                mock.patch("mogmux.codex_hooks._spawn_flasher"),
-                mock.patch("mogmux.codex_hooks.pane_focus_state", return_value="focused"),
-                mock.patch("mogmux.codex_hooks.time.time", side_effect=lambda: cur_time[0]),
+                mock.patch("panemog.codex_hooks.apply_pane_appearance"),
+                mock.patch("panemog.codex_hooks._spawn_worker"),
+                mock.patch("panemog.codex_hooks._spawn_flasher"),
+                mock.patch("panemog.codex_hooks.pane_focus_state", return_value="focused"),
+                mock.patch("panemog.codex_hooks.time.time", side_effect=lambda: cur_time[0]),
             ):
                 handle_codex_hook(
                     {"session_id": "cx1", "cwd": "/tmp/codex-repo", "prompt": "add feature"},
@@ -511,14 +511,14 @@ class HistoryWiringTests(unittest.TestCase):
     def test_summarizer_watcher_and_renamer_emit_events(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # 1. Summarizer worker sets new title -> emits "title_set"
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "5",
                     {
                         "pane_id": "5",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "session_id": "sid-5",
                         "title": "claude · app",
@@ -536,19 +536,19 @@ class HistoryWiringTests(unittest.TestCase):
                 )
                 with (
                     mock.patch(
-                        "mogmux.summarizer.summarize_with_providers",
+                        "panemog.summarizer.summarize_with_providers",
                         return_value=("build activity log", "llm"),
                     ),
-                    mock.patch("mogmux.summarizer.apply_pane_appearance"),
+                    mock.patch("panemog.summarizer.apply_pane_appearance"),
                 ):
-                    run_worker("mogmux", "5", config_override=str(Path(tmp) / "missing.toml"))
+                    run_worker("panemog", "5", config_override=str(Path(tmp) / "missing.toml"))
 
                 # 2. Renamer locks pane title -> emits "title_locked"
-                with mock.patch("mogmux.renamer.apply_pane_appearance"):
-                    lock_pane_title(cfg, "mogmux", "5", "pinned sprint")
+                with mock.patch("panemog.renamer.apply_pane_appearance"):
+                    lock_pane_title(cfg, "panemog", "5", "pinned sprint")
 
                 # Locked title prevents worker from emitting another "title_set"
-                st_locked = load_pane_state("mogmux", "5")
+                st_locked = load_pane_state("panemog", "5")
                 st_locked["job"] = {
                     "prompt": "ignored prompt",
                     "history": [],
@@ -556,26 +556,26 @@ class HistoryWiringTests(unittest.TestCase):
                     "cwd": "/tmp/app",
                     "session_id": "sid-5",
                 }
-                save_pane_state("mogmux", "5", st_locked)
+                save_pane_state("panemog", "5", st_locked)
                 with (
                     mock.patch(
-                        "mogmux.summarizer.summarize_with_providers",
+                        "panemog.summarizer.summarize_with_providers",
                         return_value=("should not apply", "llm"),
                     ),
-                    mock.patch("mogmux.summarizer.apply_pane_appearance"),
+                    mock.patch("panemog.summarizer.apply_pane_appearance"),
                 ):
-                    run_worker("mogmux", "5", config_override=str(Path(tmp) / "missing.toml"))
+                    run_worker("panemog", "5", config_override=str(Path(tmp) / "missing.toml"))
 
                 # 3. Watcher apply_fresh_state on non-fresh pane -> emits "cleared"
-                with mock.patch("mogmux.watcher.apply_pane_appearance"):
-                    apply_fresh_state(cfg, "mogmux", "5", "claude", cwd="/tmp/app")
+                with mock.patch("panemog.watcher.apply_pane_appearance"):
+                    apply_fresh_state(cfg, "panemog", "5", "claude", cwd="/tmp/app")
                     # Calling again while already fresh must NOT emit another "cleared"
-                    apply_fresh_state(cfg, "mogmux", "5", "claude", cwd="/tmp/app")
+                    apply_fresh_state(cfg, "panemog", "5", "claude", cwd="/tmp/app")
                     # Calling on brand-new pane must NOT emit "cleared"
-                    apply_fresh_state(cfg, "mogmux", "99", "agy", cwd="/tmp/app")
+                    apply_fresh_state(cfg, "panemog", "99", "agy", cwd="/tmp/app")
 
                 events = read_history(limit=None)
-                pane5_state = load_pane_state("mogmux", "5")
+                pane5_state = load_pane_state("panemog", "5")
 
             self.assertEqual(
                 [e["kind"] for e in events],
@@ -596,7 +596,7 @@ class HistoryCliTests(unittest.TestCase):
 
             now = time.time()
             old_ts = now - 5 * 86400  # 5 days ago
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # Empty log first
                 out_empty = io.StringIO()
                 with redirect_stdout(out_empty):
@@ -622,7 +622,7 @@ class HistoryCliTests(unittest.TestCase):
                     "waiting_resolved",
                     title="fix auth",
                     duration=15.0,
-                    cwd="/Users/dev/mogmux",
+                    cwd="/Users/dev/panemog",
                     ts=now - 120,
                 )
                 record_event(
@@ -632,7 +632,7 @@ class HistoryCliTests(unittest.TestCase):
                     "turn_done",
                     title="fix auth",
                     duration=75.0,
-                    cwd="/Users/dev/mogmux",
+                    cwd="/Users/dev/panemog",
                     ts=now - 60,
                 )
                 record_event(
@@ -667,7 +667,7 @@ class HistoryCliTests(unittest.TestCase):
                 self.assertEqual(data["summary"]["clears"], 1)
                 self.assertEqual(data["summary"]["total_active_seconds"], 75.0)
                 self.assertEqual(data["summary"]["total_wait_seconds"], 15.0)
-                self.assertEqual(data["summary"]["repos"], ["mogmux", "notes"])
+                self.assertEqual(data["summary"]["repos"], ["panemog", "notes"])
                 self.assertEqual(data["summary"]["titles"], ["fix auth", "notes cleanup"])
                 self.assertIn("since_ts", data)
 
@@ -706,7 +706,7 @@ class HistoryCliTests(unittest.TestCase):
                 self.assertIn("turn_done", text)
                 self.assertIn("waiting_resolved", text)
                 self.assertIn("fix auth", text)
-                self.assertIn("mogmux", text)
+                self.assertIn("panemog", text)
                 self.assertIn("Summary:", text)
                 self.assertIn("1 turn", text)
                 self.assertIn("1 wait resolved", text)

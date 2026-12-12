@@ -9,8 +9,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux import alerts
-from mogmux.alerts import (
+from panemog import alerts
+from panemog.alerts import (
     check_and_update_cooldown,
     is_dnd_active,
     play_sound,
@@ -18,10 +18,10 @@ from mogmux.alerts import (
     speak_text,
     trigger_alert,
 )
-from mogmux.cli import main
-from mogmux.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
-from mogmux.flasher import run_flasher
-from mogmux.state import save_pane_state
+from panemog.cli import main
+from panemog.config import DEFAULT_CONFIG, DEFAULT_CONFIG_TOML, load_config
+from panemog.flasher import run_flasher
+from panemog.state import save_pane_state
 
 
 class AlertConfigTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class AlertConfigTests(unittest.TestCase):
         }
         self.assertEqual(DEFAULT_CONFIG["alerts"], expected)
 
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.assertEqual(cfg["alerts"], expected)
 
         parsed = tomllib.loads(DEFAULT_CONFIG_TOML)
@@ -95,8 +95,8 @@ class ResolveSoundPathTests(unittest.TestCase):
 class DndTests(unittest.TestCase):
     def test_non_darwin_returns_false(self) -> None:
         with (
-            mock.patch("mogmux.alerts.sys.platform", "linux"),
-            mock.patch("mogmux.alerts.subprocess.run") as mock_run,
+            mock.patch("panemog.alerts.sys.platform", "linux"),
+            mock.patch("panemog.alerts.subprocess.run") as mock_run,
         ):
             self.assertFalse(is_dnd_active())
             mock_run.assert_not_called()
@@ -113,8 +113,8 @@ class DndTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with (
-                mock.patch("mogmux.alerts.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.Path.home", return_value=fake_home),
+                mock.patch("panemog.alerts.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.Path.home", return_value=fake_home),
             ):
                 self.assertTrue(is_dnd_active())
 
@@ -123,8 +123,8 @@ class DndTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with (
-                mock.patch("mogmux.alerts.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.Path.home", return_value=fake_home),
+                mock.patch("panemog.alerts.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.Path.home", return_value=fake_home),
             ):
                 self.assertFalse(is_dnd_active())
 
@@ -132,9 +132,9 @@ class DndTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake_home = Path(tmp)  # No Assertions.json present
             with (
-                mock.patch("mogmux.alerts.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.Path.home", return_value=fake_home),
-                mock.patch("mogmux.alerts.subprocess.run") as mock_run,
+                mock.patch("panemog.alerts.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.Path.home", return_value=fake_home),
+                mock.patch("panemog.alerts.subprocess.run") as mock_run,
             ):
                 mock_run.return_value = mock.Mock(returncode=0, stdout="1\n")
                 self.assertTrue(is_dnd_active())
@@ -158,10 +158,10 @@ class DndTests(unittest.TestCase):
             assertions_file.write_text("{}", encoding="utf-8")
 
             with (
-                mock.patch("mogmux.alerts.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.Path.home", return_value=fake_home),
+                mock.patch("panemog.alerts.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.Path.home", return_value=fake_home),
                 mock.patch.object(Path, "read_text", side_effect=PermissionError("TCC denied")),
-                mock.patch("mogmux.alerts.subprocess.run") as mock_run,
+                mock.patch("panemog.alerts.subprocess.run") as mock_run,
             ):
                 mock_run.return_value = mock.Mock(returncode=1, stdout="")
                 self.assertFalse(is_dnd_active())
@@ -171,24 +171,24 @@ class DndTests(unittest.TestCase):
 class CooldownTests(unittest.TestCase):
     def test_cooldown_throttles_multi_pane_finishes_and_allows_after_expiry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # First pane finishes -> allowed and records timestamp
                 self.assertTrue(
-                    check_and_update_cooldown("mogmux", "1", "done", 15, now=1000.0)
+                    check_and_update_cooldown("panemog", "1", "done", 15, now=1000.0)
                 )
                 cooldown_file = Path(tmp) / "alert_cooldown.json"
                 self.assertTrue(cooldown_file.is_file())
                 saved = json.loads(cooldown_file.read_text(encoding="utf-8"))
-                self.assertEqual(saved["mogmux:done"]["timestamp"], 1000.0)
-                self.assertEqual(saved["mogmux:done"]["pane_id"], "1")
+                self.assertEqual(saved["panemog:done"]["timestamp"], 1000.0)
+                self.assertEqual(saved["panemog:done"]["pane_id"], "1")
 
                 # Different pane finishes 2s later in same session+mode -> suppressed
                 self.assertFalse(
-                    check_and_update_cooldown("mogmux", "2", "done", 15, now=1002.0)
+                    check_and_update_cooldown("panemog", "2", "done", 15, now=1002.0)
                 )
                 # Different mode ("waiting") in same session -> allowed
                 self.assertTrue(
-                    check_and_update_cooldown("mogmux", "2", "waiting", 15, now=1002.0)
+                    check_and_update_cooldown("panemog", "2", "waiting", 15, now=1002.0)
                 )
                 # Different session -> allowed
                 self.assertTrue(
@@ -197,31 +197,31 @@ class CooldownTests(unittest.TestCase):
 
                 # Still inside 15s window -> suppressed
                 self.assertFalse(
-                    check_and_update_cooldown("mogmux", "3", "done", 15, now=1014.9)
+                    check_and_update_cooldown("panemog", "3", "done", 15, now=1014.9)
                 )
                 # At exact cooldown boundary -> allowed
                 self.assertTrue(
-                    check_and_update_cooldown("mogmux", "3", "done", 15, now=1015.0)
+                    check_and_update_cooldown("panemog", "3", "done", 15, now=1015.0)
                 )
 
     def test_cooldown_zero_and_corrupt_file_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 self.assertTrue(
-                    check_and_update_cooldown("mogmux", "1", "done", 0, now=100.0)
+                    check_and_update_cooldown("panemog", "1", "done", 0, now=100.0)
                 )
                 self.assertTrue(
-                    check_and_update_cooldown("mogmux", "1", "done", 0, now=100.5)
+                    check_and_update_cooldown("panemog", "1", "done", 0, now=100.5)
                 )
 
                 cooldown_file = Path(tmp) / "alert_cooldown.json"
                 cooldown_file.write_text("{broken json", encoding="utf-8")
                 self.assertTrue(
-                    check_and_update_cooldown("mogmux", "1", "done", 15, now=200.0)
+                    check_and_update_cooldown("panemog", "1", "done", 15, now=200.0)
                 )
                 # Backward clock skew does not permanently wedge cooldown
                 self.assertTrue(
-                    check_and_update_cooldown("mogmux", "1", "done", 15, now=150.0)
+                    check_and_update_cooldown("panemog", "1", "done", 15, now=150.0)
                 )
 
 
@@ -232,9 +232,9 @@ class SpawnAudioTests(unittest.TestCase):
             sound_file.write_bytes(b"FORM")
 
             with (
-                mock.patch("mogmux.alerts.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.alerts.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.alerts.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.alerts.subprocess.Popen") as mock_popen,
             ):
                 self.assertTrue(play_sound(str(sound_file)))
                 mock_popen.assert_called_once_with(
@@ -246,24 +246,24 @@ class SpawnAudioTests(unittest.TestCase):
                 )
 
             with (
-                mock.patch("mogmux.alerts.sys.platform", "linux"),
-                mock.patch("mogmux.alerts.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.alerts.sys.platform", "linux"),
+                mock.patch("panemog.alerts.subprocess.Popen") as mock_popen,
             ):
                 self.assertFalse(play_sound(str(sound_file)))
                 mock_popen.assert_not_called()
 
             with (
-                mock.patch("mogmux.alerts.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.alerts.subprocess.Popen", side_effect=OSError("boom")),
+                mock.patch("panemog.alerts.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.alerts.subprocess.Popen", side_effect=OSError("boom")),
             ):
                 self.assertFalse(play_sound(str(sound_file)))
 
     def test_speak_text_spawns_say_detached_with_voice_and_rate(self) -> None:
         with (
-            mock.patch("mogmux.alerts.sys.platform", "darwin"),
-            mock.patch("mogmux.alerts.shutil.which", return_value="/usr/bin/say"),
-            mock.patch("mogmux.alerts.subprocess.Popen") as mock_popen,
+            mock.patch("panemog.alerts.sys.platform", "darwin"),
+            mock.patch("panemog.alerts.shutil.which", return_value="/usr/bin/say"),
+            mock.patch("panemog.alerts.subprocess.Popen") as mock_popen,
         ):
             self.assertTrue(
                 speak_text("  fix\nauth   ready ", voice="Samantha", rate=220)
@@ -291,8 +291,8 @@ class SpawnAudioTests(unittest.TestCase):
             mock_popen.assert_not_called()
 
         with (
-            mock.patch("mogmux.alerts.sys.platform", "linux"),
-            mock.patch("mogmux.alerts.subprocess.Popen") as mock_popen,
+            mock.patch("panemog.alerts.sys.platform", "linux"),
+            mock.patch("panemog.alerts.subprocess.Popen") as mock_popen,
         ):
             self.assertFalse(speak_text("hello"))
             mock_popen.assert_not_called()
@@ -300,22 +300,22 @@ class SpawnAudioTests(unittest.TestCase):
 
 class TriggerAlertTests(unittest.TestCase):
     def _cfg(self, **overrides: object) -> dict:
-        cfg = load_config(Path("/nonexistent/mogmux.toml"))
+        cfg = load_config(Path("/nonexistent/panemog.toml"))
         cfg["alerts"].update(overrides)
         return cfg
 
     def test_only_when_unfocused_and_respect_dnd(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.alerts.play_sound", return_value=True) as mock_sound,
-                mock.patch("mogmux.alerts.speak_text", return_value=True) as mock_speak,
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.alerts.play_sound", return_value=True) as mock_sound,
+                mock.patch("panemog.alerts.speak_text", return_value=True) as mock_speak,
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
             ):
                 cfg = self._cfg(sound_enabled=True, speak_enabled=True, only_when_unfocused=True)
                 # Focused pane is skipped and does NOT consume cooldown
                 res_focused = trigger_alert(
-                    cfg, "mogmux", "1", "waiting", agent="claude", title="fix auth", is_focused=True
+                    cfg, "panemog", "1", "waiting", agent="claude", title="fix auth", is_focused=True
                 )
                 self.assertEqual(res_focused, {"sound": False, "speak": False})
                 mock_sound.assert_not_called()
@@ -324,7 +324,7 @@ class TriggerAlertTests(unittest.TestCase):
 
                 # Unfocused pane triggers immediately (cooldown wasn't burned)
                 res_unfocused = trigger_alert(
-                    cfg, "mogmux", "1", "waiting", agent="claude", title="fix auth", is_focused=False
+                    cfg, "panemog", "1", "waiting", agent="claude", title="fix auth", is_focused=False
                 )
                 self.assertEqual(res_unfocused, {"sound": True, "speak": True})
                 mock_sound.assert_called_once_with("Glass")
@@ -339,7 +339,7 @@ class TriggerAlertTests(unittest.TestCase):
                 )
                 mock_sound.reset_mock()
                 res_always = trigger_alert(
-                    cfg_always, "mogmux", "2", "done", agent="agy", title="", is_focused=True
+                    cfg_always, "panemog", "2", "done", agent="agy", title="", is_focused=True
                 )
                 self.assertEqual(res_always, {"sound": True, "speak": False})
                 mock_sound.assert_called_once_with("Pop")
@@ -347,14 +347,14 @@ class TriggerAlertTests(unittest.TestCase):
     def test_respect_dnd_blocks_and_bypass_when_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.alerts.play_sound", return_value=True) as mock_sound,
-                mock.patch("mogmux.alerts.speak_text", return_value=True) as mock_speak,
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=True),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.alerts.play_sound", return_value=True) as mock_sound,
+                mock.patch("panemog.alerts.speak_text", return_value=True) as mock_speak,
+                mock.patch("panemog.alerts.is_dnd_active", return_value=True),
             ):
                 cfg_dnd = self._cfg(sound_enabled=True, speak_enabled=True, respect_dnd=True)
                 res = trigger_alert(
-                    cfg_dnd, "mogmux", "1", "done", agent="claude", title="tests pass", is_focused=False
+                    cfg_dnd, "panemog", "1", "done", agent="claude", title="tests pass", is_focused=False
                 )
                 self.assertEqual(res, {"sound": False, "speak": False})
                 mock_sound.assert_not_called()
@@ -368,7 +368,7 @@ class TriggerAlertTests(unittest.TestCase):
                     respect_dnd=False,
                 )
                 res2 = trigger_alert(
-                    cfg_ignore_dnd, "mogmux", "1", "done", agent="claude", title="", is_focused=False
+                    cfg_ignore_dnd, "panemog", "1", "done", agent="claude", title="", is_focused=False
                 )
                 self.assertEqual(res2, {"sound": False, "speak": True})
                 mock_speak.assert_called_once_with("claude ready", voice="Alex", rate=240)
@@ -388,13 +388,13 @@ class FlasherAlertIntegrationTests(unittest.TestCase):
                 "respect_dnd = false\n",
                 encoding="utf-8",
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "7",
                     {
                         "pane_id": "7",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "title": "approve bash",
@@ -408,14 +408,14 @@ class FlasherAlertIntegrationTests(unittest.TestCase):
                     t[0] += sec
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="unfocused"),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
-                    mock.patch("mogmux.attention.set_pane_color", return_value=True),
-                    mock.patch("mogmux.alerts.play_sound", return_value=True) as mock_sound,
-                    mock.patch("mogmux.alerts.speak_text", return_value=True) as mock_speak,
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="unfocused"),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.attention.set_pane_color", return_value=True),
+                    mock.patch("panemog.alerts.play_sound", return_value=True) as mock_sound,
+                    mock.patch("panemog.alerts.speak_text", return_value=True) as mock_speak,
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "7",
                         "tok-alert",
                         mode="waiting",
@@ -434,13 +434,13 @@ class FlasherAlertIntegrationTests(unittest.TestCase):
                 "[alerts]\nsound_enabled = true\nrespect_dnd = false\n",
                 encoding="utf-8",
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "8",
                     {
                         "pane_id": "8",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "idle",
                         "title": "done work",
@@ -449,13 +449,13 @@ class FlasherAlertIntegrationTests(unittest.TestCase):
                     },
                 )
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="focused"),
-                    mock.patch("mogmux.flasher.rename_pane", return_value=True),
-                    mock.patch("mogmux.attention.set_pane_color", return_value=True),
-                    mock.patch("mogmux.flasher.trigger_alert") as mock_trigger,
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="focused"),
+                    mock.patch("panemog.flasher.rename_pane", return_value=True),
+                    mock.patch("panemog.attention.set_pane_color", return_value=True),
+                    mock.patch("panemog.flasher.trigger_alert") as mock_trigger,
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "8",
                         "tok-done",
                         mode="done",
@@ -479,13 +479,13 @@ class AlertCliTests(unittest.TestCase):
 
             json_buf = io.StringIO()
             with (
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
                 mock.patch(
-                    "mogmux.alerts.resolve_sound_path",
+                    "panemog.alerts.resolve_sound_path",
                     side_effect=lambda name: glass_path if name == "Glass" else None,
                 ),
                 mock.patch(
-                    "mogmux.alerts.shutil.which",
+                    "panemog.alerts.shutil.which",
                     side_effect=lambda bin_name: f"/usr/bin/{bin_name}",
                 ),
                 redirect_stdout(json_buf),
@@ -501,8 +501,8 @@ class AlertCliTests(unittest.TestCase):
 
             text_buf = io.StringIO()
             with (
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=True),
-                mock.patch("mogmux.alerts.resolve_sound_path", return_value=glass_path),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=True),
+                mock.patch("panemog.alerts.resolve_sound_path", return_value=glass_path),
                 redirect_stdout(text_buf),
             ):
                 rc2 = main(["alert", "status", "--config", str(cfg_path)])
@@ -516,8 +516,8 @@ class AlertCliTests(unittest.TestCase):
             # Top-level --config before subcommand also propagates via SUPPRESS
             top_buf = io.StringIO()
             with (
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.alerts.resolve_sound_path", return_value=glass_path),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.alerts.resolve_sound_path", return_value=glass_path),
                 redirect_stdout(top_buf),
             ):
                 rc3 = main(["--config", str(cfg_path), "alert", "status", "--json"])
@@ -538,25 +538,25 @@ class AlertCliTests(unittest.TestCase):
                 "cooldown_seconds = 60\n",
                 encoding="utf-8",
             )
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 # Default `mog alert test` when both are disabled tests both immediately
                 buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.alerts.play_sound", return_value=True) as mock_sound,
-                    mock.patch("mogmux.alerts.speak_text", return_value=True) as mock_speak,
-                    mock.patch("mogmux.alerts.is_dnd_active", return_value=True),
+                    mock.patch("panemog.alerts.play_sound", return_value=True) as mock_sound,
+                    mock.patch("panemog.alerts.speak_text", return_value=True) as mock_speak,
+                    mock.patch("panemog.alerts.is_dnd_active", return_value=True),
                     redirect_stdout(buf),
                 ):
                     rc = main(["alert", "test", "--config", str(cfg_path)])
                 self.assertEqual(rc, 0)
                 mock_sound.assert_called_once_with("Glass")
-                mock_speak.assert_called_once_with("mogmux waiting", voice="Daniel", rate=190)
+                mock_speak.assert_called_once_with("panemog waiting", voice="Daniel", rate=190)
 
                 # Explicit --sound --mode done tests only sound immediately (even twice in a row)
                 buf2 = io.StringIO()
                 with (
-                    mock.patch("mogmux.alerts.play_sound", return_value=True) as mock_sound2,
-                    mock.patch("mogmux.alerts.speak_text", return_value=True) as mock_speak2,
+                    mock.patch("panemog.alerts.play_sound", return_value=True) as mock_sound2,
+                    mock.patch("panemog.alerts.speak_text", return_value=True) as mock_speak2,
                     redirect_stdout(buf2),
                 ):
                     rc2 = main(
@@ -569,8 +569,8 @@ class AlertCliTests(unittest.TestCase):
                 # Explicit --speak --mode done tests only speech
                 buf3 = io.StringIO()
                 with (
-                    mock.patch("mogmux.alerts.play_sound", return_value=True) as mock_sound3,
-                    mock.patch("mogmux.alerts.speak_text", return_value=True) as mock_speak3,
+                    mock.patch("panemog.alerts.play_sound", return_value=True) as mock_sound3,
+                    mock.patch("panemog.alerts.speak_text", return_value=True) as mock_speak3,
                     redirect_stdout(buf3),
                 ):
                     rc3 = main(
@@ -578,12 +578,12 @@ class AlertCliTests(unittest.TestCase):
                     )
                 self.assertEqual(rc3, 0)
                 mock_sound3.assert_not_called()
-                mock_speak3.assert_called_once_with("mogmux ready", voice="Daniel", rate=190)
+                mock_speak3.assert_called_once_with("panemog ready", voice="Daniel", rate=190)
 
                 # Returns non-zero if requested sound/speech fails (e.g., non-macOS)
                 buf4 = io.StringIO()
                 with (
-                    mock.patch("mogmux.alerts.play_sound", return_value=False),
+                    mock.patch("panemog.alerts.play_sound", return_value=False),
                     redirect_stdout(buf4),
                 ):
                     rc4 = main(["alert", "test", "--sound", "--config", str(cfg_path)])
@@ -594,8 +594,8 @@ class AlertCliTests(unittest.TestCase):
                 cfg_sound_only.write_text("[alerts]\nsound_enabled = true\n", encoding="utf-8")
                 buf5 = io.StringIO()
                 with (
-                    mock.patch("mogmux.alerts.play_sound", return_value=True) as mock_sound5,
-                    mock.patch("mogmux.alerts.speak_text", return_value=True) as mock_speak5,
+                    mock.patch("panemog.alerts.play_sound", return_value=True) as mock_sound5,
+                    mock.patch("panemog.alerts.speak_text", return_value=True) as mock_speak5,
                     redirect_stdout(buf5),
                 ):
                     rc5 = main(["alert", "test", "--config", str(cfg_sound_only)])

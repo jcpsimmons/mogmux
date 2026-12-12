@@ -9,21 +9,21 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.agent_context import (
+from panemog.agent_context import (
     MAX_MICRO_CONTEXT_CHARS,
     SKILL_MARKER,
     SKILL_REL_PATH,
     cmd_context_inject,
     cmd_help_agent,
     inject_command_context,
-    install_mogmux_skill,
+    install_panemog_skill,
     is_context_injection_enabled,
     render_agent_cheat_sheet,
     render_micro_context,
     set_inject_agent_context,
-    uninstall_mogmux_skill,
+    uninstall_panemog_skill,
 )
-from mogmux.config import DEFAULT_CONFIG_TOML, load_config
+from panemog.config import DEFAULT_CONFIG_TOML, load_config
 
 
 EXPECTED_GROUPS = (
@@ -81,7 +81,7 @@ class MicroContextTests(unittest.TestCase):
         ctx = render_micro_context()
         self.assertLessEqual(len(ctx), MAX_MICRO_CONTEXT_CHARS)
         self.assertLessEqual(len(ctx.split()), 90)
-        self.assertIn("session=mogmux", ctx)
+        self.assertIn("session=panemog", ctx)
         self.assertIn("pane=unknown", ctx)
         self.assertIn("mog help --agent", ctx)
 
@@ -115,7 +115,7 @@ class InjectionEnablementTests(unittest.TestCase):
             is_context_injection_enabled(
                 {"grid": {"inject_agent_context": True}},
                 no_flag=True,
-                env={"MOGMUX_AGENT_CONTEXT": "1"},
+                env={"PANEMOG_AGENT_CONTEXT": "1"},
             )
         )
 
@@ -125,23 +125,23 @@ class InjectionEnablementTests(unittest.TestCase):
 
         for falsy in ("0", "false", "FALSE", "off", "no", " Off "):
             self.assertFalse(
-                is_context_injection_enabled(cfg_true, env={"MOGMUX_AGENT_CONTEXT": falsy})
+                is_context_injection_enabled(cfg_true, env={"PANEMOG_AGENT_CONTEXT": falsy})
             )
         for truthy in ("1", "true", "TRUE", "on", "yes", " Yes "):
             self.assertTrue(
-                is_context_injection_enabled(cfg_false, env={"MOGMUX_AGENT_CONTEXT": truthy})
+                is_context_injection_enabled(cfg_false, env={"PANEMOG_AGENT_CONTEXT": truthy})
             )
 
         # Unrecognized or empty env falls back to config.
         self.assertFalse(
-            is_context_injection_enabled(cfg_false, env={"MOGMUX_AGENT_CONTEXT": ""})
+            is_context_injection_enabled(cfg_false, env={"PANEMOG_AGENT_CONTEXT": ""})
         )
         self.assertFalse(
-            is_context_injection_enabled(cfg_false, env={"MOGMUX_AGENT_CONTEXT": "maybe"})
+            is_context_injection_enabled(cfg_false, env={"PANEMOG_AGENT_CONTEXT": "maybe"})
         )
 
     def test_reads_os_environ_when_env_not_passed(self) -> None:
-        with mock.patch.dict(os.environ, {"MOGMUX_AGENT_CONTEXT": "0"}, clear=False):
+        with mock.patch.dict(os.environ, {"PANEMOG_AGENT_CONTEXT": "0"}, clear=False):
             self.assertFalse(is_context_injection_enabled({"grid": {"inject_agent_context": True}}))
 
 
@@ -161,12 +161,12 @@ class InjectCommandContextTests(unittest.TestCase):
         self.assertIn("session=work", new_cmd[3])
         self.assertIn("pane=3", new_cmd[3])
         self.assertLessEqual(len(new_cmd[3]), MAX_MICRO_CONTEXT_CHARS)
-        self.assertEqual(env_updates["MOGMUX_SESSION"], "work")
-        self.assertEqual(env_updates["MOGMUX_PANE_ID"], "3")
-        self.assertEqual(env_updates["MOGMUX_AGENT"], "claude")
-        self.assertEqual(env_updates["MOGMUX_HELP_CMD"], "mog help --agent")
-        self.assertEqual(env_updates["MOGMUX_CONTEXT"], new_cmd[3])
-        self.assertNotIn("MOGMUX_AGENT_CONTEXT", env_updates)
+        self.assertEqual(env_updates["PANEMOG_SESSION"], "work")
+        self.assertEqual(env_updates["PANEMOG_PANE_ID"], "3")
+        self.assertEqual(env_updates["PANEMOG_AGENT"], "claude")
+        self.assertEqual(env_updates["PANEMOG_HELP_CMD"], "mog help --agent")
+        self.assertEqual(env_updates["PANEMOG_CONTEXT"], new_cmd[3])
+        self.assertNotIn("PANEMOG_AGENT_CONTEXT", env_updates)
 
     def test_claude_skips_flag_when_system_prompt_flag_present(self) -> None:
         cases = [
@@ -183,8 +183,8 @@ class InjectCommandContextTests(unittest.TestCase):
                     "claude", cmd, session="s1", pane_id="1", env={}
                 )
                 self.assertEqual(new_cmd, cmd)
-                self.assertIn("MOGMUX_CONTEXT", env_updates)
-                self.assertEqual(env_updates["MOGMUX_HELP_CMD"], "mog help --agent")
+                self.assertIn("PANEMOG_CONTEXT", env_updates)
+                self.assertEqual(env_updates["PANEMOG_HELP_CMD"], "mog help --agent")
 
     def test_claude_inserts_before_double_dash(self) -> None:
         cmd = ["claude", "--", "review this"]
@@ -199,7 +199,7 @@ class InjectCommandContextTests(unittest.TestCase):
         )
         self.assertEqual(new_cmd[:3], ["grok", "--model", "grok-4"])
         self.assertEqual(new_cmd[3], "--rules")
-        self.assertEqual(new_cmd[4], env_updates["MOGMUX_CONTEXT"])
+        self.assertEqual(new_cmd[4], env_updates["PANEMOG_CONTEXT"])
 
         for existing in (
             ["grok", "--rules", "custom"],
@@ -220,16 +220,16 @@ class InjectCommandContextTests(unittest.TestCase):
                     agent, cmd, session="grid", pane_id="4", env={}
                 )
                 self.assertEqual(new_cmd, cmd)
-                self.assertEqual(env_updates["MOGMUX_SESSION"], "grid")
-                self.assertEqual(env_updates["MOGMUX_PANE_ID"], "4")
-                self.assertEqual(env_updates["MOGMUX_AGENT"], agent)
-                self.assertEqual(env_updates["MOGMUX_HELP_CMD"], "mog help --agent")
-                self.assertIn("MOGMUX_CONTEXT", env_updates)
+                self.assertEqual(env_updates["PANEMOG_SESSION"], "grid")
+                self.assertEqual(env_updates["PANEMOG_PANE_ID"], "4")
+                self.assertEqual(env_updates["PANEMOG_AGENT"], agent)
+                self.assertEqual(env_updates["PANEMOG_HELP_CMD"], "mog help --agent")
+                self.assertIn("PANEMOG_CONTEXT", env_updates)
 
     def test_disabled_injection_returns_unchanged_cmd_and_sets_zero_flag(self) -> None:
         for kwargs in (
             {"no_flag": True, "env": {}},
-            {"env": {"MOGMUX_AGENT_CONTEXT": "0"}},
+            {"env": {"PANEMOG_AGENT_CONTEXT": "0"}},
             {"cfg": {"grid": {"inject_agent_context": False}}, "env": {}},
         ):
             with self.subTest(kwargs=kwargs):
@@ -241,12 +241,12 @@ class InjectCommandContextTests(unittest.TestCase):
                     **kwargs,
                 )
                 self.assertEqual(new_cmd, ["claude"])
-                self.assertEqual(env_updates["MOGMUX_AGENT_CONTEXT"], "0")
-                self.assertNotIn("MOGMUX_CONTEXT", env_updates)
-                self.assertEqual(env_updates["MOGMUX_SESSION"], "s")
-                self.assertEqual(env_updates["MOGMUX_PANE_ID"], "1")
-                self.assertEqual(env_updates["MOGMUX_AGENT"], "claude")
-                self.assertEqual(env_updates["MOGMUX_HELP_CMD"], "mog help --agent")
+                self.assertEqual(env_updates["PANEMOG_AGENT_CONTEXT"], "0")
+                self.assertNotIn("PANEMOG_CONTEXT", env_updates)
+                self.assertEqual(env_updates["PANEMOG_SESSION"], "s")
+                self.assertEqual(env_updates["PANEMOG_PANE_ID"], "1")
+                self.assertEqual(env_updates["PANEMOG_AGENT"], "claude")
+                self.assertEqual(env_updates["PANEMOG_HELP_CMD"], "mog help --agent")
 
     def test_empty_cmd_list_and_cfg_session_fallback(self) -> None:
         new_cmd, env_updates = inject_command_context(
@@ -257,83 +257,83 @@ class InjectCommandContextTests(unittest.TestCase):
             env={},
         )
         self.assertEqual(new_cmd, [])
-        self.assertEqual(env_updates["MOGMUX_SESSION"], "from-cfg")
-        self.assertEqual(env_updates["MOGMUX_PANE_ID"], "7")
+        self.assertEqual(env_updates["PANEMOG_SESSION"], "from-cfg")
+        self.assertEqual(env_updates["PANEMOG_PANE_ID"], "7")
 
 
 class ManagedSkillTests(unittest.TestCase):
     def test_install_idempotent_and_uninstall_cleans_up(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            p1 = install_mogmux_skill(home=home)
+            p1 = install_panemog_skill(home=home)
             expected = home / SKILL_REL_PATH
             self.assertEqual(p1, expected)
             self.assertTrue(expected.is_file())
 
             content1 = expected.read_text(encoding="utf-8")
             self.assertLessEqual(len(content1.splitlines()), 15)
-            self.assertIn("name: mogmux", content1)
+            self.assertIn("name: panemog", content1)
             self.assertIn(SKILL_MARKER, content1)
-            self.assertIn("$MOGMUX_SESSION", content1)
-            self.assertIn("$MOGMUX_PANE_ID", content1)
+            self.assertIn("$PANEMOG_SESSION", content1)
+            self.assertIn("$PANEMOG_PANE_ID", content1)
             self.assertIn("mog help --agent", content1)
 
             # Second install is idempotent.
-            p2 = install_mogmux_skill(home=home)
+            p2 = install_panemog_skill(home=home)
             self.assertEqual(p2, expected)
             self.assertEqual(expected.read_text(encoding="utf-8"), content1)
 
-            # Uninstall removes managed file and empty mogmux directory.
-            removed = uninstall_mogmux_skill(home=home)
+            # Uninstall removes managed file and empty panemog directory.
+            removed = uninstall_panemog_skill(home=home)
             self.assertEqual(removed, expected)
             self.assertFalse(expected.exists())
             self.assertFalse(expected.parent.exists())
 
             # Repeated uninstall is a clean no-op.
-            self.assertIsNone(uninstall_mogmux_skill(home=home))
+            self.assertIsNone(uninstall_panemog_skill(home=home))
 
     def test_preserves_non_managed_user_skill_on_uninstall_and_install(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             skill_path = home / SKILL_REL_PATH
             skill_path.parent.mkdir(parents=True, exist_ok=True)
-            custom_text = "---\nname: mogmux\ndescription: Custom user skill\n---\nKeep me.\n"
+            custom_text = "---\nname: panemog\ndescription: Custom user skill\n---\nKeep me.\n"
             skill_path.write_text(custom_text, encoding="utf-8")
 
             # Uninstall must never remove a skill without the managed marker.
-            self.assertIsNone(uninstall_mogmux_skill(home=home))
+            self.assertIsNone(uninstall_panemog_skill(home=home))
             self.assertTrue(skill_path.is_file())
             self.assertEqual(skill_path.read_text(encoding="utf-8"), custom_text)
 
             # Install without force also preserves user skill.
-            install_mogmux_skill(home=home)
+            install_panemog_skill(home=home)
             self.assertEqual(skill_path.read_text(encoding="utf-8"), custom_text)
 
             # Force overwrite replaces with managed skill, then uninstall removes it.
-            install_mogmux_skill(home=home, force=True)
+            install_panemog_skill(home=home, force=True)
             self.assertIn(SKILL_MARKER, skill_path.read_text(encoding="utf-8"))
-            self.assertEqual(uninstall_mogmux_skill(home=home), skill_path)
+            self.assertEqual(uninstall_panemog_skill(home=home), skill_path)
             self.assertFalse(skill_path.exists())
 
     def test_mirror_skill_dirs_install_and_selective_uninstall(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            mirror_dir = Path(".codex") / "skills" / "mogmux"
+            mirror_dir = Path(".codex") / "skills" / "panemog"
             custom_mirror = home / mirror_dir / "SKILL.md"
             custom_mirror.parent.mkdir(parents=True, exist_ok=True)
             custom_mirror.write_text("user-authored codex skill\n", encoding="utf-8")
 
             with mock.patch(
-                "mogmux.agent_context._SKILL_DIRS",
-                (Path(".agents") / "skills" / "mogmux", mirror_dir),
+                "panemog.agent_context._SKILL_DIRS",
+                (Path(".agents") / "skills" / "panemog", mirror_dir),
             ):
-                primary = install_mogmux_skill(home=home)
+                primary = install_panemog_skill(home=home)
                 self.assertTrue(primary.is_file())
                 self.assertEqual(
                     custom_mirror.read_text(encoding="utf-8"),
                     "user-authored codex skill\n",
                 )
-                removed = uninstall_mogmux_skill(home=home)
+                removed = uninstall_panemog_skill(home=home)
                 self.assertEqual(removed, primary)
                 self.assertFalse(primary.exists())
                 self.assertTrue(custom_mirror.is_file())
@@ -398,7 +398,7 @@ class ContextInjectCliTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {}, clear=False),
                 redirect_stdout(out),
             ):
-                os.environ.pop("MOGMUX_AGENT_CONTEXT", None)
+                os.environ.pop("PANEMOG_AGENT_CONTEXT", None)
                 rc = cmd_context_inject(
                     argparse.Namespace(action="status", config=str(cfg_file), json=True)
                 )
@@ -421,7 +421,7 @@ class ContextInjectCliTests(unittest.TestCase):
                 mock.patch("pathlib.Path.home", return_value=home),
                 mock.patch.dict(os.environ, {}, clear=False),
             ):
-                os.environ.pop("MOGMUX_AGENT_CONTEXT", None)
+                os.environ.pop("PANEMOG_AGENT_CONTEXT", None)
 
                 out_off = io.StringIO()
                 with redirect_stdout(out_off):
@@ -508,7 +508,7 @@ class ContextInjectCliTests(unittest.TestCase):
 
             with (
                 mock.patch("pathlib.Path.home", return_value=home),
-                mock.patch.dict(os.environ, {"MOGMUX_AGENT_CONTEXT": "0"}, clear=False),
+                mock.patch.dict(os.environ, {"PANEMOG_AGENT_CONTEXT": "0"}, clear=False),
             ):
                 out = io.StringIO()
                 with redirect_stdout(out):
@@ -524,7 +524,7 @@ class ContextInjectCliTests(unittest.TestCase):
                 rendered = out.getvalue()
                 self.assertIn("Agent context injection: off", rendered)
                 self.assertIn("inject_agent_context=true", rendered)
-                self.assertIn("MOGMUX_AGENT_CONTEXT: '0'", rendered)
+                self.assertIn("PANEMOG_AGENT_CONTEXT: '0'", rendered)
                 self.assertIn("unmanaged user skill", rendered)
                 self.assertIn("preserved", rendered)
 
@@ -538,7 +538,7 @@ class ContextInjectCliTests(unittest.TestCase):
                 mock.patch("pathlib.Path.home", return_value=home),
                 mock.patch.dict(os.environ, {}, clear=False),
             ):
-                os.environ.pop("MOGMUX_AGENT_CONTEXT", None)
+                os.environ.pop("PANEMOG_AGENT_CONTEXT", None)
 
                 out1 = io.StringIO()
                 with redirect_stdout(out1):

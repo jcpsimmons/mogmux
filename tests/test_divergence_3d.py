@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from mogmux.cli import main
-from mogmux.divergence_3d import (
+from panemog.cli import main
+from panemog.divergence_3d import (
     BrailleCanvas,
     Camera3D,
     _build_inspector_spec,
@@ -24,7 +24,7 @@ from mogmux.divergence_3d import (
     render_3d_ansi,
     render_3d_frame,
 )
-from mogmux.divergence_zoom import hit_test
+from panemog.divergence_zoom import hit_test
 
 
 class Divergence3DTests(unittest.TestCase):

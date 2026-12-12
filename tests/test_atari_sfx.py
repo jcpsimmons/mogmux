@@ -12,7 +12,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.atari_sfx import (
+from panemog.atari_sfx import (
     SFX_DIR,
     SFX_VARIANTS_DIR,
     check_and_update_cue_cooldown,
@@ -114,8 +114,8 @@ class AtariSfxAssetsTests(unittest.TestCase):
 class SoundTogglePersistenceTests(unittest.TestCase):
     def test_sentinel_config_fallback_and_env_override(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {k: v for k, v in os.environ.items() if k != "MOGMUX_SOUND"}
-            env["MOGMUX_STATE_DIR"] = tmp
+            env = {k: v for k, v in os.environ.items() if k != "PANEMOG_SOUND"}
+            env["PANEMOG_STATE_DIR"] = tmp
             with mock.patch.dict(os.environ, env, clear=True):
                 self.assertFalse(is_sound_enabled())
                 self.assertTrue(is_sound_enabled({"sound": {"enabled": True}}))
@@ -130,9 +130,9 @@ class SoundTogglePersistenceTests(unittest.TestCase):
                 self.assertFalse(is_sound_enabled({"sound": {"enabled": True}}))
 
                 # Env override beats both sentinel and config
-                with mock.patch.dict(os.environ, {"MOGMUX_SOUND": "1"}, clear=False):
+                with mock.patch.dict(os.environ, {"PANEMOG_SOUND": "1"}, clear=False):
                     self.assertTrue(is_sound_enabled({"sound": {"enabled": False}}))
-                with mock.patch.dict(os.environ, {"MOGMUX_SOUND": "0"}, clear=False):
+                with mock.patch.dict(os.environ, {"PANEMOG_SOUND": "0"}, clear=False):
                     set_sound_enabled(True)
                     self.assertFalse(is_sound_enabled({"sound": {"enabled": True}}))
 
@@ -177,56 +177,56 @@ class CueResolutionTests(unittest.TestCase):
 class AckComboTests(unittest.TestCase):
     def test_combo_escalation_caps_at_4_and_resets_after_window(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                self.assertEqual(record_ack_combo("mogmux", window_seconds=12.0, now=100.0), 1)
-                self.assertEqual(record_ack_combo("mogmux", window_seconds=12.0, now=103.0), 2)
-                self.assertEqual(record_ack_combo("mogmux", window_seconds=12.0, now=106.0), 3)
-                self.assertEqual(record_ack_combo("mogmux", window_seconds=12.0, now=109.0), 4)
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                self.assertEqual(record_ack_combo("panemog", window_seconds=12.0, now=100.0), 1)
+                self.assertEqual(record_ack_combo("panemog", window_seconds=12.0, now=103.0), 2)
+                self.assertEqual(record_ack_combo("panemog", window_seconds=12.0, now=106.0), 3)
+                self.assertEqual(record_ack_combo("panemog", window_seconds=12.0, now=109.0), 4)
                 # Caps at 4 within window
-                self.assertEqual(record_ack_combo("mogmux", window_seconds=12.0, now=112.0), 4)
+                self.assertEqual(record_ack_combo("panemog", window_seconds=12.0, now=112.0), 4)
                 # Separate session tracks independently
                 self.assertEqual(record_ack_combo("other", window_seconds=12.0, now=113.0), 1)
                 # At exact window expiry resets to 1
-                self.assertEqual(record_ack_combo("mogmux", window_seconds=12.0, now=124.0), 1)
+                self.assertEqual(record_ack_combo("panemog", window_seconds=12.0, now=124.0), 1)
 
                 # Corrupt JSON and backward clock skew recover cleanly
                 (Path(tmp) / "sfx_combo.json").write_text("{corrupt", encoding="utf-8")
-                self.assertEqual(record_ack_combo("mogmux", window_seconds=12.0, now=200.0), 1)
-                self.assertEqual(record_ack_combo("mogmux", window_seconds=12.0, now=150.0), 1)
+                self.assertEqual(record_ack_combo("panemog", window_seconds=12.0, now=200.0), 1)
+                self.assertEqual(record_ack_combo("panemog", window_seconds=12.0, now=150.0), 1)
 
 
 class PlayCueTests(unittest.TestCase):
     def _clean_env(self, state_dir_path: str) -> dict[str, str]:
-        env = {k: v for k, v in os.environ.items() if k != "MOGMUX_SOUND"}
-        env["MOGMUX_STATE_DIR"] = state_dir_path
+        env = {k: v for k, v in os.environ.items() if k != "PANEMOG_SOUND"}
+        env["PANEMOG_STATE_DIR"] = state_dir_path
         return env
 
     def test_disabled_and_dnd_block_playback_unless_forced(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
-                mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
             ):
                 # Disabled by default -> blocked
                 self.assertFalse(play_cue("boot"))
                 mock_popen.assert_not_called()
 
-                # Enabled + DND active -> blocked via mogmux.alerts.is_dnd_active
+                # Enabled + DND active -> blocked via panemog.alerts.is_dnd_active
                 set_sound_enabled(True)
-                with mock.patch("mogmux.alerts.is_dnd_active", return_value=True):
+                with mock.patch("panemog.alerts.is_dnd_active", return_value=True):
                     self.assertFalse(play_cue("boot"))
                     mock_popen.assert_not_called()
 
-                # Also blocked if patched directly on mogmux.atari_sfx.is_dnd_active
-                with mock.patch("mogmux.atari_sfx.is_dnd_active", return_value=True):
+                # Also blocked if patched directly on panemog.atari_sfx.is_dnd_active
+                with mock.patch("panemog.atari_sfx.is_dnd_active", return_value=True):
                     self.assertFalse(play_cue("boot"))
                     mock_popen.assert_not_called()
 
                 # respect_dnd=False in cfg allows playback while DND is active
-                with mock.patch("mogmux.alerts.is_dnd_active", return_value=True):
+                with mock.patch("panemog.alerts.is_dnd_active", return_value=True):
                     self.assertTrue(
                         play_cue(
                             "boot",
@@ -245,7 +245,7 @@ class PlayCueTests(unittest.TestCase):
 
                 # force=True bypasses disabled + DND
                 set_sound_enabled(False)
-                with mock.patch("mogmux.alerts.is_dnd_active", return_value=True):
+                with mock.patch("panemog.alerts.is_dnd_active", return_value=True):
                     self.assertTrue(play_cue("boot", force=True, volume=0.75, vary=False))
                     mock_popen.assert_called_once_with(
                         ["/usr/bin/afplay", "-v", "0.75", str(SFX_DIR / "boot_fanfare.wav")],
@@ -261,10 +261,10 @@ class PlayCueTests(unittest.TestCase):
                 set_sound_enabled(True)
 
                 with (
-                    mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                    mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                    mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                    mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+                    mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                    mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                    mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                    mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
                 ):
                     self.assertTrue(play_cue("done", agent="claude", volume=0.9))
                     mock_popen.assert_called_once_with(
@@ -277,13 +277,13 @@ class PlayCueTests(unittest.TestCase):
 
                 # Linux paplay fallback
                 with (
-                    mock.patch("mogmux.atari_sfx.sys.platform", "linux"),
-                    mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                    mock.patch("panemog.atari_sfx.sys.platform", "linux"),
+                    mock.patch("panemog.alerts.is_dnd_active", return_value=False),
                     mock.patch(
-                        "mogmux.atari_sfx.shutil.which",
+                        "panemog.atari_sfx.shutil.which",
                         side_effect=lambda b: "/usr/bin/paplay" if b == "paplay" else None,
                     ),
-                    mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+                    mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
                 ):
                     self.assertTrue(play_cue("clear", volume=0.5))
                     mock_popen.assert_called_once_with(
@@ -296,13 +296,13 @@ class PlayCueTests(unittest.TestCase):
 
                 # Linux aplay fallback when paplay absent
                 with (
-                    mock.patch("mogmux.atari_sfx.sys.platform", "linux"),
-                    mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                    mock.patch("panemog.atari_sfx.sys.platform", "linux"),
+                    mock.patch("panemog.alerts.is_dnd_active", return_value=False),
                     mock.patch(
-                        "mogmux.atari_sfx.shutil.which",
+                        "panemog.atari_sfx.shutil.which",
                         side_effect=lambda b: "/usr/bin/aplay" if b == "aplay" else None,
                     ),
-                    mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+                    mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
                 ):
                     self.assertTrue(play_cue("wispr"))
                     mock_popen.assert_called_once_with(
@@ -315,10 +315,10 @@ class PlayCueTests(unittest.TestCase):
 
                 # OSError never crashes
                 with (
-                    mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                    mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                    mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                    mock.patch("mogmux.atari_sfx.subprocess.Popen", side_effect=OSError("boom")),
+                    mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                    mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                    mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                    mock.patch("panemog.atari_sfx.subprocess.Popen", side_effect=OSError("boom")),
                 ):
                     self.assertFalse(play_cue("boot"))
 
@@ -329,11 +329,11 @@ class PlayCueTests(unittest.TestCase):
                 now_val = [1000.0]
 
                 with (
-                    mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                    mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                    mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                    mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
-                    mock.patch("mogmux.atari_sfx.time.time", side_effect=lambda: now_val[0]),
+                    mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                    mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                    mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                    mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
+                    mock.patch("panemog.atari_sfx.time.time", side_effect=lambda: now_val[0]),
                 ):
                     self.assertTrue(play_cue("hover", slot=1))
                     self.assertFalse(play_cue("hover", slot=2))  # within 0.06s
@@ -356,8 +356,8 @@ class PlayCueTests(unittest.TestCase):
 class CmdSoundTests(unittest.TestCase):
     def test_cmd_sound_on_off_toggle_status_and_test(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {k: v for k, v in os.environ.items() if k != "MOGMUX_SOUND"}
-            env["MOGMUX_STATE_DIR"] = tmp
+            env = {k: v for k, v in os.environ.items() if k != "PANEMOG_SOUND"}
+            env["PANEMOG_STATE_DIR"] = tmp
             with mock.patch.dict(os.environ, env, clear=True):
                 out = io.StringIO()
                 with redirect_stdout(out):
@@ -386,7 +386,7 @@ class CmdSoundTests(unittest.TestCase):
 
                 json_out = io.StringIO()
                 with (
-                    mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                    mock.patch("panemog.alerts.is_dnd_active", return_value=False),
                     redirect_stdout(json_out),
                 ):
                     rc = cmd_sound(Namespace(sound_action="status", json=True))
@@ -398,9 +398,9 @@ class CmdSoundTests(unittest.TestCase):
                 # test [cue] works even when disabled (force=True)
                 test_out = io.StringIO()
                 with (
-                    mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                    mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                    mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+                    mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                    mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                    mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
                     redirect_stdout(test_out),
                 ):
                     rc = cmd_sound(Namespace(sound_action="test", cue="overdrive_6up"))
@@ -421,7 +421,7 @@ class CmdSoundTests(unittest.TestCase):
                 # Text status via `action` attr and default parser help handling
                 status_text = io.StringIO()
                 with (
-                    mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                    mock.patch("panemog.alerts.is_dnd_active", return_value=False),
                     redirect_stdout(status_text),
                 ):
                     rc_status = cmd_sound(Namespace(action="status"))
@@ -435,9 +435,9 @@ class CmdSoundTests(unittest.TestCase):
                 # Default bare test plays boot
                 boot_out = io.StringIO()
                 with (
-                    mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                    mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                    mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen_boot,
+                    mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                    mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                    mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen_boot,
                     redirect_stdout(boot_out),
                 ):
                     rc_boot = cmd_sound(Namespace(action="test"))
@@ -447,8 +447,8 @@ class CmdSoundTests(unittest.TestCase):
 
 class SynthworldVariantsTests(unittest.TestCase):
     def _clean_env(self, state_dir_path: str) -> dict[str, str]:
-        env = {k: v for k, v in os.environ.items() if k not in ("MOGMUX_SOUND", "MOGMUX_SOUND_VARY")}
-        env["MOGMUX_STATE_DIR"] = state_dir_path
+        env = {k: v for k, v in os.environ.items() if k not in ("PANEMOG_SOUND", "PANEMOG_SOUND_VARY")}
+        env["PANEMOG_STATE_DIR"] = state_dir_path
         return env
 
     def test_variant_wavs_exist_valid_pcm_and_distinct(self) -> None:
@@ -486,10 +486,10 @@ class SynthworldVariantsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
-                mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
             ):
                 set_sound_enabled(True)
                 cmds: list[list[str]] = []
@@ -511,7 +511,7 @@ class SynthworldVariantsTests(unittest.TestCase):
                     self.assertNotEqual(names[i], names[i - 1])
 
                 # When rate != 1.0, afplay receives -r <rate> -q 1
-                with mock.patch("mogmux.atari_sfx.random.choice", return_value=1.0595):
+                with mock.patch("panemog.atari_sfx.random.choice", return_value=1.0595):
                     chosen, rate = select_cue_variant(SFX_DIR / "done_claude.wav", "done")
                     # First play returns 1.0; second triggers random.choice -> 1.0595
                     self.assertEqual(rate, 1.0)
@@ -524,11 +524,11 @@ class SynthworldVariantsTests(unittest.TestCase):
             now_val = [1000.0]
             with (
                 mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
-                mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
-                mock.patch("mogmux.atari_sfx.time.time", side_effect=lambda: now_val[0]),
+                mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.atari_sfx.time.time", side_effect=lambda: now_val[0]),
             ):
                 set_sound_enabled(True)
                 played: list[str] = []
@@ -544,10 +544,10 @@ class SynthworldVariantsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
-                mock.patch("mogmux.atari_sfx.sys.platform", "darwin"),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.atari_sfx.sys.platform", "darwin"),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.atari_sfx.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen,
             ):
                 set_sound_enabled(True)
                 for _ in range(3):
@@ -555,7 +555,7 @@ class SynthworldVariantsTests(unittest.TestCase):
                     self.assertEqual(Path(mock_popen.call_args.args[0][-1]).name, "waiting_boss.wav")
                     self.assertNotIn("-r", mock_popen.call_args.args[0])
 
-                with mock.patch.dict(os.environ, {"MOGMUX_SOUND_VARY": "0"}, clear=False):
+                with mock.patch.dict(os.environ, {"PANEMOG_SOUND_VARY": "0"}, clear=False):
                     for _ in range(3):
                         self.assertTrue(play_cue("working", force=True))
                         self.assertEqual(Path(mock_popen.call_args.args[0][-1]).name, "working_rev.wav")
@@ -569,7 +569,7 @@ class SynthworldVariantsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 mock.patch.dict(os.environ, self._clean_env(tmp), clear=True),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
             ):
                 json_out = io.StringIO()
                 with redirect_stdout(json_out):

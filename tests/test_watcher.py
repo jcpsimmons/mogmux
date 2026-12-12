@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from mogmux.config import load_config
-from mogmux.state import load_pane_state, save_pane_state
-from mogmux.watcher import (
+from panemog.config import load_config
+from panemog.state import load_pane_state, save_pane_state
+from panemog.watcher import (
     _acquire_watcher_lock,
     is_clear_history_entry,
     is_watcher_running,
@@ -73,13 +73,13 @@ class WatcherTests(unittest.TestCase):
             root = Path(tmp)
             history = root / "history.jsonl"
             cfg = load_config(root / "missing.toml")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {
                         "pane_id": "1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "session_id": "conv-cleared",
                         "title": "old task",
@@ -91,11 +91,11 @@ class WatcherTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "2",
                     {
                         "pane_id": "2",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "session_id": "conv-resumed",
                         "title": "resumed task",
@@ -106,11 +106,11 @@ class WatcherTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "session_id": "conv-cleared",
                         "title": "claude task",
@@ -141,23 +141,23 @@ class WatcherTests(unittest.TestCase):
                 ]
                 history.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-                with mock.patch("mogmux.watcher.apply_pane_appearance") as mock_apply:
-                    cleared = sync_agy_clears("mogmux", cfg, history_path=history)
+                with mock.patch("panemog.watcher.apply_pane_appearance") as mock_apply:
+                    cleared = sync_agy_clears("panemog", cfg, history_path=history)
 
                 self.assertEqual(cleared, ["1"])
-                st1 = load_pane_state("mogmux", "1")
+                st1 = load_pane_state("panemog", "1")
                 self.assertEqual(st1["status"], "fresh")
                 self.assertEqual(st1["title"], "new session")
                 self.assertEqual(st1["session_id"], "")
                 self.assertNotIn("flash_token", st1)
 
                 # Resumed conversation (updated=2000 > clear=1500) stays untouched.
-                st2 = load_pane_state("mogmux", "2")
+                st2 = load_pane_state("panemog", "2")
                 self.assertEqual(st2["status"], "idle")
                 self.assertEqual(st2["title"], "resumed task")
 
                 # Claude pane is never cleared by agy history.
-                st3 = load_pane_state("mogmux", "3")
+                st3 = load_pane_state("panemog", "3")
                 self.assertEqual(st3["status"], "idle")
                 mock_apply.assert_called_once()
                 self.assertEqual(mock_apply.call_args.args[4], "fresh")
@@ -169,13 +169,13 @@ class WatcherTests(unittest.TestCase):
             history = root / "history.jsonl"
             history.write_text("", encoding="utf-8")
 
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "7",
                     {
                         "pane_id": "7",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "session_id": "conv-live",
                         "title": "live task",
@@ -206,9 +206,9 @@ class WatcherTests(unittest.TestCase):
                         with history.open("a", encoding="utf-8") as f:
                             f.write(record[split:] + "\n")
 
-                with mock.patch("mogmux.watcher.apply_pane_appearance") as mock_apply:
+                with mock.patch("panemog.watcher.apply_pane_appearance") as mock_apply:
                     run_agy_watcher(
-                        "mogmux",
+                        "panemog",
                         config_override=str(root / "missing.toml"),
                         history_path=history,
                         poll_interval=0.05,
@@ -218,7 +218,7 @@ class WatcherTests(unittest.TestCase):
                         max_ticks=4,
                     )
 
-                st = load_pane_state("mogmux", "7")
+                st = load_pane_state("panemog", "7")
                 self.assertEqual(st["status"], "fresh")
                 self.assertEqual(st["title"], "new session")
                 self.assertEqual(st["session_id"], "")
@@ -228,16 +228,16 @@ class WatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             history = root / "history.jsonl"
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                self.assertFalse(is_watcher_running("mogmux"))
-                lock = _acquire_watcher_lock("mogmux")
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                self.assertFalse(is_watcher_running("panemog"))
+                lock = _acquire_watcher_lock("panemog")
                 self.assertIsNotNone(lock)
                 try:
-                    self.assertTrue(is_watcher_running("mogmux"))
+                    self.assertTrue(is_watcher_running("panemog"))
                     # A second watcher exits immediately without sleeping.
                     sleeps = [0]
                     run_agy_watcher(
-                        "mogmux",
+                        "panemog",
                         config_override=str(root / "missing.toml"),
                         history_path=history,
                         sleep_fn=lambda _s: sleeps.__setitem__(0, sleeps[0] + 1),
@@ -248,11 +248,11 @@ class WatcherTests(unittest.TestCase):
                 finally:
                     lock.close()
 
-                self.assertFalse(is_watcher_running("mogmux"))
+                self.assertFalse(is_watcher_running("panemog"))
                 # Exits when session disappears on check tick.
                 ticks = [0]
                 run_agy_watcher(
-                    "mogmux",
+                    "panemog",
                     config_override=str(root / "missing.toml"),
                     history_path=history,
                     session_check_ticks=2,

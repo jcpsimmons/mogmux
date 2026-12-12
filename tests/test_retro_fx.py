@@ -11,8 +11,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.config import DEFAULT_CONFIG
-from mogmux.retro_fx import (
+from panemog.config import DEFAULT_CONFIG
+from panemog.retro_fx import (
     GLITCH_GLYPHS,
     animate_glitch_title,
     crt_clear_frames,
@@ -25,7 +25,7 @@ from mogmux.retro_fx import (
     streak_state_path,
     toast_path,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 class CrtClearFxTests(unittest.TestCase):
@@ -57,7 +57,7 @@ class CrtClearFxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "MOGMUX_NO_FX": "0"},
+                {"PANEMOG_STATE_DIR": tmp, "PANEMOG_NO_FX": "0"},
                 clear=False,
             ):
                 renames: list[tuple[str | None, str, str]] = []
@@ -65,12 +65,12 @@ class CrtClearFxTests(unittest.TestCase):
                 stdout_buf = io.StringIO()
 
                 with (
-                    mock.patch("mogmux.zellij.write_chars") as mock_write_chars,
-                    mock.patch("mogmux.zellij.write_bytes") as mock_write_bytes,
+                    mock.patch("panemog.zellij.write_chars") as mock_write_chars,
+                    mock.patch("panemog.zellij.write_bytes") as mock_write_bytes,
                     redirect_stdout(stdout_buf),
                 ):
                     ok = play_crt_clear_fx(
-                        "mogmux",
+                        "panemog",
                         "3",
                         DEFAULT_CONFIG,
                         sleep_fn=sleeps.append,
@@ -85,21 +85,21 @@ class CrtClearFxTests(unittest.TestCase):
                 self.assertEqual(
                     renames,
                     [
-                        ("mogmux", "terminal_3", "[▓▓▓▓▓▒▒▒▒▒▒▓▓▓▓▓]"),
-                        ("mogmux", "terminal_3", "━━━══[ ✦ ]══━━━"),
-                        ("mogmux", "terminal_3", "──────✦──────"),
-                        ("mogmux", "terminal_3", "      ·      "),
-                        ("mogmux", "terminal_3", "○ new session"),
+                        ("panemog", "terminal_3", "[▓▓▓▓▓▒▒▒▒▒▒▓▓▓▓▓]"),
+                        ("panemog", "terminal_3", "━━━══[ ✦ ]══━━━"),
+                        ("panemog", "terminal_3", "──────✦──────"),
+                        ("panemog", "terminal_3", "      ·      "),
+                        ("panemog", "terminal_3", "○ new session"),
                     ],
                 )
 
     def test_play_crt_clear_fx_uses_pane_agent_ascii_badge_and_custom_title(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "terminal_5",
-                    {"pane_id": "terminal_5", "session": "mogmux", "agent": "claude"},
+                    {"pane_id": "terminal_5", "session": "panemog", "agent": "claude"},
                 )
                 cfg = {
                     "grid": {"badge_style": "ascii"},
@@ -109,7 +109,7 @@ class CrtClearFxTests(unittest.TestCase):
                 }
                 renames: list[tuple[str | None, str, str]] = []
                 ok = play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "terminal_5",
                     cfg,
                     step_ms=10,
@@ -117,11 +117,11 @@ class CrtClearFxTests(unittest.TestCase):
                     rename_fn=lambda s, p, t: renames.append((s, p, t)),
                 )
                 self.assertTrue(ok)
-                self.assertEqual(renames[-1], ("mogmux", "terminal_5", "[CC] ○ ready"))
+                self.assertEqual(renames[-1], ("panemog", "terminal_5", "[CC] ○ ready"))
 
                 renames.clear()
                 ok2 = play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "5",
                     cfg,
                     final_title="custom end",
@@ -130,16 +130,16 @@ class CrtClearFxTests(unittest.TestCase):
                     rename_fn=lambda s, p, t: renames.append((s, p, t)) or True,
                 )
                 self.assertTrue(ok2)
-                self.assertEqual(renames[-1], ("mogmux", "terminal_5", "custom end"))
+                self.assertEqual(renames[-1], ("panemog", "terminal_5", "custom end"))
 
     def test_play_crt_clear_fx_respects_no_fx_config_and_failures(self) -> None:
         renames: list[str] = []
         sleeps: list[float] = []
 
-        with mock.patch.dict(os.environ, {"MOGMUX_NO_FX": "1"}, clear=False):
+        with mock.patch.dict(os.environ, {"PANEMOG_NO_FX": "1"}, clear=False):
             self.assertFalse(
                 play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "1",
                     DEFAULT_CONFIG,
                     sleep_fn=sleeps.append,
@@ -149,10 +149,10 @@ class CrtClearFxTests(unittest.TestCase):
         self.assertEqual(renames, [])
         self.assertEqual(sleeps, [])
 
-        with mock.patch.dict(os.environ, {"MOGMUX_NO_FX": "0"}, clear=False):
+        with mock.patch.dict(os.environ, {"PANEMOG_NO_FX": "0"}, clear=False):
             self.assertFalse(
                 play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {"retro": {"crt_clear": False}},
                     sleep_fn=sleeps.append,
@@ -161,7 +161,7 @@ class CrtClearFxTests(unittest.TestCase):
             )
             self.assertFalse(
                 play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {"retro": {"enabled": False}},
                     sleep_fn=sleeps.append,
@@ -170,7 +170,7 @@ class CrtClearFxTests(unittest.TestCase):
             )
             self.assertFalse(
                 play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "",
                     DEFAULT_CONFIG,
                     sleep_fn=sleeps.append,
@@ -183,7 +183,7 @@ class CrtClearFxTests(unittest.TestCase):
             # First frame failure aborts without sleeping
             self.assertFalse(
                 play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "2",
                     DEFAULT_CONFIG,
                     sleep_fn=sleeps.append,
@@ -203,7 +203,7 @@ class CrtClearFxTests(unittest.TestCase):
 
             self.assertFalse(
                 play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "2",
                     DEFAULT_CONFIG,
                     final_title="○ clean",
@@ -219,7 +219,7 @@ class CrtClearFxTests(unittest.TestCase):
 
             self.assertFalse(
                 play_crt_clear_fx(
-                    "mogmux",
+                    "panemog",
                     "2",
                     DEFAULT_CONFIG,
                     sleep_fn=sleeps.append,
@@ -261,21 +261,21 @@ class GlitchTitleFxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "MOGMUX_NO_FX": "0"},
+                {"PANEMOG_STATE_DIR": tmp, "PANEMOG_NO_FX": "0"},
                 clear=False,
             ):
                 renames: list[tuple[str | None, str, str]] = []
                 sleeps: list[float] = []
 
                 with (
-                    mock.patch("mogmux.retro_fx._is_session_redacted", return_value=False),
+                    mock.patch("panemog.retro_fx._is_session_redacted", return_value=False),
                     mock.patch(
-                        "mogmux.retro_fx.pane_title_with_git",
+                        "panemog.retro_fx.pane_title_with_git",
                         return_value="fix auth bug [wt5/fx*]",
                     ) as mock_git,
                 ):
                     ok = animate_glitch_title(
-                        "mogmux",
+                        "panemog",
                         "4",
                         DEFAULT_CONFIG,
                         agent_name="claude",
@@ -294,19 +294,19 @@ class GlitchTitleFxTests(unittest.TestCase):
                 self.assertEqual(sleeps, [0.045, 0.045, 0.045, 0.045])
                 self.assertEqual(len(renames), 5)
                 for sess, term_id, title in renames[:-1]:
-                    self.assertEqual(sess, "mogmux")
+                    self.assertEqual(sess, "panemog")
                     self.assertEqual(term_id, "terminal_4")
                     self.assertTrue(title.startswith("🟠 ● "))
                 self.assertEqual(
                     renames[-1],
-                    ("mogmux", "terminal_4", "🟠 ● fix auth bug [wt5/fx*]"),
+                    ("panemog", "terminal_4", "🟠 ● fix auth bug [wt5/fx*]"),
                 )
 
                 # Verify stalled=True passes through to format_pane_title
                 stalled_renames: list[str] = []
                 self.assertTrue(
                     animate_glitch_title(
-                        "mogmux",
+                        "panemog",
                         "4",
                         DEFAULT_CONFIG,
                         agent_name="claude",
@@ -324,16 +324,16 @@ class GlitchTitleFxTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "MOGMUX_NO_FX": "0"},
+                {"PANEMOG_STATE_DIR": tmp, "PANEMOG_NO_FX": "0"},
                 clear=False,
             ):
                 # Case 1: flash_token already active before start (stored under numeric ID)
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "waiting",
                         "title": "approve bash",
@@ -344,7 +344,7 @@ class GlitchTitleFxTests(unittest.TestCase):
                 sleeps: list[float] = []
                 self.assertFalse(
                     animate_glitch_title(
-                        "mogmux",
+                        "panemog",
                         "terminal_3",
                         DEFAULT_CONFIG,
                         agent_name="agy",
@@ -359,11 +359,11 @@ class GlitchTitleFxTests(unittest.TestCase):
 
                 # Case 2: flash_token appears right before final frame
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "7",
                     {
                         "pane_id": "7",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "working",
                         "title": "old",
@@ -374,11 +374,11 @@ class GlitchTitleFxTests(unittest.TestCase):
                 def inject_flash_on_4th_sleep(_sec: float) -> None:
                     if len(calls_before_flash) == 4:
                         save_pane_state(
-                            "mogmux",
+                            "panemog",
                             "7",
                             {
                                 "pane_id": "7",
-                                "session": "mogmux",
+                                "session": "panemog",
                                 "agent": "claude",
                                 "status": "waiting",
                                 "title": "old",
@@ -387,7 +387,7 @@ class GlitchTitleFxTests(unittest.TestCase):
                         )
 
                 ok = animate_glitch_title(
-                    "mogmux",
+                    "panemog",
                     "7",
                     DEFAULT_CONFIG,
                     agent_name="claude",
@@ -403,11 +403,11 @@ class GlitchTitleFxTests(unittest.TestCase):
                 # Case 3: direct load_pane_state mock returns flash_token on final check
                 mock_renames: list[str] = []
                 with mock.patch(
-                    "mogmux.retro_fx.load_pane_state",
+                    "panemog.retro_fx.load_pane_state",
                     side_effect=[{}, {}, {}, {}, {"flash_token": "tok-final"}],
                 ) as mock_load:
                     ok_mock = animate_glitch_title(
-                        "mogmux",
+                        "panemog",
                         "9",
                         DEFAULT_CONFIG,
                         agent_name="agy",
@@ -424,10 +424,10 @@ class GlitchTitleFxTests(unittest.TestCase):
         renames: list[str] = []
         sleeps: list[float] = []
 
-        with mock.patch.dict(os.environ, {"MOGMUX_NO_FX": "1"}, clear=False):
+        with mock.patch.dict(os.environ, {"PANEMOG_NO_FX": "1"}, clear=False):
             self.assertFalse(
                 animate_glitch_title(
-                    "mogmux",
+                    "panemog",
                     "1",
                     DEFAULT_CONFIG,
                     agent_name="claude",
@@ -439,10 +439,10 @@ class GlitchTitleFxTests(unittest.TestCase):
             )
         self.assertEqual(renames, [])
 
-        with mock.patch.dict(os.environ, {"MOGMUX_NO_FX": "0"}, clear=False):
+        with mock.patch.dict(os.environ, {"PANEMOG_NO_FX": "0"}, clear=False):
             self.assertFalse(
                 animate_glitch_title(
-                    "mogmux",
+                    "panemog",
                     "1",
                     {"retro": {"glitch_titles": False}},
                     agent_name="claude",
@@ -454,7 +454,7 @@ class GlitchTitleFxTests(unittest.TestCase):
             )
             self.assertFalse(
                 animate_glitch_title(
-                    "mogmux",
+                    "panemog",
                     "1",
                     DEFAULT_CONFIG,
                     agent_name="claude",
@@ -469,11 +469,11 @@ class GlitchTitleFxTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 with mock.patch.dict(
                     os.environ,
-                    {"MOGMUX_STATE_DIR": tmp, "MOGMUX_REDACT": "1"},
+                    {"PANEMOG_STATE_DIR": tmp, "PANEMOG_REDACT": "1"},
                     clear=False,
                 ):
                     ok = animate_glitch_title(
-                        "mogmux",
+                        "panemog",
                         "2",
                         DEFAULT_CONFIG,
                         agent_name="claude",
@@ -493,51 +493,51 @@ class GlitchTitleFxTests(unittest.TestCase):
 class StreakBannerAndToastTests(unittest.TestCase):
     def test_paths_and_tier_escalation_window(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 self.assertEqual(
-                    streak_state_path("mogmux"), Path(tmp) / "streak-mogmux.json"
+                    streak_state_path("panemog"), Path(tmp) / "streak-panemog.json"
                 )
-                self.assertEqual(toast_path("mogmux"), Path(tmp) / "toast-mogmux.json")
+                self.assertEqual(toast_path("panemog"), Path(tmp) / "toast-panemog.json")
                 self.assertEqual(
                     streak_state_path("../evil/sess").parent, Path(tmp)
                 )
 
-                with mock.patch("mogmux.retro_fx.play_cue", return_value=True) as mock_cue:
-                    r1 = record_streak_clear("mogmux", DEFAULT_CONFIG, now=100.0)
+                with mock.patch("panemog.retro_fx.play_cue", return_value=True) as mock_cue:
+                    r1 = record_streak_clear("panemog", DEFAULT_CONFIG, now=100.0)
                     self.assertEqual(r1["streak"], 1)
                     self.assertEqual(r1["text"], "")
-                    self.assertFalse(toast_path("mogmux").exists())
+                    self.assertFalse(toast_path("panemog").exists())
                     mock_cue.assert_not_called()
 
-                    r2 = record_streak_clear("mogmux", DEFAULT_CONFIG, now=105.0)
+                    r2 = record_streak_clear("panemog", DEFAULT_CONFIG, now=105.0)
                     self.assertEqual(r2["streak"], 2)
                     self.assertEqual(r2["text"], "2x SYNC LOCK")
                     self.assertEqual(r2["tier"], "sync_lock")
                     mock_cue.assert_called_once_with("ack_combo", DEFAULT_CONFIG, combo=2)
                     mock_cue.reset_mock()
 
-                    r3 = record_streak_clear("mogmux", DEFAULT_CONFIG, now=110.0)
+                    r3 = record_streak_clear("panemog", DEFAULT_CONFIG, now=110.0)
                     self.assertEqual(r3["streak"], 3)
                     self.assertEqual(r3["text"], "3x HYPER STREAK")
                     self.assertEqual(r3["tier"], "hyper_streak")
                     mock_cue.assert_called_once_with("ack_combo", DEFAULT_CONFIG, combo=3)
                     mock_cue.reset_mock()
 
-                    r4 = record_streak_clear("mogmux", DEFAULT_CONFIG, now=115.0)
+                    r4 = record_streak_clear("panemog", DEFAULT_CONFIG, now=115.0)
                     self.assertEqual(r4["streak"], 4)
                     self.assertEqual(r4["text"], "4x NEON OVERDRIVE")
                     self.assertEqual(r4["tier"], "neon_overdrive")
                     mock_cue.assert_called_once_with("ack_combo", DEFAULT_CONFIG, combo=4)
                     mock_cue.reset_mock()
 
-                    r5 = record_streak_clear("mogmux", DEFAULT_CONFIG, now=120.0)
+                    r5 = record_streak_clear("panemog", DEFAULT_CONFIG, now=120.0)
                     self.assertEqual(r5["streak"], 5)
                     self.assertEqual(r5["text"], "5x SYNTHWAVE GODLIKE")
                     self.assertEqual(r5["tier"], "synthwave_godlike")
                     mock_cue.assert_called_once_with("overdrive", DEFAULT_CONFIG)
                     mock_cue.reset_mock()
 
-                    r6 = record_streak_clear("mogmux", DEFAULT_CONFIG, now=125.0)
+                    r6 = record_streak_clear("panemog", DEFAULT_CONFIG, now=125.0)
                     self.assertEqual(r6["streak"], 6)
                     self.assertEqual(r6["text"], "6x SYNTHWAVE GODLIKE")
                     mock_cue.assert_called_once_with("overdrive", DEFAULT_CONFIG)
@@ -548,72 +548,72 @@ class StreakBannerAndToastTests(unittest.TestCase):
                     self.assertEqual(other["streak"], 1)
 
                     # Exact window expiry (125 + 20 == 145) resets streak to 1
-                    reset_res = record_streak_clear("mogmux", DEFAULT_CONFIG, now=145.0)
+                    reset_res = record_streak_clear("panemog", DEFAULT_CONFIG, now=145.0)
                     self.assertEqual(reset_res["streak"], 1)
                     mock_cue.assert_not_called()
 
                     # Backward clock skew resets cleanly to 1
-                    skew_res = record_streak_clear("mogmux", DEFAULT_CONFIG, now=90.0)
+                    skew_res = record_streak_clear("panemog", DEFAULT_CONFIG, now=90.0)
                     self.assertEqual(skew_res["streak"], 1)
 
     def test_toast_persistence_ttl_and_corrupt_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(
                 os.environ,
-                {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0"},
+                {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0"},
                 clear=False,
             ):
                 # Corrupt streak file recovers to 1
-                streak_state_path("mogmux").write_text("{bad-json", encoding="utf-8")
-                with mock.patch("mogmux.atari_sfx.subprocess.Popen") as mock_popen:
-                    r1 = record_streak_clear("mogmux", DEFAULT_CONFIG, now=200.0)
-                    r2 = record_streak_clear("mogmux", DEFAULT_CONFIG, now=202.0)
-                    mock_popen.assert_not_called()  # MOGMUX_SOUND=0 suppresses playback
+                streak_state_path("panemog").write_text("{bad-json", encoding="utf-8")
+                with mock.patch("panemog.atari_sfx.subprocess.Popen") as mock_popen:
+                    r1 = record_streak_clear("panemog", DEFAULT_CONFIG, now=200.0)
+                    r2 = record_streak_clear("panemog", DEFAULT_CONFIG, now=202.0)
+                    mock_popen.assert_not_called()  # PANEMOG_SOUND=0 suppresses playback
 
                 self.assertEqual(r1["streak"], 1)
                 self.assertEqual(r2["streak"], 2)
                 self.assertFalse(r2["sfx_played"])
 
-                saved = json.loads(toast_path("mogmux").read_text(encoding="utf-8"))
+                saved = json.loads(toast_path("panemog").read_text(encoding="utf-8"))
                 self.assertEqual(saved["text"], "2x SYNC LOCK")
                 self.assertEqual(saved["streak"], 2)
                 self.assertEqual(saved["tier"], "sync_lock")
                 self.assertEqual(saved["created_at"], 202.0)
                 self.assertEqual(saved["expires_at"], 206.0)
 
-                active = read_active_toast("mogmux", now=205.9)
+                active = read_active_toast("panemog", now=205.9)
                 self.assertIsNotNone(active)
                 self.assertEqual(active["text"], "2x SYNC LOCK")  # type: ignore[index]
 
                 # Exact expiry and post-expiry return None
-                self.assertIsNone(read_active_toast("mogmux", now=206.0))
-                self.assertIsNone(read_active_toast("mogmux", now=210.0))
+                self.assertIsNone(read_active_toast("panemog", now=206.0))
+                self.assertIsNone(read_active_toast("panemog", now=210.0))
 
                 # Corrupt toast file returns None
-                toast_path("mogmux").write_text("{corrupt", encoding="utf-8")
-                self.assertIsNone(read_active_toast("mogmux", now=203.0))
+                toast_path("panemog").write_text("{corrupt", encoding="utf-8")
+                self.assertIsNone(read_active_toast("panemog", now=203.0))
 
     def test_streak_banners_disabled_and_trigger_sfx_false(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                with mock.patch("mogmux.retro_fx.play_cue") as mock_cue:
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                with mock.patch("panemog.retro_fx.play_cue") as mock_cue:
                     disabled_cfg = {"retro": {"streak_banners": False}}
-                    record_streak_clear("mogmux", disabled_cfg, now=10.0)
-                    res = record_streak_clear("mogmux", disabled_cfg, now=12.0)
+                    record_streak_clear("panemog", disabled_cfg, now=10.0)
+                    res = record_streak_clear("panemog", disabled_cfg, now=12.0)
                     self.assertEqual(res["streak"], 2)
                     self.assertIsNone(res["toast"])
-                    self.assertFalse(toast_path("mogmux").exists())
+                    self.assertFalse(toast_path("panemog").exists())
                     mock_cue.assert_not_called()
 
                     res_no_sfx = record_streak_clear(
-                        "mogmux",
+                        "panemog",
                         DEFAULT_CONFIG,
                         now=14.0,
                         trigger_sfx=False,
                     )
                     self.assertEqual(res_no_sfx["streak"], 3)
                     self.assertEqual(res_no_sfx["text"], "3x HYPER STREAK")
-                    self.assertTrue(toast_path("mogmux").is_file())
+                    self.assertTrue(toast_path("panemog").is_file())
                     mock_cue.assert_not_called()
 
     def test_render_toast_banner_formatting_and_bounds(self) -> None:

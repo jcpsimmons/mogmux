@@ -11,9 +11,9 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.config import load_config
-from mogmux.dashboard import _display_width
-from mogmux.diffview import (
+from panemog.config import load_config
+from panemog.dashboard import _display_width
+from panemog.diffview import (
     MAX_PATCH_LINES,
     SHIP_PROMPT,
     _normalize_numstat_path,
@@ -26,8 +26,8 @@ from mogmux.diffview import (
     render_patch_lines,
     run_diff,
 )
-from mogmux.state import save_pane_state
-from mogmux.worktrees import create_worktree, list_git_worktrees
+from panemog.state import save_pane_state
+from panemog.worktrees import create_worktree, list_git_worktrees
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -139,13 +139,13 @@ class PorcelainAndNumstatUnitTests(unittest.TestCase):
 
 class CollectPaneDiffsTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        self.cfg = load_config(Path("/nonexistent/panemog-config.toml"))
 
     def test_collect_pane_diffs_real_repo_and_worktree(self) -> None:
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False)
             )
             main_repo = _init_git_repo(tmp / "proj")
             wt_auth, _ = create_worktree(main_repo, "feat/auth")
@@ -218,7 +218,7 @@ class CollectPaneDiffsTests(unittest.TestCase):
                 },
             ]
 
-            with mock.patch("mogmux.diffview.list_panes", return_value=panes):
+            with mock.patch("panemog.diffview.list_panes", return_value=panes):
                 all_diffs = collect_pane_diffs("dev", self.cfg)
                 dirty_diffs = collect_pane_diffs("dev", self.cfg, dirty_only=True)
                 filtered_pane = collect_pane_diffs("dev", self.cfg, pane_filter="terminal_2")
@@ -269,7 +269,7 @@ class CollectPaneDiffsTests(unittest.TestCase):
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False)
             )
             repo = _init_git_repo(tmp / "big")
             big_lines = "\n".join(f"line {i}" for i in range(520)) + "\n"
@@ -289,7 +289,7 @@ class CollectPaneDiffsTests(unittest.TestCase):
             save_pane_state("s", "1", {"pane_id": "1", "agent": "claude", "status": "idle", "cwd": str(repo)})
             save_pane_state("s", "2", {"pane_id": "2", "agent": "agy", "status": "fresh", "cwd": str(unborn)})
 
-            with mock.patch("mogmux.diffview.list_panes", return_value=[]):
+            with mock.patch("panemog.diffview.list_panes", return_value=[]):
                 diffs = collect_pane_diffs("s", self.cfg)
 
         self.assertEqual(len(diffs), 2)
@@ -306,7 +306,7 @@ class CollectPaneDiffsTests(unittest.TestCase):
 
 class RenderDiffAndCliTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        self.cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.sample_item = {
             "pane_id": "2",
             "term_id": "terminal_2",
@@ -371,7 +371,7 @@ class RenderDiffAndCliTests(unittest.TestCase):
         )
         plain_joined = "\n".join(plain_lines)
         self.assertNotIn("\x1b", plain_joined)
-        self.assertIn("mogmux diff · grid · 1 pane (1 dirty, +20 -3)", plain_lines[0])
+        self.assertIn("panemog diff · grid · 1 pane (1 dirty, +20 -3)", plain_lines[0])
         self.assertIn("> 1. 🟠 ✓ oauth flow · [wt] feat/auth ↑1 · 2 files +20 -3 · pane 2 · focused", plain_joined)
         self.assertIn("     M   src/auth.py  +12 -3", plain_joined)
         self.assertIn("  Ready to ship", plain_lines[-2])
@@ -424,8 +424,8 @@ class RenderDiffAndCliTests(unittest.TestCase):
                 mock.patch.dict(
                     os.environ,
                     {
-                        "MOGMUX_STATE_DIR": str(tmp / "state"),
-                        "MOGMUX_CONFIG": str(tmp / "missing.toml"),
+                        "PANEMOG_STATE_DIR": str(tmp / "state"),
+                        "PANEMOG_CONFIG": str(tmp / "missing.toml"),
                     },
                     clear=False,
                 )
@@ -444,7 +444,7 @@ class RenderDiffAndCliTests(unittest.TestCase):
             ]
             parser = build_diff_parser()
 
-            with mock.patch("mogmux.diffview.list_panes", return_value=panes):
+            with mock.patch("panemog.diffview.list_panes", return_value=panes):
                 json_buf = io.StringIO()
                 with redirect_stdout(json_buf):
                     rc_json = cmd_diff(parser.parse_args(["-s", "beta", "--dirty-only", "--json"]))
@@ -478,15 +478,15 @@ class RenderDiffAndCliTests(unittest.TestCase):
                 mock.patch.dict(
                     os.environ,
                     {
-                        "MOGMUX_STATE_DIR": str(tmp / "state"),
-                        "MOGMUX_CONFIG": str(tmp / "missing.toml"),
+                        "PANEMOG_STATE_DIR": str(tmp / "state"),
+                        "PANEMOG_CONFIG": str(tmp / "missing.toml"),
                     },
                     clear=False,
                 )
             )
             err = io.StringIO()
             with (
-                mock.patch("mogmux.diffview.list_panes", side_effect=RuntimeError("zellij binary not found")),
+                mock.patch("panemog.diffview.list_panes", side_effect=RuntimeError("zellij binary not found")),
                 redirect_stderr(err),
             ):
                 rc = cmd_diff(argparse.Namespace(session="beta", plain=True))
@@ -496,7 +496,7 @@ class RenderDiffAndCliTests(unittest.TestCase):
 
 class DiffInteractiveKeyHandlerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        self.cfg = load_config(Path("/nonexistent/panemog-config.toml"))
 
     def test_keys_d_scroll_c_ship_and_q_quit(self) -> None:
         items = [
@@ -575,10 +575,10 @@ class DiffInteractiveKeyHandlerTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.diffview.collect_pane_diffs", return_value=items),
-            mock.patch("mogmux.diffview.send_to_pane", return_value=True) as mock_send,
-            mock.patch("mogmux.diffview.curses.curs_set"),
-            mock.patch("mogmux.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+            mock.patch("panemog.diffview.collect_pane_diffs", return_value=items),
+            mock.patch("panemog.diffview.send_to_pane", return_value=True) as mock_send,
+            mock.patch("panemog.diffview.curses.curs_set"),
+            mock.patch("panemog.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
         ):
             rc = run_diff("alpha", self.cfg)
 
@@ -626,10 +626,10 @@ class DiffInteractiveKeyHandlerTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.diffview.collect_pane_diffs", return_value=items),
-            mock.patch("mogmux.diffview.focus_pane_id", return_value=True) as mock_focus,
-            mock.patch("mogmux.diffview.curses.curs_set"),
-            mock.patch("mogmux.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+            mock.patch("panemog.diffview.collect_pane_diffs", return_value=items),
+            mock.patch("panemog.diffview.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("panemog.diffview.curses.curs_set"),
+            mock.patch("panemog.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
         ):
             rc = run_diff("alpha", self.cfg)
 
@@ -640,7 +640,7 @@ class DiffInteractiveKeyHandlerTests(unittest.TestCase):
         with ExitStack() as stack:
             tmp = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": str(tmp / "state")}, clear=False)
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": str(tmp / "state")}, clear=False)
             )
             repo = _init_git_repo(tmp / "repo")
             wt_merged, _ = create_worktree(repo, "feat/merged")
@@ -669,11 +669,11 @@ class DiffInteractiveKeyHandlerTests(unittest.TestCase):
             stdscr = _FakeStdscr([ord("w"), ord("w"), ord("q")])
             stack.enter_context(mock.patch("sys.stdin.isatty", return_value=True))
             stack.enter_context(mock.patch("sys.stdout.isatty", return_value=True))
-            stack.enter_context(mock.patch("mogmux.diffview.list_panes", return_value=panes))
-            stack.enter_context(mock.patch("mogmux.worktrees.list_panes", return_value=panes))
-            stack.enter_context(mock.patch("mogmux.diffview.curses.curs_set"))
+            stack.enter_context(mock.patch("panemog.diffview.list_panes", return_value=panes))
+            stack.enter_context(mock.patch("panemog.worktrees.list_panes", return_value=panes))
+            stack.enter_context(mock.patch("panemog.diffview.curses.curs_set"))
             stack.enter_context(
-                mock.patch("mogmux.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr))
+                mock.patch("panemog.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr))
             )
 
             rc = run_diff("s", self.cfg)
@@ -745,11 +745,11 @@ class DiffInteractiveKeyHandlerTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.diffview.collect_pane_diffs", return_value=items) as mock_collect,
-            mock.patch("mogmux.diffview.focus_pane_id", return_value=False),
-            mock.patch("mogmux.diffview.send_to_pane", return_value=False),
-            mock.patch("mogmux.diffview.curses.curs_set"),
-            mock.patch("mogmux.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+            mock.patch("panemog.diffview.collect_pane_diffs", return_value=items) as mock_collect,
+            mock.patch("panemog.diffview.focus_pane_id", return_value=False),
+            mock.patch("panemog.diffview.send_to_pane", return_value=False),
+            mock.patch("panemog.diffview.curses.curs_set"),
+            mock.patch("panemog.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
         ):
             rc = run_diff("alpha", self.cfg)
 
@@ -769,9 +769,9 @@ class DiffInteractiveKeyHandlerTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.diffview.collect_pane_diffs", return_value=[]),
-            mock.patch("mogmux.diffview.curses.curs_set"),
-            mock.patch("mogmux.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr_empty)),
+            mock.patch("panemog.diffview.collect_pane_diffs", return_value=[]),
+            mock.patch("panemog.diffview.curses.curs_set"),
+            mock.patch("panemog.diffview.curses.wrapper", side_effect=lambda fn: fn(stdscr_empty)),
         ):
             rc_empty = run_diff("alpha", self.cfg)
         self.assertEqual(rc_empty, 0)
@@ -785,7 +785,7 @@ class DiffInteractiveKeyHandlerTests(unittest.TestCase):
             stack.enter_context(
                 mock.patch.dict(
                     os.environ,
-                    {"MOGMUX_STATE_DIR": str(tmp / "state"), "ZELLIJ_PANE_ID": "terminal_9"},
+                    {"PANEMOG_STATE_DIR": str(tmp / "state"), "ZELLIJ_PANE_ID": "terminal_9"},
                     clear=False,
                 )
             )
@@ -803,7 +803,7 @@ class DiffInteractiveKeyHandlerTests(unittest.TestCase):
                     "pane_y": 10,
                 },
             ]
-            with mock.patch("mogmux.diffview.list_panes", return_value=panes):
+            with mock.patch("panemog.diffview.list_panes", return_value=panes):
                 diffs = collect_pane_diffs("s", self.cfg)
         self.assertEqual([d["pane_id"] for d in diffs], ["1"])
 

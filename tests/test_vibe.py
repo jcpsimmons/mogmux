@@ -1,4 +1,4 @@
-"""Tests for Synthworld ambient vibe WAV loops and `mogmux.vibe` loop controller."""
+"""Tests for Synthworld ambient vibe WAV loops and `panemog.vibe` loop controller."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ import unittest
 from unittest import mock
 import wave
 
-from mogmux import vibe
-from mogmux.vibe import (
+from panemog import vibe
+from panemog.vibe import (
     DEFAULT_VIBE_THRESHOLD,
     DEFAULT_VIBE_VOLUME,
     VIBE_DIR,
@@ -47,9 +47,9 @@ def _clean_sound_env(state_dir_path: str) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("MOGMUX_SOUND", "MOGMUX_VIBE", "MOGMUX_NO_VIBE_DAEMON")
+        if k not in ("PANEMOG_SOUND", "PANEMOG_VIBE", "PANEMOG_NO_VIBE_DAEMON")
     }
-    env["MOGMUX_STATE_DIR"] = state_dir_path
+    env["PANEMOG_STATE_DIR"] = state_dir_path
     return env
 
 
@@ -203,22 +203,22 @@ class SuppressionAndDndTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 mock.patch.dict(os.environ, _clean_sound_env(tmp), clear=True),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
             ):
                 self.assertFalse(is_sound_suppressed())
                 self.assertEqual(is_playback_suppressed({}), (False, None))
 
-                with mock.patch.dict(os.environ, {"MOGMUX_SOUND": "0"}, clear=False):
+                with mock.patch.dict(os.environ, {"PANEMOG_SOUND": "0"}, clear=False):
                     self.assertTrue(is_sound_suppressed())
                     self.assertEqual(is_playback_suppressed({}), (True, "env"))
-                    self.assertFalse(ensure_vibe_daemon("mogmux"))
+                    self.assertFalse(ensure_vibe_daemon("panemog"))
 
-                with mock.patch("mogmux.alerts.is_dnd_active", return_value=True):
+                with mock.patch("panemog.alerts.is_dnd_active", return_value=True):
                     self.assertEqual(is_playback_suppressed({"sound": {"respect_dnd": True}}), (True, "dnd"))
                     self.assertEqual(is_playback_suppressed({}), (True, "dnd"))
                     self.assertEqual(is_playback_suppressed({"sound": {"respect_dnd": False}}), (False, None))
 
-                with mock.patch("mogmux.vibe.is_dnd_active", return_value=True):
+                with mock.patch("panemog.vibe.is_dnd_active", return_value=True):
                     self.assertEqual(is_playback_suppressed({"sound": {"respect_dnd": True}}), (True, "dnd"))
 
 
@@ -228,23 +228,23 @@ class VibeDaemonTests(unittest.TestCase):
             env = _clean_sound_env(tmp)
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "darwin"),
-                mock.patch("mogmux.vibe.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.vibe.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.vibe.sys.platform", "darwin"),
+                mock.patch("panemog.vibe.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.vibe.subprocess.Popen") as mock_popen,
             ):
-                self.assertTrue(ensure_vibe_daemon("mogmux"))
+                self.assertTrue(ensure_vibe_daemon("panemog"))
                 mock_popen.assert_called_once()
                 cmd = mock_popen.call_args.args[0]
-                self.assertEqual(cmd[-2:], ["_vibe", "mogmux"])
+                self.assertEqual(cmd[-2:], ["_vibe", "panemog"])
 
             # Working pane count transitions 2 -> 4 switch chill -> hyper seamlessly
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "darwin"),
-                mock.patch("mogmux.vibe.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.vibe.count_working_panes", side_effect=[2, 4]),
-                mock.patch("mogmux.vibe.list_sessions", return_value=[]),
+                mock.patch("panemog.vibe.sys.platform", "darwin"),
+                mock.patch("panemog.vibe.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.vibe.count_working_panes", side_effect=[2, 4]),
+                mock.patch("panemog.vibe.list_sessions", return_value=[]),
             ):
                 fake_procs = []
                 for idx in range(2):
@@ -253,9 +253,9 @@ class VibeDaemonTests(unittest.TestCase):
                     proc.poll.return_value = 0
                     fake_procs.append(proc)
 
-                with mock.patch("mogmux.vibe.subprocess.Popen", side_effect=fake_procs) as mock_popen:
+                with mock.patch("panemog.vibe.subprocess.Popen", side_effect=fake_procs) as mock_popen:
                     rc = run_vibe_daemon(
-                        "mogmux",
+                        "panemog",
                         cfg={"retro": {"vibe_volume": 0.25, "vibe_threshold": 4}, "sound": {"respect_dnd": True}},
                         max_iterations=2,
                         sleep_fn=lambda _s: None,
@@ -269,8 +269,8 @@ class VibeDaemonTests(unittest.TestCase):
                 self.assertEqual(second_cmd, ["/usr/bin/afplay", "-v", "0.25", str(VIBE_DIR / "vibe_hyper.wav")])
 
                 # Lock released and PIDs cleared on exit
-                self.assertFalse(is_vibe_running("mogmux"))
-                st = load_vibe_state("mogmux")
+                self.assertFalse(is_vibe_running("panemog"))
+                st = load_vibe_state("panemog")
                 self.assertIsNone(st["daemon_pid"])
                 self.assertIsNone(st["child_pid"])
 
@@ -280,16 +280,16 @@ class VibeDaemonTests(unittest.TestCase):
             # DND blocks spawning player at all
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "linux"),
+                mock.patch("panemog.vibe.sys.platform", "linux"),
                 mock.patch(
-                    "mogmux.vibe.shutil.which",
+                    "panemog.vibe.shutil.which",
                     side_effect=lambda b: "/usr/bin/paplay" if b == "paplay" else None,
                 ),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=True),
-                mock.patch("mogmux.vibe.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.alerts.is_dnd_active", return_value=True),
+                mock.patch("panemog.vibe.subprocess.Popen") as mock_popen,
             ):
                 rc = run_vibe_daemon(
-                    "mogmux",
+                    "panemog",
                     cfg={"sound": {"respect_dnd": True}},
                     max_iterations=1,
                     sleep_fn=lambda _s: None,
@@ -300,16 +300,16 @@ class VibeDaemonTests(unittest.TestCase):
             # Linux paplay command + explicit mode change mid-loop triggers switch
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "linux"),
+                mock.patch("panemog.vibe.sys.platform", "linux"),
                 mock.patch(
-                    "mogmux.vibe.shutil.which",
+                    "panemog.vibe.shutil.which",
                     side_effect=lambda b: "/usr/bin/paplay" if b == "paplay" else None,
                 ),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.vibe.count_working_panes", return_value=1),
-                mock.patch("mogmux.vibe.list_sessions", return_value=[]),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.vibe.count_working_panes", return_value=1),
+                mock.patch("panemog.vibe.list_sessions", return_value=[]),
             ):
-                save_vibe_state("mogmux", {"enabled": True, "mode": "auto"})
+                save_vibe_state("panemog", {"enabled": True, "mode": "auto"})
                 proc1 = mock.MagicMock()
                 proc1.pid = 7001
                 poll_calls = {"n": 0}
@@ -318,7 +318,7 @@ class VibeDaemonTests(unittest.TestCase):
                     poll_calls["n"] += 1
                     if poll_calls["n"] == 3:
                         # Simulate user running `mog vibe hyper` mid-playback
-                        save_vibe_state("mogmux", {"enabled": True, "mode": "hyper"})
+                        save_vibe_state("panemog", {"enabled": True, "mode": "hyper"})
                     return None if poll_calls["n"] < 20 else 0
 
                 proc1.poll.side_effect = _poll1
@@ -327,9 +327,9 @@ class VibeDaemonTests(unittest.TestCase):
                 proc2.pid = 7002
                 proc2.poll.return_value = 0
 
-                with mock.patch("mogmux.vibe.subprocess.Popen", side_effect=[proc1, proc2]) as mock_popen:
+                with mock.patch("panemog.vibe.subprocess.Popen", side_effect=[proc1, proc2]) as mock_popen:
                     rc = run_vibe_daemon(
-                        "mogmux",
+                        "panemog",
                         cfg={"retro": {"vibe_volume": 0.20}},
                         check_interval=0.2,
                         poll_step=0.05,
@@ -354,7 +354,7 @@ class VibeDaemonTests(unittest.TestCase):
             env = _clean_sound_env(tmp)
             with mock.patch.dict(os.environ, env, clear=True):
                 save_vibe_state(
-                    "mogmux",
+                    "panemog",
                     {
                         "enabled": True,
                         "mode": "auto",
@@ -363,21 +363,21 @@ class VibeDaemonTests(unittest.TestCase):
                         "child_pid": 42222,
                     },
                 )
-                lock_p = vibe_lock_path("mogmux")
+                lock_p = vibe_lock_path("panemog")
                 lock_p.parent.mkdir(parents=True, exist_ok=True)
                 lock_p.write_text("41111\n42222\n", encoding="utf-8")
 
                 probe_states = [(True, 41111, 42222), (False, None, None)]
                 with (
-                    mock.patch("mogmux.vibe._probe_vibe_lock", side_effect=probe_states),
-                    mock.patch("mogmux.vibe.os.kill") as mock_kill,
+                    mock.patch("panemog.vibe._probe_vibe_lock", side_effect=probe_states),
+                    mock.patch("panemog.vibe.os.kill") as mock_kill,
                 ):
-                    stopped = stop_vibe_daemon("mogmux", wait_timeout=0.1)
+                    stopped = stop_vibe_daemon("panemog", wait_timeout=0.1)
 
                 self.assertTrue(stopped)
                 mock_kill.assert_any_call(42222, signal.SIGTERM)
                 mock_kill.assert_any_call(41111, signal.SIGTERM)
-                st = load_vibe_state("mogmux")
+                st = load_vibe_state("panemog")
                 self.assertFalse(st["enabled"])
                 self.assertEqual(st["mode"], "off")
                 self.assertIsNone(st["daemon_pid"])
@@ -388,17 +388,17 @@ class VibeDaemonTests(unittest.TestCase):
             env = _clean_sound_env(tmp)
             with mock.patch.dict(os.environ, env, clear=True):
                 # Write sample pane states and verify working count
-                panes_dir = Path(tmp) / "panes" / "mogmux"
+                panes_dir = Path(tmp) / "panes" / "panemog"
                 panes_dir.mkdir(parents=True, exist_ok=True)
                 for idx, status in enumerate(("working", "working", "idle", "waiting", "working", "working")):
                     (panes_dir / f"p{idx}.json").write_text(
                         json.dumps({"pane_id": str(idx), "status": status}),
                         encoding="utf-8",
                     )
-                self.assertEqual(count_working_panes("mogmux"), 4)
+                self.assertEqual(count_working_panes("panemog"), 4)
 
                 # Held lock reports running=True; unlocked reports False
-                lock_p = vibe_lock_path("mogmux")
+                lock_p = vibe_lock_path("panemog")
                 lock_p.parent.mkdir(parents=True, exist_ok=True)
                 lock_p.write_text("99999\n88888\n", encoding="utf-8")
 
@@ -406,12 +406,12 @@ class VibeDaemonTests(unittest.TestCase):
                 self.assertEqual(vibe._parse_lock_text("99999\n88888\n"), (99999, 88888))
                 self.assertEqual(vibe._parse_lock_text('{"pid": 123, "child_pid": 456}'), (123, 456))
 
-                with mock.patch("mogmux.vibe.fcntl.flock", side_effect=BlockingIOError("locked")):
-                    running, dpid, cpid = vibe._probe_vibe_lock("mogmux")
+                with mock.patch("panemog.vibe.fcntl.flock", side_effect=BlockingIOError("locked")):
+                    running, dpid, cpid = vibe._probe_vibe_lock("panemog")
                 self.assertTrue(running)
                 self.assertEqual(dpid, 99999)
                 self.assertEqual(cpid, 88888)
-                self.assertFalse(is_vibe_running("mogmux"))
+                self.assertFalse(is_vibe_running("panemog"))
 
     def test_daemon_exits_on_session_end_and_sigterm_and_dnd_mid_loop(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -419,21 +419,21 @@ class VibeDaemonTests(unittest.TestCase):
             # 1. Session becomes EXITED -> daemon terminates active child and exits
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "darwin"),
-                mock.patch("mogmux.vibe.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.vibe.count_working_panes", return_value=0),
+                mock.patch("panemog.vibe.sys.platform", "darwin"),
+                mock.patch("panemog.vibe.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.vibe.count_working_panes", return_value=0),
                 mock.patch(
-                    "mogmux.vibe.list_sessions",
-                    side_effect=[[("mogmux", False)], [("mogmux", True)]],
+                    "panemog.vibe.list_sessions",
+                    side_effect=[[("panemog", False)], [("panemog", True)]],
                 ),
             ):
                 proc = mock.MagicMock()
                 proc.pid = 6001
                 proc.poll.return_value = None
-                with mock.patch("mogmux.vibe.subprocess.Popen", return_value=proc):
+                with mock.patch("panemog.vibe.subprocess.Popen", return_value=proc):
                     rc = run_vibe_daemon(
-                        "mogmux",
+                        "panemog",
                         cfg={"retro": {"vibe_volume": 0.20}},
                         check_interval=0.2,
                         poll_step=0.05,
@@ -447,10 +447,10 @@ class VibeDaemonTests(unittest.TestCase):
             # 2. DND flips on mid-playback -> stops child, pauses, resumes when DND clears
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "darwin"),
-                mock.patch("mogmux.vibe.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.vibe.count_working_panes", return_value=0),
-                mock.patch("mogmux.vibe.list_sessions", return_value=[]),
+                mock.patch("panemog.vibe.sys.platform", "darwin"),
+                mock.patch("panemog.vibe.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.vibe.count_working_panes", return_value=0),
+                mock.patch("panemog.vibe.list_sessions", return_value=[]),
             ):
                 dnd_flag = {"active": False}
 
@@ -481,11 +481,11 @@ class VibeDaemonTests(unittest.TestCase):
                         dnd_flag["active"] = False
 
                 with (
-                    mock.patch("mogmux.alerts.is_dnd_active", side_effect=_dnd),
-                    mock.patch("mogmux.vibe.subprocess.Popen", side_effect=[proc1, proc2]) as mock_popen,
+                    mock.patch("panemog.alerts.is_dnd_active", side_effect=_dnd),
+                    mock.patch("panemog.vibe.subprocess.Popen", side_effect=[proc1, proc2]) as mock_popen,
                 ):
                     rc = run_vibe_daemon(
-                        "mogmux",
+                        "panemog",
                         cfg={"sound": {"respect_dnd": True}},
                         check_interval=0.2,
                         poll_step=0.05,
@@ -499,11 +499,11 @@ class VibeDaemonTests(unittest.TestCase):
             # 3. SIGTERM directly triggers clean child termination
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "darwin"),
-                mock.patch("mogmux.vibe.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.vibe.count_working_panes", return_value=0),
-                mock.patch("mogmux.vibe.list_sessions", return_value=[]),
+                mock.patch("panemog.vibe.sys.platform", "darwin"),
+                mock.patch("panemog.vibe.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.vibe.count_working_panes", return_value=0),
+                mock.patch("panemog.vibe.list_sessions", return_value=[]),
             ):
                 proc_sig = mock.MagicMock()
                 proc_sig.pid = 6201
@@ -515,9 +515,9 @@ class VibeDaemonTests(unittest.TestCase):
                     if sig_calls["n"] == 2:
                         os.kill(os.getpid(), signal.SIGTERM)
 
-                with mock.patch("mogmux.vibe.subprocess.Popen", return_value=proc_sig):
+                with mock.patch("panemog.vibe.subprocess.Popen", return_value=proc_sig):
                     rc = run_vibe_daemon(
-                        "mogmux",
+                        "panemog",
                         check_interval=1.0,
                         poll_step=0.05,
                         max_iterations=5,
@@ -526,7 +526,7 @@ class VibeDaemonTests(unittest.TestCase):
                 self.assertEqual(rc, 0)
                 proc_sig.terminate.assert_called()
 
-    def test_ensure_daemon_guards_and_mogmux_bin(self) -> None:
+    def test_ensure_daemon_guards_and_panemog_bin(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = _clean_sound_env(tmp)
             fake_bin = Path(tmp) / "mog"
@@ -535,19 +535,19 @@ class VibeDaemonTests(unittest.TestCase):
 
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "darwin"),
-                mock.patch("mogmux.vibe.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.vibe.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.vibe.sys.platform", "darwin"),
+                mock.patch("panemog.vibe.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.vibe.subprocess.Popen") as mock_popen,
             ):
-                self.assertTrue(ensure_vibe_daemon("mogmux", mogmux_bin=str(fake_bin)))
-                self.assertEqual(mock_popen.call_args.args[0], [str(fake_bin), "_vibe", "mogmux"])
+                self.assertTrue(ensure_vibe_daemon("panemog", panemog_bin=str(fake_bin)))
+                self.assertEqual(mock_popen.call_args.args[0], [str(fake_bin), "_vibe", "panemog"])
 
-                with mock.patch.dict(os.environ, {"MOGMUX_NO_VIBE_DAEMON": "1"}, clear=False):
-                    self.assertFalse(ensure_vibe_daemon("mogmux"))
+                with mock.patch.dict(os.environ, {"PANEMOG_NO_VIBE_DAEMON": "1"}, clear=False):
+                    self.assertFalse(ensure_vibe_daemon("panemog"))
 
-                with mock.patch("mogmux.vibe._probe_vibe_lock", return_value=(True, 1234, None)):
+                with mock.patch("panemog.vibe._probe_vibe_lock", return_value=(True, 1234, None)):
                     mock_popen.reset_mock()
-                    self.assertTrue(ensure_vibe_daemon("mogmux"))
+                    self.assertTrue(ensure_vibe_daemon("panemog"))
                     mock_popen.assert_not_called()
 
 
@@ -572,10 +572,10 @@ class CmdVibeCliTests(unittest.TestCase):
             env = _clean_sound_env(tmp)
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.sys.platform", "darwin"),
-                mock.patch("mogmux.vibe.shutil.which", return_value="/usr/bin/afplay"),
-                mock.patch("mogmux.alerts.is_dnd_active", return_value=False),
-                mock.patch("mogmux.vibe.subprocess.Popen") as mock_popen,
+                mock.patch("panemog.vibe.sys.platform", "darwin"),
+                mock.patch("panemog.vibe.shutil.which", return_value="/usr/bin/afplay"),
+                mock.patch("panemog.alerts.is_dnd_active", return_value=False),
+                mock.patch("panemog.vibe.subprocess.Popen") as mock_popen,
             ):
                 # Status when off
                 out = io.StringIO()
@@ -634,8 +634,8 @@ class CmdVibeCliTests(unittest.TestCase):
                     self.assertEqual(cmd_vibe(argparse.Namespace(vibe_action="status")), 0)
                 self.assertIn("vibe (", out_txt.getvalue().lower())
 
-                # MOGMUX_SOUND=0 suppresses spawning during `on`
-                with mock.patch.dict(os.environ, {"MOGMUX_SOUND": "0"}, clear=False):
+                # PANEMOG_SOUND=0 suppresses spawning during `on`
+                with mock.patch.dict(os.environ, {"PANEMOG_SOUND": "0"}, clear=False):
                     mock_popen.reset_mock()
                     out_muted = io.StringIO()
                     with redirect_stdout(out_muted):
@@ -653,7 +653,7 @@ class CmdVibeCliTests(unittest.TestCase):
             # Hidden _vibe entry point delegates to run_vibe_daemon
             with (
                 mock.patch.dict(os.environ, env, clear=True),
-                mock.patch("mogmux.vibe.run_vibe_daemon", return_value=0) as mock_run,
+                mock.patch("panemog.vibe.run_vibe_daemon", return_value=0) as mock_run,
             ):
                 self.assertEqual(cmd__vibe(argparse.Namespace(session="my-sess", config=None)), 0)
                 mock_run.assert_called_once_with("my-sess", config_override=None)

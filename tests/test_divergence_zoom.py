@@ -12,9 +12,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from mogmux.divergence import child_node_id
-from mogmux.divergence_3d import make_demo_run, render_3d_frame
-from mogmux.divergence_zoom import (
+from panemog.divergence import child_node_id
+from panemog.divergence_3d import make_demo_run, render_3d_frame
+from panemog.divergence_zoom import (
     MacOSMiddleButtonTracker,
     ZoomController,
     _clear_active_3d_sentinel,
@@ -221,14 +221,14 @@ class DivergenceZoomTests(unittest.TestCase):
         self.assertEqual(tracker.poll(), (True, 0.0, 0.0))
 
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}):
                 self.assertFalse(is_diverge_3d_active())
                 _write_active_3d_sentinel()
                 self.assertTrue(is_diverge_3d_active())
                 _clear_active_3d_sentinel()
                 self.assertFalse(is_diverge_3d_active())
                 # Dead PID returns False
-                from mogmux.divergence_zoom import active_3d_sentinel_path
+                from panemog.divergence_zoom import active_3d_sentinel_path
                 active_3d_sentinel_path().write_text("99999999\n", encoding="utf-8")
                 self.assertFalse(is_diverge_3d_active())
 

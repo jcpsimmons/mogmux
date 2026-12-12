@@ -1,6 +1,6 @@
 import unittest
 
-from mogmux.summarizer import clean_words, heuristic_title, parse_summary_reply
+from panemog.summarizer import clean_words, heuristic_title, parse_summary_reply
 
 
 class SummarizerTests(unittest.TestCase):

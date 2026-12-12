@@ -1,0 +1,683 @@
+"""Thin wrapper around the Zellij CLI for pane renaming, tinting, and queries."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from collections.abc import Sequence
+from typing import Any
+
+from panemog.config import format_pane_title, get_agent_config
+from panemog.gitinfo import pane_title_with_git
+from panemog.state import log, normalize_pane_id
+
+
+def find_zellij() -> str | None:
+    """Locate the zellij binary on PATH."""
+    return shutil.which("zellij")
+
+
+def check_zellij() -> tuple[str, str]:
+    """Return (binary_path, version_string) or raise RuntimeError if missing."""
+    binary = find_zellij()
+    if not binary:
+        raise RuntimeError(
+            "zellij binary not found on PATH. Install Zellij (https://zellij.dev) first."
+        )
+    res = subprocess.run(
+        [binary, "--version"], capture_output=True, text=True, timeout=5
+    )
+    version = (res.stdout or res.stderr or "").strip()
+    return binary, version
+
+
+def _base_cmd(session: str | None) -> list[str]:
+    binary = find_zellij()
+    if not binary:
+        raise RuntimeError("zellij binary not found")
+    cmd = [binary]
+    if session:
+        cmd.extend(["--session", session])
+    return cmd
+
+
+def _run_quiet(cmd: list[str], timeout: float = 2.0) -> bool:
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=timeout,
+        )
+        if res.returncode != 0:
+            err = (res.stderr or "").strip()
+            log(f"zellij cmd failed rc={res.returncode}: {' '.join(cmd)} :: {err}")
+            return False
+        return True
+    except Exception as exc:
+        log(f"zellij cmd error: {' '.join(cmd)} :: {exc!r}")
+        return False
+
+
+def rename_pane(session: str | None, pane_id: str, title: str) -> bool:
+    """Rename a specific Zellij pane."""
+    cmd = _base_cmd(session) + ["action", "rename-pane", "-p", str(pane_id), title]
+    return _run_quiet(cmd)
+
+
+def set_pane_color(
+    session: str | None,
+    pane_id: str,
+    bg: str = "",
+    fg: str = "",
+    reset: bool = False,
+) -> bool:
+    """Set or reset a Zellij pane's foreground/background color."""
+    cmd = _base_cmd(session) + ["action", "set-pane-color", "-p", str(pane_id)]
+    if reset:
+        cmd.append("--reset")
+        return _run_quiet(cmd)
+    if bg:
+        cmd.extend(["--bg", bg])
+    if fg:
+        cmd.extend(["--fg", fg])
+    if not bg and not fg:
+        return True
+    return _run_quiet(cmd)
+
+
+def set_pane_frame_style(session: str | None, style: str) -> bool:
+    """Apply Zellij pane frame style ('full', 'titles', or 'none')."""
+    if style not in ("full", "titles", "none"):
+        return False
+    cmd = _base_cmd(session) + ["action", "set-pane-frame-style", style]
+    return _run_quiet(cmd)
+
+
+def set_session_theme_mode(session: str | None, mode: str) -> bool:
+    """Switch live Zellij session theme polarity (``light`` or ``dark``)."""
+    if mode == "light":
+        action = "set-light-theme"
+    elif mode == "dark":
+        action = "set-dark-theme"
+    else:
+        return False
+    cmd = _base_cmd(session) + ["action", action]
+    return _run_quiet(cmd)
+
+
+def list_sessions() -> list[tuple[str, bool]]:
+    """Return list of (session_name, is_exited) from `zellij list-sessions`."""
+    binary = find_zellij()
+    if not binary:
+        return []
+    res = subprocess.run(
+        [binary, "list-sessions", "--no-formatting"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    if res.returncode != 0:
+        return []
+    sessions: list[tuple[str, bool]] = []
+    for raw in (res.stdout or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        name = line.split()[0]
+        is_exited = "(EXITED" in line
+        sessions.append((name, is_exited))
+    return sessions
+
+
+def delete_session(session: str) -> bool:
+    """Delete an exited or active Zellij session cleanly."""
+    binary = find_zellij()
+    if not binary:
+        return False
+    return _run_quiet([binary, "delete-session", "--force", session], timeout=5.0)
+
+
+def list_panes(session: str | None) -> list[dict[str, Any]]:
+    """Query `zellij action list-panes -a -j` and return parsed pane objects."""
+    cmd = _base_cmd(session) + ["action", "list-panes", "-a", "-j"]
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return []
+        data = json.loads(res.stdout or "[]")
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+_normalize_pane_id = normalize_pane_id
+
+
+def extract_live_pane_ids(panes: list[dict[str, Any]]) -> set[str]:
+    """Return normalized IDs of non-plugin panes from `list_panes` output."""
+    ids: set[str] = set()
+    for p in panes:
+        if p.get("is_plugin"):
+            continue
+        raw_id = p.get("id")
+        if raw_id is None:
+            continue
+        norm = normalize_pane_id(raw_id)
+        if norm:
+            ids.add(norm)
+    return ids
+
+
+_normalize_pane_id = normalize_pane_id
+
+
+def pane_focus_state(session: str | None, pane_id: str) -> str:
+    """Return ``'focused'``, ``'unfocused'``, ``'missing'``, or ``'unknown'``."""
+    panes = list_panes(session)
+    if not panes:
+        return "unknown"
+    target = _normalize_pane_id(pane_id)
+    for p in panes:
+        if p.get("is_plugin"):
+            continue
+        if _normalize_pane_id(p.get("id", "")) == target:
+            return "focused" if p.get("is_focused") else "unfocused"
+    return "missing"
+
+
+def current_tab_info(session: str | None) -> dict[str, Any] | None:
+    """Query `zellij action current-tab-info -j` and return the active tab object."""
+    cmd = _base_cmd(session) + ["action", "current-tab-info", "-j"]
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return None
+        data = json.loads(res.stdout or "{}")
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def list_tabs(session: str | None) -> list[dict[str, Any]]:
+    """Query `zellij action list-tabs -j` and return parsed tab objects."""
+    try:
+        cmd = _base_cmd(session) + ["action", "list-tabs", "-j"]
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            return []
+        data = json.loads(res.stdout or "[]")
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def new_tab(
+    session: str | None,
+    *,
+    name: str | None = None,
+    layout_string: str | None = None,
+    cwd: str | None = None,
+    no_focus: bool = False,
+    command: Sequence[str] | None = None,
+) -> tuple[bool, str]:
+    """Open a new Zellij tab via ``zellij action new-tab``."""
+    try:
+        cmd = _base_cmd(session)
+    except RuntimeError as exc:
+        return False, str(exc)
+    cmd.extend(["action", "new-tab"])
+    if name:
+        cmd.extend(["--name", str(name)])
+    if layout_string:
+        cmd.extend(["--layout-string", str(layout_string)])
+    if cwd:
+        cmd.extend(["--cwd", str(cwd)])
+    if no_focus:
+        cmd.append("--no-focus")
+    if command:
+        cmd.append("--")
+        cmd.extend(str(c) for c in command)
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        out = (res.stdout or "").strip()
+        err = (res.stderr or "").strip()
+        if res.returncode != 0:
+            msg = err or out or f"exit code {res.returncode}"
+            log(f"zellij new-tab failed rc={res.returncode}: {msg}")
+            return False, msg
+        return True, out
+    except Exception as exc:
+        log(f"zellij new-tab error: {exc!r}")
+        return False, str(exc)
+
+
+def go_to_tab_name(
+    session: str | None,
+    name: str,
+    *,
+    create: bool = False,
+) -> bool:
+    """Switch focus to the named Zellij tab."""
+    if not str(name or "").strip():
+        return False
+    cmd = _base_cmd(session) + ["action", "go-to-tab-name"]
+    if create:
+        cmd.append("--create")
+    cmd.append(str(name))
+    return _run_quiet(cmd)
+
+
+def focused_client_pane_id(session: str | None) -> str | None:
+    """Return normalized pane ID focused by the primary client via `list-clients`."""
+    try:
+        cmd = _base_cmd(session) + ["action", "list-clients"]
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        if res.returncode != 0:
+            return None
+        for line in (res.stdout or "").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("CLIENT_ID"):
+                continue
+            cols = stripped.split()
+            if len(cols) < 2:
+                continue
+            raw_id = cols[1]
+            if raw_id.startswith("terminal_") or raw_id.isdigit():
+                norm = normalize_pane_id(raw_id)
+                if norm:
+                    return norm
+        return None
+    except Exception:
+        return None
+
+
+def close_pane(session: str | None, pane_id: str) -> bool:
+    """Close a specific Zellij pane by ID (e.g. ``terminal_8``)."""
+    cmd = _base_cmd(session) + ["action", "close-pane", "-p", str(pane_id)]
+    return _run_quiet(cmd)
+
+
+def set_pane_border_style(
+    session: str | None,
+    pane_id: str,
+    border_style: str,
+) -> bool:
+    """Change a pane's native Zellij border line style (e.g. ``heavy``, ``single``)."""
+    cmd = _base_cmd(session) + [
+        "action",
+        "set-pane-border-style",
+        "-p",
+        str(pane_id),
+        "--border-style",
+        str(border_style),
+    ]
+    return _run_quiet(cmd)
+
+
+def focus_pane_id(session: str | None, pane_id: str) -> bool:
+    """Focus a specific Zellij pane by ID (e.g. ``terminal_0``)."""
+    cmd = _base_cmd(session) + ["action", "focus-pane-id", str(pane_id)]
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        if res.returncode == 0:
+            return True
+        err = (res.stderr or "").strip()
+        if "already focused" in err.lower():
+            return True
+        log(f"zellij cmd failed rc={res.returncode}: {' '.join(cmd)} :: {err}")
+        return False
+    except Exception as exc:
+        log(f"zellij cmd error: {' '.join(cmd)} :: {exc!r}")
+        return False
+
+
+def toggle_fullscreen(session: str | None, pane_id: str | None = None) -> bool:
+    """Toggle fullscreen on the focused pane or a specific Zellij pane."""
+    cmd = _base_cmd(session) + ["action", "toggle-fullscreen"]
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["-p", str(pane_id).strip()])
+    return _run_quiet(cmd)
+
+
+def build_new_pane_cmd(
+    session: str | None,
+    command: Sequence[str] | None = None,
+    *,
+    cwd: str | None = None,
+    name: str | None = None,
+    direction: str | None = None,
+    floating: bool = False,
+    close_on_exit: bool = False,
+    in_place: bool = False,
+    close_replaced_pane: bool = False,
+    pane_id: str | None = None,
+    x: str | int | None = None,
+    y: str | int | None = None,
+    width: str | int | None = None,
+    height: str | int | None = None,
+    borderless: bool | None = None,
+    pinned: bool | None = None,
+    blocking: bool = False,
+    binary: str | None = None,
+) -> list[str]:
+    """Build the ``zellij action new-pane`` command list."""
+    if binary is None:
+        cmd = _base_cmd(session)
+    else:
+        cmd = [binary]
+        if session:
+            cmd.extend(["--session", session])
+    cmd.extend(["action", "new-pane"])
+    if cwd:
+        cmd.extend(["--cwd", str(cwd)])
+    if name:
+        cmd.extend(["--name", name])
+    if direction:
+        cmd.extend(["--direction", direction])
+    if floating:
+        cmd.append("--floating")
+    if close_on_exit:
+        cmd.append("--close-on-exit")
+    if in_place:
+        cmd.append("--in-place")
+    if close_replaced_pane:
+        cmd.append("--close-replaced-pane")
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["--pane-id", str(pane_id).strip()])
+    if x is not None:
+        cmd.extend(["--x", str(x)])
+    if y is not None:
+        cmd.extend(["--y", str(y)])
+    if width is not None:
+        cmd.extend(["--width", str(width)])
+    if height is not None:
+        cmd.extend(["--height", str(height)])
+    if borderless is not None:
+        cmd.extend(["--borderless", "true" if borderless else "false"])
+    if pinned is not None:
+        cmd.extend(["--pinned", "true" if pinned else "false"])
+    if blocking:
+        cmd.append("--blocking")
+    if command:
+        cmd.append("--")
+        cmd.extend(str(c) for c in command)
+    return cmd
+
+
+def new_pane(
+    session: str | None,
+    command: Sequence[str] | None = None,
+    *,
+    cwd: str | None = None,
+    name: str | None = None,
+    direction: str | None = None,
+    floating: bool = False,
+    close_on_exit: bool = False,
+    in_place: bool = False,
+    close_replaced_pane: bool = False,
+    pane_id: str | None = None,
+    x: str | int | None = None,
+    y: str | int | None = None,
+    width: str | int | None = None,
+    height: str | int | None = None,
+    borderless: bool | None = None,
+    pinned: bool | None = None,
+    blocking: bool = False,
+) -> tuple[bool, str]:
+    """Open a new Zellij pane via ``zellij action new-pane``.
+
+    Captures stdout (e.g. ``terminal_12``) and returns ``(ok, pane_id_or_err)``.
+    """
+    try:
+        cmd = build_new_pane_cmd(
+            session,
+            command,
+            cwd=cwd,
+            name=name,
+            direction=direction,
+            floating=floating,
+            close_on_exit=close_on_exit,
+            in_place=in_place,
+            close_replaced_pane=close_replaced_pane,
+            pane_id=pane_id,
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            borderless=borderless,
+            pinned=pinned,
+            blocking=blocking,
+        )
+    except RuntimeError as exc:
+        return False, str(exc)
+
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        out = (res.stdout or "").strip()
+        err = (res.stderr or "").strip()
+        if res.returncode != 0:
+            msg = err or out or f"exit code {res.returncode}"
+            log(f"zellij new-pane failed rc={res.returncode}: {msg}")
+            return False, msg
+        return True, out
+    except Exception as exc:
+        log(f"zellij new-pane error: {exc!r}")
+        return False, str(exc)
+
+
+def write_chars(session: str | None, pane_id: str, text: str) -> bool:
+    """Write literal characters to a specific Zellij pane."""
+    cmd = _base_cmd(session) + ["action", "write-chars", "-p", str(pane_id), text]
+    return _run_quiet(cmd)
+
+
+def send_keys(session: str | None, pane_id: str, *keys: str) -> bool:
+    """Send key presses to a specific Zellij pane."""
+    if not keys:
+        return True
+    cmd = _base_cmd(session) + [
+        "action",
+        "send-keys",
+        "-p",
+        str(pane_id),
+        *[str(k) for k in keys],
+    ]
+    return _run_quiet(cmd)
+
+
+def write_bytes(session: str | None, pane_id: str, *byte_vals: int) -> bool:
+    """Write raw byte values to a specific Zellij pane."""
+    if not byte_vals:
+        return True
+    cmd = _base_cmd(session) + [
+        "action",
+        "write",
+        "-p",
+        str(pane_id),
+        *[str(int(b)) for b in byte_vals],
+    ]
+    return _run_quiet(cmd)
+
+
+def dump_screen(
+    session: str | None,
+    pane_id: str | None = None,
+    *,
+    full: bool = False,
+    ansi: bool = False,
+) -> str:
+    """Dump viewport or scrollback contents of a Zellij pane via `dump-screen`."""
+    try:
+        cmd = _base_cmd(session) + ["action", "dump-screen"]
+    except RuntimeError as exc:
+        log(f"zellij dump-screen error: {exc!r}")
+        return ""
+    if pane_id is not None and str(pane_id).strip():
+        cmd.extend(["-p", str(pane_id).strip()])
+    if full:
+        cmd.append("-f")
+    if ansi:
+        cmd.append("-a")
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if res.returncode != 0:
+            err = (res.stderr or "").strip()
+            log(f"zellij dump-screen failed rc={res.returncode}: {' '.join(cmd)} :: {err}")
+            return ""
+        return res.stdout or ""
+    except Exception as exc:
+        log(f"zellij dump-screen error: {exc!r}")
+        return ""
+
+
+def override_layout(
+    session: str | None,
+    layout_kdl: str,
+    *,
+    apply_only_to_active_tab: bool = True,
+    retain_existing_terminal_panes: bool = True,
+    retain_existing_plugin_panes: bool = False,
+) -> tuple[bool, str]:
+    """Apply a KDL layout string to a running Zellij session via `override-layout`."""
+    cmd = _base_cmd(session) + ["action", "override-layout"]
+    if apply_only_to_active_tab:
+        cmd.append("--apply-only-to-active-tab")
+    if retain_existing_terminal_panes:
+        cmd.append("--retain-existing-terminal-panes")
+    if retain_existing_plugin_panes:
+        cmd.append("--retain-existing-plugin-panes")
+    cmd.extend(["--layout-string", layout_kdl])
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        err = (res.stderr or "").strip()
+        if res.returncode != 0:
+            log(f"zellij override-layout failed rc={res.returncode}: {err}")
+            return False, err
+        return True, err
+    except Exception as exc:
+        log(f"zellij override-layout error: {exc!r}")
+        return False, str(exc)
+
+
+def apply_pane_appearance(
+    cfg: dict[str, Any],
+    session: str | None,
+    pane_id: str,
+    agent_name: str,
+    status: str,
+    task_title: str,
+    *,
+    reset_if_untinted: bool = False,
+    stalled: bool = False,
+    cwd: str = "",
+) -> None:
+    """Update both the Zellij pane title and optional color tint for the given pane."""
+    if not pane_id:
+        return
+    redacted = False
+    try:
+        from panemog.redact import is_redacted
+
+        redacted = is_redacted(session)
+    except Exception:
+        redacted = False
+    effective_title = (
+        task_title
+        if redacted
+        else (pane_title_with_git(cfg, task_title, cwd) if cwd else task_title)
+    )
+    formatted = format_pane_title(
+        cfg,
+        agent_name,
+        status,
+        effective_title,
+        stalled=stalled,
+        redacted=redacted,
+        slot=pane_id,
+    )
+    rename_pane(session, pane_id, formatted)
+
+    if not cfg.get("grid", {}).get("pane_tint", False):
+        if reset_if_untinted:
+            set_pane_color(session, pane_id, reset=True)
+        return
+
+    if status == "fresh":
+        set_pane_color(session, pane_id, reset=True)
+        return
+
+    agent_cfg = get_agent_config(cfg, agent_name)
+    status_cfg = cfg.get("status", {})
+    if status == "waiting":
+        bg = status_cfg.get("waiting_bg", "") or agent_cfg.get("idle_bg", "")
+        fg = status_cfg.get("waiting_fg", "") or agent_cfg.get("fg", "")
+    elif status == "working":
+        bg = agent_cfg.get("working_bg", "") or agent_cfg.get("idle_bg", "")
+        fg = agent_cfg.get("fg", "")
+    else:
+        bg = agent_cfg.get("idle_bg", "")
+        fg = agent_cfg.get("fg", "")
+    if reset_if_untinted and not fg:
+        set_pane_color(session, pane_id, reset=True)
+        if not bg:
+            return
+    set_pane_color(session, pane_id, bg=bg, fg=fg)

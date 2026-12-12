@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Install (or remove with --uninstall) the mogmux CLI, default config, and agent hooks.
+# Install (or remove with --uninstall) the panemog CLI, default config, and agent hooks.
 # Idempotent: safe to rerun after `git pull`.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BIN_DIR="${MOGMUX_BIN_DIR:-$HOME/.local/bin}"
+BIN_DIR="${PANEMOG_BIN_DIR:-$HOME/.local/bin}"
 BIN="$BIN_DIR/mog"
-ALIAS_BIN="$BIN_DIR/mogmux"
+ALIAS_BIN="$BIN_DIR/panemog"
 PYTHON_BIN="${PYTHON_BIN:-$(command -v python3)}"
 
 if [ -z "$PYTHON_BIN" ]; then
@@ -20,13 +20,13 @@ if [ "${1:-}" = "--uninstall" ]; then
   elif [ -x "$ALIAS_BIN" ]; then
     "$ALIAS_BIN" uninstall || true
   else
-    PYTHONPATH="$REPO/src" "$PYTHON_BIN" -m mogmux uninstall || true
+    PYTHONPATH="$REPO/src" "$PYTHON_BIN" -m panemog uninstall || true
   fi
   rm -f "$BIN" "$ALIAS_BIN"
   rm -f /opt/homebrew/share/zsh/site-functions/_mog \
         /usr/local/share/zsh/site-functions/_mog \
         "$HOME/.zsh/completions/_mog" 2>/dev/null || true
-  echo "Removed $BIN, $ALIAS_BIN, zsh completions, and mogmux hooks."
+  echo "Removed $BIN, $ALIAS_BIN, zsh completions, and panemog hooks."
   exit 0
 fi
 
@@ -34,7 +34,7 @@ mkdir -p "$BIN_DIR"
 rm -f "$ALIAS_BIN"
 cat > "$BIN" <<EOF
 #!/usr/bin/env bash
-PYTHONPATH="$REPO/src\${PYTHONPATH:+:\$PYTHONPATH}" exec "$PYTHON_BIN" -m mogmux "\$@"
+PYTHONPATH="$REPO/src\${PYTHONPATH:+:\$PYTHONPATH}" exec "$PYTHON_BIN" -m panemog "\$@"
 EOF
 chmod +x "$BIN"
 ln -sf "mog" "$ALIAS_BIN"

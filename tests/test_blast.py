@@ -8,15 +8,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from mogmux.blast import (
+from panemog.blast import (
     blast_prompt,
     build_blast_parser,
     cmd_blast,
     pick_targets_interactively,
     select_blast_targets,
 )
-from mogmux.history import history_log_path, read_history
-from mogmux.state import save_pane_state
+from panemog.history import history_log_path, read_history
+from panemog.state import save_pane_state
 
 
 SAMPLE_PANES = [
@@ -41,7 +41,7 @@ SAMPLE_PANES = [
 ]
 
 
-def _seed_sample_states(session: str = "mogmux") -> None:
+def _seed_sample_states(session: str = "panemog") -> None:
     save_pane_state(
         session,
         "1",
@@ -108,20 +108,20 @@ class SelectBlastTargetsTests(unittest.TestCase):
     def test_no_filters_returns_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
             ):
                 _seed_sample_states()
-                self.assertEqual(select_blast_targets("mogmux"), [])
+                self.assertEqual(select_blast_targets("panemog"), [])
 
     def test_all_panes_orders_deterministically_and_skips_plugin_suppressed_floating(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
             ):
                 _seed_sample_states()
-                targets = select_blast_targets("mogmux", all_panes=True)
+                targets = select_blast_targets("panemog", all_panes=True)
 
         self.assertEqual(
             [t["pane_id"] for t in targets],
@@ -151,15 +151,15 @@ class SelectBlastTargetsTests(unittest.TestCase):
     def test_idle_fresh_and_agent_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
             ):
                 _seed_sample_states()
-                idle_targets = select_blast_targets("mogmux", idle_only=True)
-                fresh_targets = select_blast_targets("mogmux", fresh_only=True)
-                both_targets = select_blast_targets("mogmux", idle_only=True, fresh_only=True)
-                agy_targets = select_blast_targets("mogmux", agent="AGY")
-                agy_fresh = select_blast_targets("mogmux", agent="agy", fresh_only=True)
+                idle_targets = select_blast_targets("panemog", idle_only=True)
+                fresh_targets = select_blast_targets("panemog", fresh_only=True)
+                both_targets = select_blast_targets("panemog", idle_only=True, fresh_only=True)
+                agy_targets = select_blast_targets("panemog", agent="AGY")
+                agy_fresh = select_blast_targets("panemog", agent="agy", fresh_only=True)
 
         self.assertEqual([t["pane_id"] for t in idle_targets], ["terminal_2", "terminal_3"])
         self.assertEqual([t["pane_id"] for t in fresh_targets], ["terminal_4"])
@@ -173,25 +173,25 @@ class SelectBlastTargetsTests(unittest.TestCase):
     def test_panes_csv_and_exclude_csv(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
             ):
                 _seed_sample_states()
                 explicit = select_blast_targets(
-                    "mogmux",
+                    "panemog",
                     panes_csv="terminal_3, 1, 99, 9, 0",
                 )
                 excluded = select_blast_targets(
-                    "mogmux",
+                    "panemog",
                     all_panes=True,
                     exclude_csv="terminal_2, 4",
                 )
                 excluded_explicit = select_blast_targets(
-                    "mogmux",
+                    "panemog",
                     panes_csv="1,2,3",
                     exclude_csv="2",
                 )
-                empty_csv = select_blast_targets("mogmux", panes_csv=",")
+                empty_csv = select_blast_targets("panemog", panes_csv=",")
 
         # 99 is floating -> included when explicitly targeted; 0 is plugin & 9 is suppressed -> skipped.
         self.assertEqual(
@@ -211,11 +211,11 @@ class SelectBlastTargetsTests(unittest.TestCase):
     def test_patches_zellij_and_state_modules_directly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.zellij.list_panes", return_value=SAMPLE_PANES),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.zellij.list_panes", return_value=SAMPLE_PANES),
             ):
                 _seed_sample_states()
-                targets = select_blast_targets("mogmux", idle_only=True)
+                targets = select_blast_targets("panemog", idle_only=True)
         self.assertEqual([t["pane_id"] for t in targets], ["terminal_2", "terminal_3"])
 
 
@@ -248,12 +248,12 @@ class BlastPromptTests(unittest.TestCase):
         sleeps: list[float] = []
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                mock.patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                mock.patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
             ):
                 results = blast_prompt(
-                    "mogmux",
+                    "panemog",
                     self.TARGETS,
                     "run unit tests",
                     press_enter=True,
@@ -261,22 +261,22 @@ class BlastPromptTests(unittest.TestCase):
                     sleep_fn=sleeps.append,
                 )
 
-                events = read_history(session="mogmux", limit=None)
+                events = read_history(session="panemog", limit=None)
 
         self.assertEqual(
             [c.args for c in mock_wc.call_args_list],
             [
-                ("mogmux", "terminal_1", "run unit tests"),
-                ("mogmux", "terminal_2", "run unit tests"),
-                ("mogmux", "terminal_3", "run unit tests"),
+                ("panemog", "terminal_1", "run unit tests"),
+                ("panemog", "terminal_2", "run unit tests"),
+                ("panemog", "terminal_3", "run unit tests"),
             ],
         )
         self.assertEqual(
             [c.args for c in mock_wb.call_args_list],
             [
-                ("mogmux", "terminal_1", 13),
-                ("mogmux", "terminal_2", 13),
-                ("mogmux", "terminal_3", 13),
+                ("panemog", "terminal_1", 13),
+                ("panemog", "terminal_2", 13),
+                ("panemog", "terminal_3", 13),
             ],
         )
         self.assertEqual(sleeps, [0.15, 0.15])
@@ -294,12 +294,12 @@ class BlastPromptTests(unittest.TestCase):
         sleeps: list[float] = []
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                mock.patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                mock.patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
             ):
                 res_zero = blast_prompt(
-                    "mogmux",
+                    "panemog",
                     self.TARGETS[:2],
                     "draft prompt",
                     press_enter=False,
@@ -307,7 +307,7 @@ class BlastPromptTests(unittest.TestCase):
                     sleep_fn=sleeps.append,
                 )
                 res_one = blast_prompt(
-                    "mogmux",
+                    "panemog",
                     self.TARGETS[:1],
                     "single",
                     press_enter=False,
@@ -325,12 +325,12 @@ class BlastPromptTests(unittest.TestCase):
         sleeps: list[float] = []
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.sender.send_to_pane") as mock_send,
-                mock.patch("mogmux.history.record_event") as mock_hist,
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.sender.send_to_pane") as mock_send,
+                mock.patch("panemog.history.record_event") as mock_hist,
             ):
                 results = blast_prompt(
-                    "mogmux",
+                    "panemog",
                     self.TARGETS,
                     "echo hi",
                     dry_run=True,
@@ -349,17 +349,17 @@ class BlastPromptTests(unittest.TestCase):
         sleeps: list[float] = []
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.send_to_pane", side_effect=[True, False, True]),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.send_to_pane", side_effect=[True, False, True]),
             ):
                 results = blast_prompt(
-                    "mogmux",
+                    "panemog",
                     self.TARGETS,
                     "ping",
                     stagger_ms=50,
                     sleep_fn=sleeps.append,
                 )
-                events = read_history(session="mogmux", limit=None)
+                events = read_history(session="panemog", limit=None)
 
         self.assertEqual(sleeps, [0.05, 0.05])
         self.assertEqual([(r["pane_id"], r["sent"], r["ok"]) for r in results], [
@@ -370,13 +370,13 @@ class BlastPromptTests(unittest.TestCase):
         self.assertEqual([ev["pane_id"] for ev in events], ["terminal_1", "terminal_3"])
 
     def test_blast_prompt_validation_errors(self) -> None:
-        self.assertEqual(blast_prompt("mogmux", [], "hi"), [])
+        self.assertEqual(blast_prompt("panemog", [], "hi"), [])
         with self.assertRaises(ValueError):
-            blast_prompt("mogmux", self.TARGETS, "")
+            blast_prompt("panemog", self.TARGETS, "")
         with self.assertRaises(ValueError):
-            blast_prompt("mogmux", self.TARGETS, "hi", stagger_ms=-1)
+            blast_prompt("panemog", self.TARGETS, "hi", stagger_ms=-1)
         with self.assertRaises(ValueError):
-            blast_prompt("mogmux", [{"pane_id": ""}], "hi")
+            blast_prompt("panemog", [{"pane_id": ""}], "hi")
 
 
 class InteractivePickerTests(unittest.TestCase):
@@ -442,13 +442,13 @@ class InteractivePickerTests(unittest.TestCase):
     def test_pick_targets_with_session_name_and_exclude(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
             ):
                 _seed_sample_states()
                 buf = io.StringIO()
                 chosen = pick_targets_interactively(
-                    "mogmux",
+                    "panemog",
                     exclude_csv="1,5",
                     input_fn=lambda _: "all",
                     out=buf,
@@ -467,11 +467,11 @@ class CmdBlastTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
-                mock.patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                mock.patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
-                mock.patch("mogmux.blast.time.sleep") as mock_sleep,
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                mock.patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
+                mock.patch("panemog.blast.time.sleep") as mock_sleep,
             ):
                 _seed_sample_states()
 
@@ -481,7 +481,7 @@ class CmdBlastTests(unittest.TestCase):
                         self._parse(
                             [
                                 "-s",
-                                "mogmux",
+                                "panemog",
                                 "--config",
                                 missing_cfg,
                                 "--idle",
@@ -511,7 +511,7 @@ class CmdBlastTests(unittest.TestCase):
                         self._parse(
                             [
                                 "-s",
-                                "mogmux",
+                                "panemog",
                                 "--config",
                                 missing_cfg,
                                 "--all",
@@ -530,9 +530,9 @@ class CmdBlastTests(unittest.TestCase):
                 self.assertEqual(
                     [c.args for c in mock_wc.call_args_list],
                     [
-                        ("mogmux", "terminal_2", "status?"),
-                        ("mogmux", "terminal_3", "status?"),
-                        ("mogmux", "terminal_4", "status?"),
+                        ("panemog", "terminal_2", "status?"),
+                        ("panemog", "terminal_3", "status?"),
+                        ("panemog", "terminal_4", "status?"),
                     ],
                 )
                 mock_wb.assert_not_called()
@@ -546,18 +546,18 @@ class CmdBlastTests(unittest.TestCase):
                     ["terminal_2", "terminal_3", "terminal_4"],
                 )
 
-                history_events = read_history(session="mogmux", limit=None)
+                history_events = read_history(session="panemog", limit=None)
                 self.assertEqual(len(history_events), 3)
 
     def test_cli_reads_prompt_from_stdin_and_interactive_tty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
-                mock.patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
-                mock.patch("mogmux.sender.write_bytes", return_value=True) as mock_wb,
-                mock.patch("mogmux.blast.time.sleep"),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch("panemog.sender.write_chars", return_value=True) as mock_wc,
+                mock.patch("panemog.sender.write_bytes", return_value=True) as mock_wb,
+                mock.patch("panemog.blast.time.sleep"),
             ):
                 _seed_sample_states()
 
@@ -568,15 +568,15 @@ class CmdBlastTests(unittest.TestCase):
                 ):
                     rc_pipe = cmd_blast(
                         argparse.Namespace(
-                            session="mogmux",
+                            session="panemog",
                             config=missing_cfg,
                             fresh=True,
                         )
                     )
                 self.assertEqual(rc_pipe, 0)
                 self.assertIn("Blasted to 1 pane: terminal_4", out_pipe.getvalue())
-                mock_wc.assert_called_once_with("mogmux", "terminal_4", "hello from stdin")
-                mock_wb.assert_called_once_with("mogmux", "terminal_4", 13)
+                mock_wc.assert_called_once_with("panemog", "terminal_4", "hello from stdin")
+                mock_wb.assert_called_once_with("panemog", "terminal_4", 13)
 
                 mock_wc.reset_mock()
                 mock_wb.reset_mock()
@@ -591,7 +591,7 @@ class CmdBlastTests(unittest.TestCase):
                 ):
                     rc_tty = cmd_blast(
                         argparse.Namespace(
-                            session="mogmux",
+                            session="panemog",
                             config=missing_cfg,
                         )
                     )
@@ -600,8 +600,8 @@ class CmdBlastTests(unittest.TestCase):
                 self.assertEqual(
                     [c.args for c in mock_wc.call_args_list],
                     [
-                        ("mogmux", "terminal_2", "tty prompt"),
-                        ("mogmux", "terminal_4", "tty prompt"),
+                        ("panemog", "terminal_2", "tty prompt"),
+                        ("panemog", "terminal_4", "tty prompt"),
                     ],
                 )
 
@@ -609,9 +609,9 @@ class CmdBlastTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
-                mock.patch("mogmux.sender.write_chars", return_value=True) as mock_wc,
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch("panemog.sender.write_chars", return_value=True) as mock_wc,
             ):
                 _seed_sample_states()
                 out_cancel = io.StringIO()
@@ -622,7 +622,7 @@ class CmdBlastTests(unittest.TestCase):
                     mock.patch("builtins.input", return_value="q"),
                 ):
                     rc_cancel = cmd_blast(
-                        argparse.Namespace(session="mogmux", config=missing_cfg)
+                        argparse.Namespace(session="panemog", config=missing_cfg)
                     )
                 self.assertEqual(rc_cancel, 0)
                 self.assertIn("Cancelled.", out_cancel.getvalue())
@@ -634,7 +634,7 @@ class CmdBlastTests(unittest.TestCase):
                         self._parse(
                             [
                                 "-s",
-                                "mogmux",
+                                "panemog",
                                 "--config",
                                 missing_cfg,
                                 "--agent",
@@ -653,8 +653,8 @@ class CmdBlastTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             missing_cfg = str(Path(tmp) / "missing.toml")
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=SAMPLE_PANES),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=SAMPLE_PANES),
             ):
                 _seed_sample_states()
 
@@ -665,7 +665,7 @@ class CmdBlastTests(unittest.TestCase):
                     redirect_stderr(io.StringIO()) as err,
                 ):
                     rc_nofilter = cmd_blast(
-                        self._parse(["-s", "mogmux", "--config", missing_cfg, "--prompt", "hi"])
+                        self._parse(["-s", "panemog", "--config", missing_cfg, "--prompt", "hi"])
                     )
                 self.assertEqual(rc_nofilter, 2)
                 self.assertIn("Specify a target filter", err.getvalue())
@@ -674,7 +674,7 @@ class CmdBlastTests(unittest.TestCase):
                 with redirect_stderr(io.StringIO()):
                     rc_empty_prompt = cmd_blast(
                         self._parse(
-                            ["-s", "mogmux", "--config", missing_cfg, "--all", "--prompt", "  "]
+                            ["-s", "panemog", "--config", missing_cfg, "--all", "--prompt", "  "]
                         )
                     )
                 self.assertEqual(rc_empty_prompt, 2)
@@ -685,7 +685,7 @@ class CmdBlastTests(unittest.TestCase):
                     redirect_stderr(io.StringIO()),
                 ):
                     rc_empty_stdin = cmd_blast(
-                        self._parse(["-s", "mogmux", "--config", missing_cfg, "--all"])
+                        self._parse(["-s", "panemog", "--config", missing_cfg, "--all"])
                     )
                 self.assertEqual(rc_empty_stdin, 2)
 
@@ -696,7 +696,7 @@ class CmdBlastTests(unittest.TestCase):
                         self._parse(
                             [
                                 "-s",
-                                "mogmux",
+                                "panemog",
                                 "--config",
                                 missing_cfg,
                                 "--all",
@@ -717,7 +717,7 @@ class CmdBlastTests(unittest.TestCase):
                         self._parse(
                             [
                                 "-s",
-                                "mogmux",
+                                "panemog",
                                 "--config",
                                 missing_cfg,
                                 "--panes",
@@ -731,9 +731,9 @@ class CmdBlastTests(unittest.TestCase):
 
                 # Partial failure -> exit 1
                 with (
-                    mock.patch("mogmux.sender.write_chars", side_effect=[True, False]),
-                    mock.patch("mogmux.sender.write_bytes", return_value=True),
-                    mock.patch("mogmux.blast.time.sleep"),
+                    mock.patch("panemog.sender.write_chars", side_effect=[True, False]),
+                    mock.patch("panemog.sender.write_bytes", return_value=True),
+                    mock.patch("panemog.blast.time.sleep"),
                     redirect_stdout(io.StringIO()),
                     redirect_stderr(io.StringIO()) as err_fail,
                 ):
@@ -741,7 +741,7 @@ class CmdBlastTests(unittest.TestCase):
                         self._parse(
                             [
                                 "-s",
-                                "mogmux",
+                                "panemog",
                                 "--config",
                                 missing_cfg,
                                 "--idle",
@@ -756,16 +756,16 @@ class CmdBlastTests(unittest.TestCase):
                 # Partial failure with --json -> exit 1 + valid JSON
                 out_partial_json = io.StringIO()
                 with (
-                    mock.patch("mogmux.sender.write_chars", side_effect=[True, False]),
-                    mock.patch("mogmux.sender.write_bytes", return_value=True),
-                    mock.patch("mogmux.blast.time.sleep"),
+                    mock.patch("panemog.sender.write_chars", side_effect=[True, False]),
+                    mock.patch("panemog.sender.write_bytes", return_value=True),
+                    mock.patch("panemog.blast.time.sleep"),
                     redirect_stdout(out_partial_json),
                 ):
                     rc_partial_json = cmd_blast(
                         self._parse(
                             [
                                 "-s",
-                                "mogmux",
+                                "panemog",
                                 "--config",
                                 missing_cfg,
                                 "--idle",
@@ -784,14 +784,14 @@ class CmdBlastTests(unittest.TestCase):
 
                 # RuntimeError from send_to_pane -> exit 1
                 with (
-                    mock.patch("mogmux.blast.send_to_pane", side_effect=RuntimeError("send boom")),
+                    mock.patch("panemog.blast.send_to_pane", side_effect=RuntimeError("send boom")),
                     redirect_stderr(io.StringIO()) as err_send,
                 ):
                     rc_send_err = cmd_blast(
                         self._parse(
                             [
                                 "-s",
-                                "mogmux",
+                                "panemog",
                                 "--config",
                                 missing_cfg,
                                 "--idle",
@@ -812,36 +812,36 @@ class CmdBlastTests(unittest.TestCase):
                     mock.patch("builtins.input", side_effect=["1", EOFError]),
                 ):
                     rc_eof_prompt = cmd_blast(
-                        argparse.Namespace(session="mogmux", config=missing_cfg)
+                        argparse.Namespace(session="panemog", config=missing_cfg)
                     )
                 self.assertEqual(rc_eof_prompt, 1)
 
             # TTY fallback with no eligible panes -> exit 1
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", return_value=[SAMPLE_PANES[0], SAMPLE_PANES[2]]),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", return_value=[SAMPLE_PANES[0], SAMPLE_PANES[2]]),
                 redirect_stdout(io.StringIO()),
                 redirect_stderr(io.StringIO()) as err_no_eligible,
                 mock.patch("sys.stdin.isatty", return_value=True),
                 mock.patch("sys.stdout.isatty", return_value=True),
             ):
                 rc_no_elig = cmd_blast(
-                    argparse.Namespace(session="mogmux", config=missing_cfg)
+                    argparse.Namespace(session="panemog", config=missing_cfg)
                 )
             self.assertEqual(rc_no_elig, 1)
             self.assertIn("No eligible panes", err_no_eligible.getvalue())
 
             # RuntimeError from list_panes -> exit 1
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.blast.list_panes", side_effect=RuntimeError("zellij missing")),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.blast.list_panes", side_effect=RuntimeError("zellij missing")),
                 redirect_stderr(io.StringIO()) as err_rt,
             ):
                 rc_rt = cmd_blast(
                     self._parse(
                         [
                             "-s",
-                            "mogmux",
+                            "panemog",
                             "--config",
                             missing_cfg,
                             "--all",

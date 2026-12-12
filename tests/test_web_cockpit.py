@@ -1,4 +1,4 @@
-"""Unit and ephemeral HTTP/SSE integration tests for ``mogmux.web_cockpit``."""
+"""Unit and ephemeral HTTP/SSE integration tests for ``panemog.web_cockpit``."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from mogmux.config import load_config
-from mogmux.redact import REDACT_TOKEN, is_redacted, set_redacted
-from mogmux.state import save_pane_state
-from mogmux.web_cockpit import (
+from panemog.config import load_config
+from panemog.redact import REDACT_TOKEN, is_redacted, set_redacted
+from panemog.state import save_pane_state
+from panemog.web_cockpit import (
     DEFAULT_HOST,
     DEFAULT_PORT,
     MAX_BODY_BYTES,
@@ -96,7 +96,7 @@ class SecurityTests(unittest.TestCase):
             args=[], returncode=0, stdout="100.64.12.34\n", stderr=""
         )
         with mock.patch(
-            "mogmux.web_cockpit.subprocess.run", return_value=ok_res
+            "panemog.web_cockpit.subprocess.run", return_value=ok_res
         ) as mock_run:
             self.assertEqual(detect_tailscale_ip(), "100.64.12.34")
         mock_run.assert_called_once()
@@ -107,22 +107,22 @@ class SecurityTests(unittest.TestCase):
         bad_res = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="not-an-ip\nfd7a:115c::1\n", stderr=""
         )
-        with mock.patch("mogmux.web_cockpit.subprocess.run", return_value=bad_res):
+        with mock.patch("panemog.web_cockpit.subprocess.run", return_value=bad_res):
             self.assertIsNone(detect_tailscale_ip())
 
         fail_res = subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="stopped"
         )
-        with mock.patch("mogmux.web_cockpit.subprocess.run", return_value=fail_res):
+        with mock.patch("panemog.web_cockpit.subprocess.run", return_value=fail_res):
             self.assertIsNone(detect_tailscale_ip())
 
         with mock.patch(
-            "mogmux.web_cockpit.subprocess.run", side_effect=FileNotFoundError()
+            "panemog.web_cockpit.subprocess.run", side_effect=FileNotFoundError()
         ):
             self.assertIsNone(detect_tailscale_ip())
 
         with mock.patch(
-            "mogmux.web_cockpit.subprocess.run",
+            "panemog.web_cockpit.subprocess.run",
             side_effect=subprocess.TimeoutExpired(cmd="tailscale", timeout=2.0),
         ):
             self.assertIsNone(detect_tailscale_ip())
@@ -150,20 +150,20 @@ class SecurityTests(unittest.TestCase):
 
         self.assertTrue(
             verify_bearer_token(
-                {"Cookie": f"theme=dark; mogmux_token={secret}; foo=bar"},
+                {"Cookie": f"theme=dark; panemog_token={secret}; foo=bar"},
                 "",
                 secret,
             )
         )
         self.assertFalse(
-            verify_bearer_token({"Cookie": "mogmux_token=wrong"}, "", secret)
+            verify_bearer_token({"Cookie": "panemog_token=wrong"}, "", secret)
         )
 
 
 class SnapshotTests(unittest.TestCase):
     def test_snapshot_filters_plugins_counts_states_and_redacts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0", "MOGMUX_REDACT": ""}
+            env = {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0", "PANEMOG_REDACT": ""}
             with mock.patch.dict(os.environ, env, clear=False):
                 cfg = load_config(Path(tmp) / "missing.toml")
                 save_pane_state(
@@ -204,9 +204,9 @@ class SnapshotTests(unittest.TestCase):
                 }
 
                 with (
-                    mock.patch("mogmux.web_cockpit.list_panes", return_value=_sample_panes()),
+                    mock.patch("panemog.web_cockpit.list_panes", return_value=_sample_panes()),
                     mock.patch(
-                        "mogmux.web_cockpit.dump_screen",
+                        "panemog.web_cockpit.dump_screen",
                         side_effect=lambda _s, tid: screens.get(tid, ""),
                     ),
                 ):
@@ -229,9 +229,9 @@ class SnapshotTests(unittest.TestCase):
                 # Enable privacy redaction and verify title, tail, cwd, and prompt are scrubbed.
                 set_redacted(True, session="demo")
                 with (
-                    mock.patch("mogmux.web_cockpit.list_panes", return_value=_sample_panes()),
+                    mock.patch("panemog.web_cockpit.list_panes", return_value=_sample_panes()),
                     mock.patch(
-                        "mogmux.web_cockpit.dump_screen",
+                        "panemog.web_cockpit.dump_screen",
                         side_effect=lambda _s, tid: screens.get(tid, ""),
                     ),
                 ):
@@ -254,12 +254,12 @@ class SnapshotTests(unittest.TestCase):
 
     def test_snapshot_peek_and_list_panes_failures_degrade_safely(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0"}):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0"}):
                 cfg = load_config(Path(tmp) / "missing.toml")
                 with (
-                    mock.patch("mogmux.web_cockpit.list_panes", return_value=_sample_panes()),
+                    mock.patch("panemog.web_cockpit.list_panes", return_value=_sample_panes()),
                     mock.patch(
-                        "mogmux.web_cockpit.peek_pane",
+                        "panemog.web_cockpit.peek_pane",
                         side_effect=RuntimeError("dump failed"),
                     ),
                 ):
@@ -269,7 +269,7 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(snap["panes"][0]["tail_lines"], [])
 
                 with mock.patch(
-                    "mogmux.web_cockpit.list_panes",
+                    "panemog.web_cockpit.list_panes",
                     side_effect=RuntimeError("no zellij"),
                 ):
                     err_snap = build_cockpit_snapshot("demo", cfg)
@@ -280,7 +280,7 @@ class SnapshotTests(unittest.TestCase):
 class ActionExecutorTests(unittest.TestCase):
     def test_pane_actions_validate_live_ids_and_execute_safely(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0", "MOGMUX_REDACT": ""}
+            env = {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0", "PANEMOG_REDACT": ""}
             with mock.patch.dict(os.environ, env, clear=False):
                 cfg = load_config(Path(tmp) / "missing.toml")
                 save_pane_state(
@@ -297,11 +297,11 @@ class ActionExecutorTests(unittest.TestCase):
                 )
 
                 with (
-                    mock.patch("mogmux.web_cockpit.list_panes", return_value=_sample_panes()),
-                    mock.patch("mogmux.web_cockpit.write_chars", return_value=True) as m_chars,
-                    mock.patch("mogmux.web_cockpit.write_bytes", return_value=True) as m_bytes,
-                    mock.patch("mogmux.web_cockpit.focus_pane_id", return_value=True) as m_focus,
-                    mock.patch("mogmux.web_cockpit.apply_fresh_state") as m_fresh,
+                    mock.patch("panemog.web_cockpit.list_panes", return_value=_sample_panes()),
+                    mock.patch("panemog.web_cockpit.write_chars", return_value=True) as m_chars,
+                    mock.patch("panemog.web_cockpit.write_bytes", return_value=True) as m_bytes,
+                    mock.patch("panemog.web_cockpit.focus_pane_id", return_value=True) as m_focus,
+                    mock.patch("panemog.web_cockpit.apply_fresh_state") as m_fresh,
                 ):
                     # Unknown pane rejected before writing anything.
                     code, res = execute_cockpit_action(
@@ -371,12 +371,12 @@ class ActionExecutorTests(unittest.TestCase):
 
     def test_global_actions_balance_sound_and_redact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "", "MOGMUX_REDACT": ""}
+            env = {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "", "PANEMOG_REDACT": ""}
             with mock.patch.dict(os.environ, env, clear=False):
                 cfg = load_config(Path(tmp) / "missing.toml")
 
                 with mock.patch(
-                    "mogmux.web_cockpit.rebalance_session",
+                    "panemog.web_cockpit.rebalance_session",
                     return_value=(True, "Balanced 2 panes -> 2"),
                 ) as m_bal:
                     code, res = execute_cockpit_action(
@@ -392,7 +392,7 @@ class ActionExecutorTests(unittest.TestCase):
                 self.assertEqual(code, 200)
                 self.assertTrue(res["sound_enabled"])
 
-                with mock.patch("mogmux.web_cockpit.refresh_redacted_panes", return_value=2):
+                with mock.patch("panemog.web_cockpit.refresh_redacted_panes", return_value=2):
                     code, res = execute_cockpit_action(
                         "demo", cfg, "action", payload={"action": "redact_toggle"}
                     )
@@ -428,7 +428,7 @@ class CockpitServerHTTPTests(unittest.TestCase):
 
     def test_ephemeral_server_auth_state_actions_and_sse(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"MOGMUX_STATE_DIR": tmp, "MOGMUX_SOUND": "0", "MOGMUX_REDACT": ""}
+            env = {"PANEMOG_STATE_DIR": tmp, "PANEMOG_SOUND": "0", "PANEMOG_REDACT": ""}
             with ExitStack() as stack:
                 stack.enter_context(mock.patch.dict(os.environ, env, clear=False))
                 cfg = load_config(Path(tmp) / "missing.toml")
@@ -464,34 +464,34 @@ class CockpitServerHTTPTests(unittest.TestCase):
                     "terminal_2": "Running unit tests...\n",
                 }
                 stack.enter_context(
-                    mock.patch("mogmux.web_cockpit.list_panes", return_value=_sample_panes())
+                    mock.patch("panemog.web_cockpit.list_panes", return_value=_sample_panes())
                 )
                 stack.enter_context(
                     mock.patch(
-                        "mogmux.web_cockpit.dump_screen",
+                        "panemog.web_cockpit.dump_screen",
                         side_effect=lambda _s, tid: screens.get(tid, ""),
                     )
                 )
                 m_chars = stack.enter_context(
-                    mock.patch("mogmux.web_cockpit.write_chars", return_value=True)
+                    mock.patch("panemog.web_cockpit.write_chars", return_value=True)
                 )
                 m_bytes = stack.enter_context(
-                    mock.patch("mogmux.web_cockpit.write_bytes", return_value=True)
+                    mock.patch("panemog.web_cockpit.write_bytes", return_value=True)
                 )
                 m_focus = stack.enter_context(
-                    mock.patch("mogmux.web_cockpit.focus_pane_id", return_value=True)
+                    mock.patch("panemog.web_cockpit.focus_pane_id", return_value=True)
                 )
                 m_fresh = stack.enter_context(
-                    mock.patch("mogmux.web_cockpit.apply_fresh_state")
+                    mock.patch("panemog.web_cockpit.apply_fresh_state")
                 )
                 m_bal = stack.enter_context(
                     mock.patch(
-                        "mogmux.web_cockpit.rebalance_session",
+                        "panemog.web_cockpit.rebalance_session",
                         return_value=(True, "Balanced 2 panes -> 2"),
                     )
                 )
                 stack.enter_context(
-                    mock.patch("mogmux.web_cockpit.refresh_redacted_panes", return_value=2)
+                    mock.patch("panemog.web_cockpit.refresh_redacted_panes", return_value=2)
                 )
 
                 token = "ephemeral-secret-token"
@@ -528,7 +528,7 @@ class CockpitServerHTTPTests(unittest.TestCase):
                     # 3. /?token=... sets HttpOnly cookie.
                     status, hdrs, _ = self._request(port, "GET", f"/?token={token}")
                     self.assertEqual(status, 200)
-                    self.assertIn(f"mogmux_token={token}", hdrs.get("Set-Cookie", ""))
+                    self.assertIn(f"panemog_token={token}", hdrs.get("Set-Cookie", ""))
 
                     # 4. /api/state auth checks: 401 vs Bearer vs ?token= vs cookie.
                     status, hdrs, raw = self._request(port, "GET", "/api/state")
@@ -671,7 +671,7 @@ class CockpitServerHTTPTests(unittest.TestCase):
                         port,
                         "POST",
                         "/api/pane/1/focus",
-                        headers={"Cookie": f"mogmux_token={token}"},
+                        headers={"Cookie": f"panemog_token={token}"},
                     )
                     self.assertEqual(status, 200)
                     m_focus.assert_called_once_with("demo", "terminal_1")
@@ -790,13 +790,13 @@ class ServeCLITests(unittest.TestCase):
         )
 
     def test_rebalance_session_delegates_to_cmd_balance(self) -> None:
-        from mogmux.web_cockpit import rebalance_session
+        from panemog.web_cockpit import rebalance_session
 
         def _fake_balance(ns: argparse.Namespace) -> int:
             print(f"Balanced {ns.session} -> 2 + 2")
             return 0
 
-        with mock.patch("mogmux.cli._cmd_balance", side_effect=_fake_balance) as m_bal:
+        with mock.patch("panemog.cli._cmd_balance", side_effect=_fake_balance) as m_bal:
             ok, msg = rebalance_session("demo", {})
         self.assertTrue(ok)
         self.assertEqual(msg, "Balanced demo -> 2 + 2")
@@ -811,7 +811,7 @@ class ServeCLITests(unittest.TestCase):
         )
         out = io.StringIO()
         with (
-            mock.patch("mogmux.web_cockpit.detect_tailscale_ip", return_value="100.77.88.99"),
+            mock.patch("panemog.web_cockpit.detect_tailscale_ip", return_value="100.77.88.99"),
             redirect_stdout(out),
         ):
             rc = cmd_serve(args_ts)
@@ -829,7 +829,7 @@ class ServeCLITests(unittest.TestCase):
         out2 = io.StringIO()
         err2 = io.StringIO()
         with (
-            mock.patch("mogmux.web_cockpit.detect_tailscale_ip", return_value=None),
+            mock.patch("panemog.web_cockpit.detect_tailscale_ip", return_value=None),
             redirect_stdout(out2),
             redirect_stderr(err2),
         ):
@@ -855,7 +855,7 @@ class ServeCLITests(unittest.TestCase):
         out = io.StringIO()
         with (
             mock.patch(
-                "mogmux.web_cockpit.CockpitServer.serve_forever",
+                "panemog.web_cockpit.CockpitServer.serve_forever",
                 side_effect=KeyboardInterrupt,
             ),
             redirect_stdout(out),

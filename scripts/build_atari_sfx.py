@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build all 24 Synthworld / Atari SF2 WAV cues for mogmux.
+"""Build all 24 Synthworld / Atari SF2 WAV cues for panemog.
 
 Synthesizes strictly from the raw Atari SF2 WAV assets (01_Bass1L, 02_Bass2L,
 04_Bass4L, 05_Noise1L, 06_Sq2L, 07_Wierd1L, 08_Wierd2L, 09_Untitled, 12_d-1R)
@@ -43,7 +43,7 @@ DEFAULT_SOURCE_DIR = (
     / "SFX"
     / "Atari SF2"
 )
-DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "src" / "mogmux" / "assets" / "sfx"
+DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "src" / "panemog" / "assets" / "sfx"
 
 NOTE_SEMITONES: dict[str, int] = {
     "C": 0,
@@ -1269,7 +1269,7 @@ def build_all(source_dir: Path, output_dir: Path, *, dry_run: bool = False) -> d
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build 24 Synthworld Atari SF2 WAV cues for mogmux.")
+    parser = argparse.ArgumentParser(description="Build 24 Synthworld Atari SF2 WAV cues for panemog.")
     parser.add_argument(
         "--source-dir",
         type=Path,
@@ -1280,7 +1280,7 @@ def main(argv: list[str] | None = None) -> int:
         "--output-dir",
         type=Path,
         default=DEFAULT_OUTPUT_DIR,
-        help="Destination directory for synthesized mogmux WAV cues.",
+        help="Destination directory for synthesized panemog WAV cues.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Synthesize and verify without writing files.")
     args = parser.parse_args(argv)

@@ -10,9 +10,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import load_config
-from mogmux.focus import (
+from panemog.cli import main
+from panemog.config import load_config
+from panemog.focus import (
     FOOTER_HINT,
     cmd_focus,
     cmd_zoom,
@@ -20,8 +20,8 @@ from mogmux.focus import (
     render_focus_lines,
     run_focus_picker,
 )
-from mogmux.state import save_pane_state
-from mogmux.zellij import toggle_fullscreen
+from panemog.state import save_pane_state
+from panemog.zellij import toggle_fullscreen
 
 
 class _FakeStdscr:
@@ -79,22 +79,22 @@ class ZellijToggleFullscreenTests(unittest.TestCase):
     def test_toggle_fullscreen_with_and_without_session_and_pane(self) -> None:
         ok_res = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
         with (
-            mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=ok_res) as mock_run,
+            mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            mock.patch("panemog.zellij.subprocess.run", return_value=ok_res) as mock_run,
         ):
-            self.assertTrue(toggle_fullscreen("mogmux", "terminal_3"))
-            self.assertTrue(toggle_fullscreen("mogmux"))
+            self.assertTrue(toggle_fullscreen("panemog", "terminal_3"))
+            self.assertTrue(toggle_fullscreen("panemog"))
             self.assertTrue(toggle_fullscreen(None, "terminal_5"))
             self.assertTrue(toggle_fullscreen(None))
 
         cmds = [call.args[0] for call in mock_run.call_args_list]
         self.assertEqual(
             cmds[0],
-            ["/usr/bin/zellij", "--session", "mogmux", "action", "toggle-fullscreen", "-p", "terminal_3"],
+            ["/usr/bin/zellij", "--session", "panemog", "action", "toggle-fullscreen", "-p", "terminal_3"],
         )
         self.assertEqual(
             cmds[1],
-            ["/usr/bin/zellij", "--session", "mogmux", "action", "toggle-fullscreen"],
+            ["/usr/bin/zellij", "--session", "panemog", "action", "toggle-fullscreen"],
         )
         self.assertEqual(
             cmds[2],
@@ -108,16 +108,16 @@ class ZellijToggleFullscreenTests(unittest.TestCase):
     def test_toggle_fullscreen_failure_and_exception(self) -> None:
         fail_res = subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="no pane")
         with (
-            mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            mock.patch("mogmux.zellij.subprocess.run", return_value=fail_res),
+            mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            mock.patch("panemog.zellij.subprocess.run", return_value=fail_res),
         ):
-            self.assertFalse(toggle_fullscreen("mogmux", "terminal_9"))
+            self.assertFalse(toggle_fullscreen("panemog", "terminal_9"))
 
         with (
-            mock.patch("mogmux.zellij.find_zellij", return_value="/usr/bin/zellij"),
-            mock.patch("mogmux.zellij.subprocess.run", side_effect=OSError("boom")),
+            mock.patch("panemog.zellij.find_zellij", return_value="/usr/bin/zellij"),
+            mock.patch("panemog.zellij.subprocess.run", side_effect=OSError("boom")),
         ):
-            self.assertFalse(toggle_fullscreen("mogmux", "terminal_9"))
+            self.assertFalse(toggle_fullscreen("panemog", "terminal_9"))
 
 
 class FuzzyMatchPanesTests(unittest.TestCase):
@@ -204,7 +204,7 @@ class FuzzyMatchPanesTests(unittest.TestCase):
         states = {
             "1": {"pane_id": "1", "agent": "agy", "status": "working", "title": "auth", "cwd": "/work/api"},
             "2": {"pane_id": "2", "agent": "claude", "status": "idle", "title": "auth middleware", "cwd": "/work/web"},
-            "3": {"pane_id": "3", "agent": "codex", "status": "idle", "title": "fix oauth flow", "cwd": "/work/mogmux"},
+            "3": {"pane_id": "3", "agent": "codex", "status": "idle", "title": "fix oauth flow", "cwd": "/work/panemog"},
             "4": {"pane_id": "4", "agent": "claude", "status": "waiting", "title": "audit theme", "cwd": "/work/auth"},
             "13": {"pane_id": "13", "agent": "agy", "status": "idle", "title": "build ui", "cwd": "/work/mobile"},
         }
@@ -227,9 +227,9 @@ class FuzzyMatchPanesTests(unittest.TestCase):
         self.assertEqual([m["pane_id"] for m in by_agent], ["4", "2"])
 
         # CWD name match + subsequence match across cwd_name
-        by_cwd = fuzzy_match_panes(panes, states, "mogmux")
+        by_cwd = fuzzy_match_panes(panes, states, "panemog")
         self.assertEqual([m["pane_id"] for m in by_cwd], ["3"])
-        by_cwd_subseq = fuzzy_match_panes(panes, states, "mgmx")
+        by_cwd_subseq = fuzzy_match_panes(panes, states, "pnmg")
         self.assertEqual([m["pane_id"] for m in by_cwd_subseq], ["3"])
 
         # Subsequence across "{pane_id} {agent} {title} {cwd_name}"
@@ -269,7 +269,7 @@ class FocusCliTests(unittest.TestCase):
                 "agent": "agy",
                 "status": "waiting",
                 "title": "approve bash",
-                "cwd": "/tmp/mogmux",
+                "cwd": "/tmp/panemog",
                 "updated": 200.0,
             },
         )
@@ -281,65 +281,65 @@ class FocusCliTests(unittest.TestCase):
     def test_cmd_focus_direct_jump_and_zoom_flags(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = self._missing_cfg(tmp)
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                panes = self._seed_panes_and_states("mogmux")
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                panes = self._seed_panes_and_states("panemog")
 
                 # Direct focus without zoom
                 out_focus = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
-                    mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus,
-                    mock.patch("mogmux.focus.toggle_fullscreen", return_value=True) as mock_fs,
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus,
+                    mock.patch("panemog.focus.toggle_fullscreen", return_value=True) as mock_fs,
                     redirect_stdout(out_focus),
                 ):
-                    rc = main(["focus", "-s", "mogmux", "write", "tests", "--config", cfg_path])
+                    rc = main(["focus", "-s", "panemog", "write", "tests", "--config", cfg_path])
                 self.assertEqual(rc, 0)
-                mock_focus.assert_called_once_with("mogmux", "terminal_2")
+                mock_focus.assert_called_once_with("panemog", "terminal_2")
                 mock_fs.assert_not_called()
                 self.assertIn("Focused pane 2", out_focus.getvalue())
 
                 # Direct focus with --zoom
                 out_fz = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
-                    mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus2,
-                    mock.patch("mogmux.focus.toggle_fullscreen", return_value=True) as mock_fs2,
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus2,
+                    mock.patch("panemog.focus.toggle_fullscreen", return_value=True) as mock_fs2,
                     redirect_stdout(out_fz),
                 ):
-                    rc_fz = main(["-s", "mogmux", "focus", "approve", "--zoom", "--config", cfg_path])
+                    rc_fz = main(["-s", "panemog", "focus", "approve", "--zoom", "--config", cfg_path])
                 self.assertEqual(rc_fz, 0)
-                mock_focus2.assert_called_once_with("mogmux", "terminal_3")
-                mock_fs2.assert_called_once_with("mogmux", "terminal_3")
+                mock_focus2.assert_called_once_with("panemog", "terminal_3")
+                mock_fs2.assert_called_once_with("panemog", "terminal_3")
                 self.assertIn("Focused & zoomed pane 3", out_fz.getvalue())
 
                 # mog zoom defaults to zoom=True
                 out_z = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
-                    mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus3,
-                    mock.patch("mogmux.focus.toggle_fullscreen", return_value=True) as mock_fs3,
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus3,
+                    mock.patch("panemog.focus.toggle_fullscreen", return_value=True) as mock_fs3,
                     redirect_stdout(out_z),
                 ):
-                    rc_z = main(["zoom", "-s", "mogmux", "callbridge", "--config", cfg_path])
+                    rc_z = main(["zoom", "-s", "panemog", "callbridge", "--config", cfg_path])
                 self.assertEqual(rc_z, 0)
-                mock_focus3.assert_called_once_with("mogmux", "terminal_2")
-                mock_fs3.assert_called_once_with("mogmux", "terminal_2")
+                mock_focus3.assert_called_once_with("panemog", "terminal_2")
+                mock_fs3.assert_called_once_with("panemog", "terminal_2")
                 self.assertIn("Focused & zoomed pane 2", out_z.getvalue())
 
     def test_cmd_focus_no_match_and_action_failures(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = self._missing_cfg(tmp)
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                panes = self._seed_panes_and_states("mogmux")
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                panes = self._seed_panes_and_states("panemog")
 
                 err_buf = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
-                    mock.patch("mogmux.focus.focus_pane_id") as mock_focus,
-                    mock.patch("mogmux.focus.toggle_fullscreen") as mock_fs,
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.focus_pane_id") as mock_focus,
+                    mock.patch("panemog.focus.toggle_fullscreen") as mock_fs,
                     redirect_stderr(err_buf),
                 ):
-                    rc = main(["focus", "-s", "mogmux", "nope", "--config", cfg_path])
+                    rc = main(["focus", "-s", "panemog", "nope", "--config", cfg_path])
                 self.assertEqual(rc, 1)
                 mock_focus.assert_not_called()
                 mock_fs.assert_not_called()
@@ -348,12 +348,12 @@ class FocusCliTests(unittest.TestCase):
                 # focus_pane_id failure skips toggle_fullscreen
                 err_focus = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
-                    mock.patch("mogmux.focus.focus_pane_id", return_value=False),
-                    mock.patch("mogmux.focus.toggle_fullscreen") as mock_fs2,
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.focus_pane_id", return_value=False),
+                    mock.patch("panemog.focus.toggle_fullscreen") as mock_fs2,
                     redirect_stderr(err_focus),
                 ):
-                    rc_ff = cmd_zoom(argparse.Namespace(query="3", session="mogmux", config=cfg_path))
+                    rc_ff = cmd_zoom(argparse.Namespace(query="3", session="panemog", config=cfg_path))
                 self.assertEqual(rc_ff, 1)
                 mock_fs2.assert_not_called()
                 self.assertIn("Failed to focus pane 3", err_focus.getvalue())
@@ -361,13 +361,13 @@ class FocusCliTests(unittest.TestCase):
                 # toggle_fullscreen failure returns 1
                 err_zoom = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
-                    mock.patch("mogmux.focus.focus_pane_id", return_value=True),
-                    mock.patch("mogmux.focus.toggle_fullscreen", return_value=False),
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.focus_pane_id", return_value=True),
+                    mock.patch("panemog.focus.toggle_fullscreen", return_value=False),
                     redirect_stderr(err_zoom),
                 ):
                     rc_zf = cmd_focus(
-                        argparse.Namespace(query=["3"], zoom=True, session="mogmux", config=cfg_path)
+                        argparse.Namespace(query=["3"], zoom=True, session="panemog", config=cfg_path)
                     )
                 self.assertEqual(rc_zf, 1)
                 self.assertIn("Failed to zoom pane 3", err_zoom.getvalue())
@@ -375,74 +375,74 @@ class FocusCliTests(unittest.TestCase):
     def test_cmd_focus_list_and_json_modes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = self._missing_cfg(tmp)
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                panes = self._seed_panes_and_states("mogmux")
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                panes = self._seed_panes_and_states("panemog")
 
                 # --list without query: waiting pane 3 comes before idle pane 2
                 buf_list = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
-                    mock.patch("mogmux.focus.focus_pane_id") as mock_focus,
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.focus_pane_id") as mock_focus,
                     redirect_stdout(buf_list),
                 ):
-                    rc_list = main(["focus", "-s", "mogmux", "--list", "--config", cfg_path])
+                    rc_list = main(["focus", "-s", "panemog", "--list", "--config", cfg_path])
                 self.assertEqual(rc_list, 0)
                 mock_focus.assert_not_called()
                 lines = [ln for ln in buf_list.getvalue().splitlines() if ln.strip()]
-                self.assertIn("Session: mogmux", lines[0])
+                self.assertIn("Session: panemog", lines[0])
                 self.assertIn("1. [waiting] 3", lines[1])
                 self.assertIn("approve bash", lines[1])
-                self.assertIn("(mogmux)", lines[1])
+                self.assertIn("(panemog)", lines[1])
                 self.assertIn("2. [idle] 2", lines[2])
 
                 # --json with query
                 buf_json = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
-                    mock.patch("mogmux.focus.focus_pane_id") as mock_focus2,
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.focus_pane_id") as mock_focus2,
                     redirect_stdout(buf_json),
                 ):
-                    rc_json = main(["focus", "-s", "mogmux", "tests", "--json", "--config", cfg_path])
+                    rc_json = main(["focus", "-s", "panemog", "tests", "--json", "--config", cfg_path])
                 self.assertEqual(rc_json, 0)
                 mock_focus2.assert_not_called()
                 parsed = json.loads(buf_json.getvalue())
-                self.assertEqual(parsed["session"], "mogmux")
+                self.assertEqual(parsed["session"], "panemog")
                 self.assertEqual(parsed["query"], "tests")
                 self.assertEqual([m["pane_id"] for m in parsed["matches"]], ["2"])
 
                 # --list and --json with non-matching query return 1
                 buf_miss = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
                     redirect_stdout(buf_miss),
                 ):
-                    rc_miss_list = main(["focus", "-s", "mogmux", "missing", "--list", "--config", cfg_path])
+                    rc_miss_list = main(["focus", "-s", "panemog", "missing", "--list", "--config", cfg_path])
                 self.assertEqual(rc_miss_list, 1)
 
                 buf_miss_json = io.StringIO()
                 with (
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
                     redirect_stdout(buf_miss_json),
                 ):
-                    rc_miss_json = main(["focus", "-s", "mogmux", "missing", "--json", "--config", cfg_path])
+                    rc_miss_json = main(["focus", "-s", "panemog", "missing", "--json", "--config", cfg_path])
                 self.assertEqual(rc_miss_json, 1)
                 self.assertEqual(json.loads(buf_miss_json.getvalue())["matches"], [])
 
     def test_empty_query_tty_and_non_tty_routing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = self._missing_cfg(tmp)
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
-                panes = self._seed_panes_and_states("mogmux")
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
+                panes = self._seed_panes_and_states("panemog")
 
                 # Non-TTY fallback prints numbered matches and returns 0
                 out_nontty = io.StringIO()
                 with (
                     mock.patch("sys.stdin.isatty", return_value=False),
                     mock.patch("sys.stdout.isatty", return_value=False),
-                    mock.patch("mogmux.focus.list_panes", return_value=panes),
+                    mock.patch("panemog.focus.list_panes", return_value=panes),
                     redirect_stdout(out_nontty),
                 ):
-                    rc_nontty = main(["focus", "-s", "mogmux", "--config", cfg_path])
+                    rc_nontty = main(["focus", "-s", "panemog", "--config", cfg_path])
                 self.assertEqual(rc_nontty, 0)
                 self.assertIn("1. [waiting] 3", out_nontty.getvalue())
 
@@ -450,10 +450,10 @@ class FocusCliTests(unittest.TestCase):
                 with (
                     mock.patch("sys.stdin.isatty", return_value=True),
                     mock.patch("sys.stdout.isatty", return_value=True),
-                    mock.patch("mogmux.focus.run_focus_picker", return_value=0) as mock_picker,
+                    mock.patch("panemog.focus.run_focus_picker", return_value=0) as mock_picker,
                 ):
-                    rc_focus_tty = main(["focus", "-s", "mogmux", "--config", cfg_path])
-                    rc_zoom_tty = main(["zoom", "-s", "mogmux", "--config", cfg_path])
+                    rc_focus_tty = main(["focus", "-s", "panemog", "--config", cfg_path])
+                    rc_zoom_tty = main(["zoom", "-s", "panemog", "--config", cfg_path])
                 self.assertEqual(rc_focus_tty, 0)
                 self.assertEqual(rc_zoom_tty, 0)
                 self.assertEqual(mock_picker.call_count, 2)
@@ -463,7 +463,7 @@ class FocusCliTests(unittest.TestCase):
 
 class FocusPickerCursesTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        self.cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.panes = [
             {"id": 1, "is_plugin": False, "is_suppressed": False, "is_focused": False},
             {"id": 2, "is_plugin": False, "is_suppressed": False, "is_focused": False},
@@ -494,16 +494,16 @@ class FocusPickerCursesTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus,
-            mock.patch("mogmux.focus.toggle_fullscreen", return_value=True) as mock_fs,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("panemog.focus.toggle_fullscreen", return_value=True) as mock_fs,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
         ):
-            rc = run_focus_picker("mogmux", self.cfg)
+            rc = run_focus_picker("panemog", self.cfg)
 
         self.assertEqual(rc, 0)
-        mock_focus.assert_called_once_with("mogmux", "terminal_2")
+        mock_focus.assert_called_once_with("panemog", "terminal_2")
         mock_fs.assert_not_called()
         self.assertEqual(stdscr.frames[0][0], "Focus> ")
         self.assertEqual(stdscr.frames[-1][0], "Focus> auth")
@@ -516,19 +516,19 @@ class FocusPickerCursesTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus2,
-            mock.patch("mogmux.focus.toggle_fullscreen", return_value=True) as mock_fs2,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr2)),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus2,
+            mock.patch("panemog.focus.toggle_fullscreen", return_value=True) as mock_fs2,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr2)),
         ):
-            rc2 = run_focus_picker("mogmux", self.cfg, zoom_default=True)
+            rc2 = run_focus_picker("panemog", self.cfg, zoom_default=True)
 
         self.assertEqual(rc2, 0)
         self.assertEqual(stdscr2.frames[-1][0], "Focus+Zoom> a")
         # For query 'a', prefix title pane 3 ranks #1; Ctrl+N -> #2 (pane 2), Ctrl+P -> #1 (pane 3)
-        mock_focus2.assert_called_once_with("mogmux", "terminal_3")
-        mock_fs2.assert_called_once_with("mogmux", "terminal_3")
+        mock_focus2.assert_called_once_with("panemog", "terminal_3")
+        mock_fs2.assert_called_once_with("panemog", "terminal_3")
 
         # initial_query + Ctrl+U (21) clears query back to all panes
         keys3 = [21, 10]
@@ -536,18 +536,18 @@ class FocusPickerCursesTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus3,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr3)),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus3,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr3)),
         ):
-            rc3 = run_focus_picker("mogmux", self.cfg, initial_query="build")
+            rc3 = run_focus_picker("panemog", self.cfg, initial_query="build")
 
         self.assertEqual(rc3, 0)
         self.assertEqual(stdscr3.frames[0][0], "Focus> build")
         self.assertEqual(stdscr3.frames[-1][0], "Focus> ")
         # After Ctrl+U clears query, waiting pane 2 ranks #1 again
-        mock_focus3.assert_called_once_with("mogmux", "terminal_2")
+        mock_focus3.assert_called_once_with("panemog", "terminal_2")
 
     def test_picker_tab_ctrl_z_alt_enter_zoom_and_esc_ctrl_c_cancel(self) -> None:
         # Tab zooms top match
@@ -555,61 +555,61 @@ class FocusPickerCursesTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus,
-            mock.patch("mogmux.focus.toggle_fullscreen", return_value=True) as mock_fs,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_tab)),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("panemog.focus.toggle_fullscreen", return_value=True) as mock_fs,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_tab)),
         ):
-            rc_tab = run_focus_picker("mogmux", self.cfg)
+            rc_tab = run_focus_picker("panemog", self.cfg)
         self.assertEqual(rc_tab, 0)
-        mock_focus.assert_called_once_with("mogmux", "terminal_2")
-        mock_fs.assert_called_once_with("mogmux", "terminal_2")
+        mock_focus.assert_called_once_with("panemog", "terminal_2")
+        mock_fs.assert_called_once_with("panemog", "terminal_2")
 
         # Ctrl+Z (\x1a = 26) zooms selected match
         stdscr_cz = _FakeStdscr([curses.KEY_DOWN, 26])
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus2,
-            mock.patch("mogmux.focus.toggle_fullscreen", return_value=True) as mock_fs2,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_cz)),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus2,
+            mock.patch("panemog.focus.toggle_fullscreen", return_value=True) as mock_fs2,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_cz)),
         ):
-            rc_cz = run_focus_picker("mogmux", self.cfg)
+            rc_cz = run_focus_picker("panemog", self.cfg)
         self.assertEqual(rc_cz, 0)
-        mock_focus2.assert_called_once_with("mogmux", "terminal_1")
-        mock_fs2.assert_called_once_with("mogmux", "terminal_1")
+        mock_focus2.assert_called_once_with("panemog", "terminal_1")
+        mock_fs2.assert_called_once_with("panemog", "terminal_1")
 
         # Alt+Enter (27, 10) with nodelay zooms top match
         stdscr_alt = _FakeStdscr([27, 10], with_nodelay=True)
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus3,
-            mock.patch("mogmux.focus.toggle_fullscreen", return_value=True) as mock_fs3,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_alt)),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus3,
+            mock.patch("panemog.focus.toggle_fullscreen", return_value=True) as mock_fs3,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_alt)),
         ):
-            rc_alt = run_focus_picker("mogmux", self.cfg)
+            rc_alt = run_focus_picker("panemog", self.cfg)
         self.assertEqual(rc_alt, 0)
-        mock_focus3.assert_called_once_with("mogmux", "terminal_2")
-        mock_fs3.assert_called_once_with("mogmux", "terminal_2")
+        mock_focus3.assert_called_once_with("panemog", "terminal_2")
+        mock_fs3.assert_called_once_with("panemog", "terminal_2")
 
         # Esc cancels cleanly without focusing or zooming
         stdscr_esc = _FakeStdscr([ord("a"), 27], with_nodelay=True)
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id") as mock_focus4,
-            mock.patch("mogmux.focus.toggle_fullscreen") as mock_fs4,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_esc)),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id") as mock_focus4,
+            mock.patch("panemog.focus.toggle_fullscreen") as mock_fs4,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_esc)),
         ):
-            rc_esc = run_focus_picker("mogmux", self.cfg)
+            rc_esc = run_focus_picker("panemog", self.cfg)
         self.assertEqual(rc_esc, 0)
         mock_focus4.assert_not_called()
         mock_fs4.assert_not_called()
@@ -619,13 +619,13 @@ class FocusPickerCursesTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id") as mock_focus5,
-            mock.patch("mogmux.focus.toggle_fullscreen") as mock_fs5,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_cc)),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id") as mock_focus5,
+            mock.patch("panemog.focus.toggle_fullscreen") as mock_fs5,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr_cc)),
         ):
-            rc_cc = run_focus_picker("mogmux", self.cfg)
+            rc_cc = run_focus_picker("panemog", self.cfg)
         self.assertEqual(rc_cc, 0)
         mock_focus5.assert_not_called()
         mock_fs5.assert_not_called()
@@ -646,14 +646,14 @@ class FocusPickerCursesTests(unittest.TestCase):
             mock.patch.dict(os.environ, {"ZELLIJ_PANE_ID": "99"}, clear=False),
             mock.patch("sys.stdin.isatty", return_value=True),
             mock.patch("sys.stdout.isatty", return_value=True),
-            mock.patch("mogmux.focus.list_panes", return_value=panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
-            mock.patch("mogmux.focus.focus_pane_id", return_value=True) as mock_focus,
-            mock.patch("mogmux.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
+            mock.patch("panemog.focus.list_panes", return_value=panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.focus_pane_id", return_value=True) as mock_focus,
+            mock.patch("panemog.focus.curses.wrapper", side_effect=lambda fn: fn(stdscr)),
         ):
-            rc = run_focus_picker("mogmux", self.cfg)
+            rc = run_focus_picker("panemog", self.cfg)
         self.assertEqual(rc, 0)
-        mock_focus.assert_called_once_with("mogmux", "terminal_3")
+        mock_focus.assert_called_once_with("panemog", "terminal_3")
         for frame in stdscr.frames:
             self.assertLessEqual(len(frame), 4)
             self.assertNotIn("99", "\n".join(frame))
@@ -663,11 +663,11 @@ class FocusPickerCursesTests(unittest.TestCase):
         with (
             mock.patch("sys.stdin.isatty", return_value=False),
             mock.patch("sys.stdout.isatty", return_value=False),
-            mock.patch("mogmux.focus.list_panes", return_value=self.panes),
-            mock.patch("mogmux.focus.list_pane_states", return_value=self.states),
+            mock.patch("panemog.focus.list_panes", return_value=self.panes),
+            mock.patch("panemog.focus.list_pane_states", return_value=self.states),
             redirect_stdout(buf),
         ):
-            rc_miss = run_focus_picker("mogmux", self.cfg, initial_query="nope")
+            rc_miss = run_focus_picker("panemog", self.cfg, initial_query="nope")
         self.assertEqual(rc_miss, 1)
         self.assertIn("No panes matching 'nope'", buf.getvalue())
 

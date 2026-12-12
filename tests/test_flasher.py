@@ -7,22 +7,22 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.cli import main
-from mogmux.config import format_flash_title, load_config
-from mogmux.flasher import run_flasher
-from mogmux.hooks import handle_hook
-from mogmux.state import load_pane_state, save_pane_state
+from panemog.cli import main
+from panemog.config import format_flash_title, load_config
+from panemog.flasher import run_flasher
+from panemog.hooks import handle_hook
+from panemog.state import load_pane_state, save_pane_state
 
 
 class FlasherAndColorTests(unittest.TestCase):
     def test_pane_tint_defaults_false(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.assertFalse(cfg["grid"]["pane_tint"])
         self.assertTrue(cfg["status"]["flash_on_waiting"])
         self.assertTrue(cfg["status"]["flash_on_done"])
 
     def test_format_flash_title_styles(self) -> None:
-        cfg = load_config(Path("/nonexistent/mogmux-config.toml"))
+        cfg = load_config(Path("/nonexistent/panemog-config.toml"))
         self.assertEqual(
             format_flash_title(cfg, "claude", "waiting", "approve bash"),
             "🔴 WAIT ! approve bash",
@@ -43,13 +43,13 @@ class FlasherAndColorTests(unittest.TestCase):
 
     def test_run_flasher_alternates_and_stops_on_focus_for_done_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "idle",
                         "title": "cua thing",
@@ -65,15 +65,15 @@ class FlasherAndColorTests(unittest.TestCase):
                     t[0] += sec
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", side_effect=focus_seq),
+                    mock.patch("panemog.flasher.pane_focus_state", side_effect=focus_seq),
                     mock.patch(
-                        "mogmux.flasher.rename_pane",
+                        "panemog.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
-                    mock.patch("mogmux.attention.set_pane_color", return_value=True),
+                    mock.patch("panemog.attention.set_pane_color", return_value=True),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "3",
                         "tok-1",
                         mode="done",
@@ -90,18 +90,18 @@ class FlasherAndColorTests(unittest.TestCase):
                         "🔵 ✓ cua thing",
                     ],
                 )
-                st = load_pane_state("mogmux", "3")
+                st = load_pane_state("panemog", "3")
                 self.assertNotIn("flash_token", st)
 
     def test_run_flasher_stops_when_token_changes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "4",
                     {
                         "pane_id": "4",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "waiting",
                         "title": "approve bash",
@@ -112,20 +112,20 @@ class FlasherAndColorTests(unittest.TestCase):
                 renames: list[str] = []
 
                 def fake_sleep(_sec: float) -> None:
-                    st = load_pane_state("mogmux", "4")
+                    st = load_pane_state("panemog", "4")
                     st.pop("flash_token", None)
-                    save_pane_state("mogmux", "4", st)
+                    save_pane_state("panemog", "4", st)
 
                 with (
-                    mock.patch("mogmux.flasher.pane_focus_state", return_value="focused"),
+                    mock.patch("panemog.flasher.pane_focus_state", return_value="focused"),
                     mock.patch(
-                        "mogmux.flasher.rename_pane",
+                        "panemog.flasher.rename_pane",
                         side_effect=lambda _s, _p, title: renames.append(title) or True,
                     ),
-                    mock.patch("mogmux.attention.set_pane_color", return_value=True),
+                    mock.patch("panemog.attention.set_pane_color", return_value=True),
                 ):
                     run_flasher(
-                        "mogmux",
+                        "panemog",
                         "4",
                         "tok-a",
                         mode="waiting",
@@ -139,15 +139,15 @@ class FlasherAndColorTests(unittest.TestCase):
     def test_agy_ask_question_flashes_and_clears_on_post_tool_use(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "9",
-                "ZELLIJ_SESSION_NAME": "mogmux",
+                "ZELLIJ_SESSION_NAME": "panemog",
             }
             with (
                 mock.patch.dict(os.environ, env, clear=False),
-                mock.patch("mogmux.hooks.apply_pane_appearance"),
-                mock.patch("mogmux.hooks._spawn_flasher") as mock_flash,
-                mock.patch("mogmux.hooks._ensure_watcher"),
+                mock.patch("panemog.hooks.apply_pane_appearance"),
+                mock.patch("panemog.hooks._spawn_flasher") as mock_flash,
+                mock.patch("panemog.hooks._ensure_watcher"),
                 redirect_stdout(io.StringIO()),
             ):
                 pre = {
@@ -158,7 +158,7 @@ class FlasherAndColorTests(unittest.TestCase):
                 }
                 with mock.patch("sys.stdin", io.StringIO(json.dumps(pre))):
                     handle_hook("agy")
-                st = load_pane_state("mogmux", "9")
+                st = load_pane_state("panemog", "9")
                 self.assertEqual(st["status"], "waiting")
                 self.assertEqual(st["flash_mode"], "waiting")
                 mock_flash.assert_called_once()
@@ -171,24 +171,24 @@ class FlasherAndColorTests(unittest.TestCase):
                 }
                 with mock.patch("sys.stdin", io.StringIO(json.dumps(post))):
                     handle_hook("agy")
-                st2 = load_pane_state("mogmux", "9")
+                st2 = load_pane_state("panemog", "9")
                 self.assertEqual(st2["status"], "working")
                 self.assertNotIn("flash_token", st2)
 
     def test_agy_stop_does_not_flash_when_pane_focused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = {
-                "MOGMUX_STATE_DIR": tmp,
+                "PANEMOG_STATE_DIR": tmp,
                 "ZELLIJ_PANE_ID": "9",
-                "ZELLIJ_SESSION_NAME": "mogmux",
+                "ZELLIJ_SESSION_NAME": "panemog",
             }
             with mock.patch.dict(os.environ, env, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "9",
                     {
                         "pane_id": "9",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "session_id": "c-1",
                         "status": "working",
@@ -197,10 +197,10 @@ class FlasherAndColorTests(unittest.TestCase):
                     },
                 )
                 with (
-                    mock.patch("mogmux.hooks.apply_pane_appearance"),
-                    mock.patch("mogmux.hooks._spawn_flasher") as mock_flash,
-                    mock.patch("mogmux.hooks._ensure_watcher"),
-                    mock.patch("mogmux.hooks.pane_focus_state", return_value="focused"),
+                    mock.patch("panemog.hooks.apply_pane_appearance"),
+                    mock.patch("panemog.hooks._spawn_flasher") as mock_flash,
+                    mock.patch("panemog.hooks._ensure_watcher"),
+                    mock.patch("panemog.hooks.pane_focus_state", return_value="focused"),
                     redirect_stdout(io.StringIO()),
                     mock.patch(
                         "sys.stdin",
@@ -222,17 +222,17 @@ class FlasherAndColorTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
-                mock.patch("mogmux.cli.list_panes", return_value=panes),
-                mock.patch("mogmux.cli.list_pane_states", return_value=states),
-                mock.patch("mogmux.cli.sync_agy_clears") as mock_sync,
-                mock.patch("mogmux.cli.ensure_agy_watcher") as mock_watch,
-                mock.patch("mogmux.cli.apply_pane_appearance") as mock_apply,
-                mock.patch("mogmux.cli.set_pane_color") as mock_color,
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.cli.check_zellij", return_value=("/usr/bin/zellij", "0.45.1")),
+                mock.patch("panemog.cli.list_panes", return_value=panes),
+                mock.patch("panemog.cli.list_pane_states", return_value=states),
+                mock.patch("panemog.cli.sync_agy_clears") as mock_sync,
+                mock.patch("panemog.cli.ensure_agy_watcher") as mock_watch,
+                mock.patch("panemog.cli.apply_pane_appearance") as mock_apply,
+                mock.patch("panemog.cli.set_pane_color") as mock_color,
                 redirect_stdout(buf),
             ):
-                rc = main(["refresh", "-s", "mogmux", "--config", "/nonexistent/mogmux.toml"])
+                rc = main(["refresh", "-s", "panemog", "--config", "/nonexistent/panemog.toml"])
 
         self.assertEqual(rc, 0)
         self.assertIn("Refreshed 2 panes (native terminal colors)", buf.getvalue())
@@ -240,7 +240,7 @@ class FlasherAndColorTests(unittest.TestCase):
         mock_watch.assert_called_once()
         mock_apply.assert_called_once()
         self.assertTrue(mock_apply.call_args.kwargs["reset_if_untinted"])
-        mock_color.assert_called_once_with("mogmux", "terminal_1", reset=True)
+        mock_color.assert_called_once_with("panemog", "terminal_1", reset=True)
 
     def test_cmd_completion_zsh(self) -> None:
         buf = io.StringIO()
@@ -248,7 +248,7 @@ class FlasherAndColorTests(unittest.TestCase):
             rc = main(["completion", "zsh"])
         self.assertEqual(rc, 0)
         out = buf.getvalue()
-        self.assertIn("#compdef mog mogmux", out)
+        self.assertIn("#compdef mog panemog", out)
         self.assertIn("balance:", out)
         self.assertIn("refresh:", out)
         self.assertIn("_mog_sessions", out)

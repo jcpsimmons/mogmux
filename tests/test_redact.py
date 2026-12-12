@@ -8,8 +8,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from mogmux.config import load_config
-from mogmux.redact import (
+from panemog.config import load_config
+from panemog.redact import (
     REDACT_TOKEN,
     cmd_redact,
     is_redacted,
@@ -20,7 +20,7 @@ from mogmux.redact import (
     refresh_redacted_panes,
     set_redacted,
 )
-from mogmux.state import save_pane_state
+from panemog.state import save_pane_state
 
 
 def _make_redact_parser() -> argparse.ArgumentParser:
@@ -41,20 +41,20 @@ def _make_redact_parser() -> argparse.ArgumentParser:
 class RedactStateTests(unittest.TestCase):
     def test_state_path_respects_env_and_default(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 self.assertEqual(redact_state_path(), Path(tmp) / "redact.json")
 
         clean_env = os.environ.copy()
-        clean_env.pop("MOGMUX_STATE_DIR", None)
+        clean_env.pop("PANEMOG_STATE_DIR", None)
         with mock.patch.dict(os.environ, clean_env, clear=True):
             self.assertEqual(
                 redact_state_path(),
-                Path.home() / ".cache" / "mogmux" / "redact.json",
+                Path.home() / ".cache" / "panemog" / "redact.json",
             )
 
     def test_persistence_global_and_per_session_scoping(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 clean_env: dict[str, str] = {}
                 self.assertFalse(is_redacted(env=clean_env))
                 self.assertFalse(is_redacted("stream", env=clean_env))
@@ -87,37 +87,37 @@ class RedactStateTests(unittest.TestCase):
 
     def test_corrupt_or_non_dict_state_file_fails_safe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 path = redact_state_path()
                 path.write_text("{not valid json", encoding="utf-8")
-                self.assertFalse(is_redacted("mogmux", env={}))
+                self.assertFalse(is_redacted("panemog", env={}))
 
                 path.write_text('["wrong", "type"]', encoding="utf-8")
-                self.assertFalse(is_redacted("mogmux", env={}))
+                self.assertFalse(is_redacted("panemog", env={}))
 
                 # Subsequent write recovers cleanly.
-                self.assertTrue(set_redacted(True, session="mogmux"))
-                self.assertTrue(is_redacted("mogmux", env={}))
+                self.assertTrue(set_redacted(True, session="panemog"))
+                self.assertTrue(is_redacted("panemog", env={}))
 
     def test_env_override_takes_precedence_over_persisted_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 set_redacted(False, session="demo")
                 for truthy in ("1", "true", "TRUE", "yes", "on"):
-                    self.assertTrue(is_redacted("demo", env={"MOGMUX_REDACT": truthy}))
-                    self.assertTrue(is_redacted(env={"MOGMUX_REDACT": truthy}))
+                    self.assertTrue(is_redacted("demo", env={"PANEMOG_REDACT": truthy}))
+                    self.assertTrue(is_redacted(env={"PANEMOG_REDACT": truthy}))
 
                 set_redacted(True)
                 set_redacted(True, session="demo")
                 for falsy in ("0", "false", "FALSE", "no", "off"):
-                    self.assertFalse(is_redacted("demo", env={"MOGMUX_REDACT": falsy}))
-                    self.assertFalse(is_redacted(env={"MOGMUX_REDACT": falsy}))
+                    self.assertFalse(is_redacted("demo", env={"PANEMOG_REDACT": falsy}))
+                    self.assertFalse(is_redacted(env={"PANEMOG_REDACT": falsy}))
 
                 # Empty or unrecognized env var falls back to persisted JSON state.
-                self.assertTrue(is_redacted("demo", env={"MOGMUX_REDACT": ""}))
-                self.assertTrue(is_redacted("demo", env={"MOGMUX_REDACT": "maybe"}))
+                self.assertTrue(is_redacted("demo", env={"PANEMOG_REDACT": ""}))
+                self.assertTrue(is_redacted("demo", env={"PANEMOG_REDACT": "maybe"}))
 
-                with mock.patch.dict(os.environ, {"MOGMUX_REDACT": "0"}, clear=False):
+                with mock.patch.dict(os.environ, {"PANEMOG_REDACT": "0"}, clear=False):
                     self.assertFalse(is_redacted("demo"))
 
 
@@ -202,13 +202,13 @@ class RefreshRedactedPanesTests(unittest.TestCase):
     def test_refresh_applies_redacted_and_restored_titles(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "2",
                     {
                         "pane_id": "2",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "claude",
                         "status": "working",
                         "title": "secret client billing",
@@ -216,11 +216,11 @@ class RefreshRedactedPanesTests(unittest.TestCase):
                     },
                 )
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "terminal_1",
                     {
                         "pane_id": "terminal_1",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "agy",
                         "status": "idle",
                         "title": "oauth fix",
@@ -250,42 +250,42 @@ class RefreshRedactedPanesTests(unittest.TestCase):
                     {"id": 9, "is_plugin": False, "is_suppressed": False, "pane_y": 10, "pane_x": 0},
                 ]
 
-                set_redacted(True, session="mogmux")
+                set_redacted(True, session="panemog")
                 with (
-                    mock.patch("mogmux.redact.list_panes", return_value=panes),
-                    mock.patch("mogmux.redact.apply_pane_appearance") as mock_apply,
+                    mock.patch("panemog.redact.list_panes", return_value=panes),
+                    mock.patch("panemog.redact.apply_pane_appearance") as mock_apply,
                 ):
-                    count = refresh_redacted_panes("mogmux", cfg)
+                    count = refresh_redacted_panes("panemog", cfg)
 
                 self.assertEqual(count, 2)
                 self.assertEqual(mock_apply.call_count, 2)
                 first_call = mock_apply.call_args_list[0]
                 second_call = mock_apply.call_args_list[1]
-                self.assertEqual(first_call.args, (cfg, "mogmux", "terminal_1", "agy", "idle", "slot 1 · agy"))
+                self.assertEqual(first_call.args, (cfg, "panemog", "terminal_1", "agy", "idle", "slot 1 · agy"))
                 self.assertEqual(first_call.kwargs["cwd"], "")
                 self.assertTrue(first_call.kwargs["reset_if_untinted"])
                 self.assertEqual(
                     second_call.args,
-                    (cfg, "mogmux", "terminal_2", "claude", "working", "slot 2 · claude"),
+                    (cfg, "panemog", "terminal_2", "claude", "working", "slot 2 · claude"),
                 )
                 self.assertEqual(second_call.kwargs["cwd"], "")
 
                 # Turning redaction OFF restores real titles and real cwds.
-                set_redacted(False, session="mogmux")
+                set_redacted(False, session="panemog")
                 with (
-                    mock.patch("mogmux.redact.list_panes", return_value=panes),
-                    mock.patch("mogmux.redact.apply_pane_appearance") as mock_restore,
+                    mock.patch("panemog.redact.list_panes", return_value=panes),
+                    mock.patch("panemog.redact.apply_pane_appearance") as mock_restore,
                 ):
-                    count_off = refresh_redacted_panes("mogmux", cfg)
+                    count_off = refresh_redacted_panes("panemog", cfg)
 
                 self.assertEqual(count_off, 2)
                 restore_1 = mock_restore.call_args_list[0]
                 restore_2 = mock_restore.call_args_list[1]
-                self.assertEqual(restore_1.args, (cfg, "mogmux", "terminal_1", "agy", "idle", "oauth fix"))
+                self.assertEqual(restore_1.args, (cfg, "panemog", "terminal_1", "agy", "idle", "oauth fix"))
                 self.assertEqual(restore_1.kwargs["cwd"], "/Users/josh/github/callbridge")
                 self.assertEqual(
                     restore_2.args,
-                    (cfg, "mogmux", "terminal_2", "claude", "working", "secret client billing"),
+                    (cfg, "panemog", "terminal_2", "claude", "working", "secret client billing"),
                 )
                 self.assertEqual(restore_2.kwargs["cwd"], "/Users/josh/github/secret-client")
 
@@ -293,22 +293,22 @@ class RefreshRedactedPanesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
             with (
-                mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False),
-                mock.patch("mogmux.redact.list_panes", side_effect=RuntimeError("no zellij")),
+                mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False),
+                mock.patch("panemog.redact.list_panes", side_effect=RuntimeError("no zellij")),
             ):
-                self.assertEqual(refresh_redacted_panes("mogmux", cfg), 0)
+                self.assertEqual(refresh_redacted_panes("panemog", cfg), 0)
 
     def test_refresh_propagates_stalled_flag_and_string_pane_ids(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = load_config(Path(tmp) / "missing.toml")
             cfg["status"]["stall_seconds"] = 60
-            with mock.patch.dict(os.environ, {"MOGMUX_STATE_DIR": tmp}, clear=False):
+            with mock.patch.dict(os.environ, {"PANEMOG_STATE_DIR": tmp}, clear=False):
                 save_pane_state(
-                    "mogmux",
+                    "panemog",
                     "3",
                     {
                         "pane_id": "3",
-                        "session": "mogmux",
+                        "session": "panemog",
                         "agent": "codex",
                         "status": "working",
                         "status_since": 1.0,
@@ -316,18 +316,18 @@ class RefreshRedactedPanesTests(unittest.TestCase):
                         "cwd": "/Users/josh/private",
                     },
                 )
-                set_redacted(True, session="mogmux")
+                set_redacted(True, session="panemog")
                 panes = [{"id": "terminal_3", "is_plugin": False, "is_suppressed": False}]
                 with (
-                    mock.patch("mogmux.redact.list_panes", return_value=panes),
-                    mock.patch("mogmux.redact.apply_pane_appearance") as mock_apply,
+                    mock.patch("panemog.redact.list_panes", return_value=panes),
+                    mock.patch("panemog.redact.apply_pane_appearance") as mock_apply,
                 ):
-                    count = refresh_redacted_panes("mogmux", cfg)
+                    count = refresh_redacted_panes("panemog", cfg)
 
                 self.assertEqual(count, 1)
                 mock_apply.assert_called_once_with(
                     cfg,
-                    "mogmux",
+                    "panemog",
                     "terminal_3",
                     "codex",
                     "working",
@@ -342,14 +342,14 @@ class CmdRedactTests(unittest.TestCase):
     def test_cmd_redact_on_off_toggle_status_and_json(self) -> None:
         parser = _make_redact_parser()
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"MOGMUX_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": "live-stream"}
+            env = {"PANEMOG_STATE_DIR": tmp, "ZELLIJ_SESSION_NAME": "live-stream"}
             clean_env = os.environ.copy()
             clean_env.update(env)
-            clean_env.pop("MOGMUX_REDACT", None)
+            clean_env.pop("PANEMOG_REDACT", None)
 
             with (
                 mock.patch.dict(os.environ, clean_env, clear=True),
-                mock.patch("mogmux.redact.refresh_redacted_panes", return_value=4) as mock_ref,
+                mock.patch("panemog.redact.refresh_redacted_panes", return_value=4) as mock_ref,
             ):
                 # Default status -> OFF
                 out_status = io.StringIO()
@@ -407,7 +407,7 @@ class CmdRedactTests(unittest.TestCase):
 
     def test_cmd_redact_invalid_action_and_env_override_reporting(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"MOGMUX_STATE_DIR": tmp, "MOGMUX_REDACT": "1", "ZELLIJ_SESSION_NAME": "s1"}
+            env = {"PANEMOG_STATE_DIR": tmp, "PANEMOG_REDACT": "1", "ZELLIJ_SESSION_NAME": "s1"}
             with mock.patch.dict(os.environ, env, clear=False):
                 err = io.StringIO()
                 with redirect_stderr(err):
@@ -426,20 +426,20 @@ class CmdRedactTests(unittest.TestCase):
                     rc3 = cmd_redact(argparse.Namespace(action="status"))
                 self.assertEqual(rc3, 0)
                 self.assertIn("ON", out_status.getvalue())
-                self.assertIn("MOGMUX_REDACT=1 override", out_status.getvalue())
+                self.assertIn("PANEMOG_REDACT=1 override", out_status.getvalue())
 
     def test_cmd_redact_defaults_to_config_session_when_env_unset(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_file = Path(tmp) / "config.toml"
             cfg_file.write_text('[grid]\nsession = "stream-grid"\n', encoding="utf-8")
             clean_env = os.environ.copy()
-            clean_env["MOGMUX_STATE_DIR"] = tmp
+            clean_env["PANEMOG_STATE_DIR"] = tmp
             clean_env.pop("ZELLIJ_SESSION_NAME", None)
-            clean_env.pop("MOGMUX_REDACT", None)
+            clean_env.pop("PANEMOG_REDACT", None)
 
             with (
                 mock.patch.dict(os.environ, clean_env, clear=True),
-                mock.patch("mogmux.redact.refresh_redacted_panes", return_value=0) as mock_ref,
+                mock.patch("panemog.redact.refresh_redacted_panes", return_value=0) as mock_ref,
                 redirect_stdout(io.StringIO()),
             ):
                 rc = cmd_redact(argparse.Namespace(action="on", config=str(cfg_file)))
