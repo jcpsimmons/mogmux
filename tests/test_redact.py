@@ -12,13 +12,16 @@ from panemog.config import load_config
 from panemog.redact import (
     REDACT_TOKEN,
     cmd_redact,
+    collect_local_redact_terms,
     is_redacted,
     redact_branch,
     redact_state_path,
     redact_text,
     redact_title,
     refresh_redacted_panes,
+    same_width_mask,
     set_redacted,
+    strip_unsafe_stream_args,
 )
 from panemog.state import save_pane_state
 
@@ -175,12 +178,54 @@ class RedactFormattingTests(unittest.TestCase):
             ("cat /Users/alice@corp.com/sk-1234/secret.txt", "cat [REDACTED]"),
             ("Bearer sk-abc12345", "[REDACTED]"),
             ("https://alice:ghp_secret123@github.com/org/repo.git", "https://[REDACTED]@github.com/org/repo.git"),
+            (
+                "Open https://antigravity.google.com/r/2c955926-e113-49f4-a69f-9aa68c0ddb97-v2",
+                "Open [REDACTED]",
+            ),
+            (
+                "https://claude.ai/code/session_01ABCDEF1234567890",
+                "[REDACTED]",
+            ),
+            (
+                "Hostname: mac-studio-5-local-warp-spark",
+                "Hostname: [REDACTED]",
+            ),
+            (
+                "ssh mybox.tail1234.ts.net",
+                "ssh [REDACTED]",
+            ),
+            (
+                "token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.abcDEF123456",
+                "token=[REDACTED]",
+            ),
+            (
+                "-----BEGIN OPENSSH PRIVATE KEY-----",
+                "[REDACTED]",
+            ),
         ]
         for raw, expected in samples:
             with self.subTest(raw=raw):
                 out = redact_text(raw)
                 self.assertEqual(out, expected)
                 self.assertEqual(redact_text(out), out)
+
+    def test_same_width_mask_and_stream_arg_stripping(self) -> None:
+        self.assertEqual(same_width_mask(""), "")
+        for n in range(1, 81):
+            sample = "x" * n
+            masked = same_width_mask(sample)
+            self.assertEqual(len(masked), n)
+            self.assertTrue(masked.isascii())
+        self.assertEqual(same_width_mask("1234567890"), REDACT_TOKEN)
+        self.assertEqual(
+            strip_unsafe_stream_args(
+                ["agy", "--dangerously-skip-permissions", "--remote-control", "--remote-control=on"]
+            ),
+            ["agy", "--dangerously-skip-permissions"],
+        )
+        terms = collect_local_redact_terms({"redact": {"terms": ["secret-corp", "ab"]}})
+        self.assertIn("secret-corp", terms)
+        self.assertNotIn("ab", terms)
 
     def test_redact_text_avoids_false_positives(self) -> None:
         safe_lines = [
@@ -335,6 +380,7 @@ class RefreshRedactedPanesTests(unittest.TestCase):
                     reset_if_untinted=True,
                     stalled=True,
                     cwd="",
+                    slot=1,
                 )
 
 

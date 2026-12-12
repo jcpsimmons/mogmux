@@ -6,9 +6,10 @@ import argparse
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,14 @@ _EMAIL_RE = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*"
     r"\.[A-Za-z]{2,}(?![A-Za-z0-9_%+-]|\.[A-Za-z0-9])"
 )
+_REMOTE_URL_RE = re.compile(
+    r"https?://(?:antigravity\.google\.com/r/|claude\.ai/code/session_)"
+    r"[^\s\x00-\x1f\"'`<>()\[\]{}]+"
+)
+_HOSTNAME_LINE_RE = re.compile(r"(?i)(\bhostname[ \t]*:[ \t]*)([A-Za-z0-9._-]+)")
+_TAILSCALE_HOST_RE = re.compile(r"\b[A-Za-z0-9-]+\.[A-Za-z0-9-]+\.ts\.net\b")
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
+_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 
 
 def redact_state_path() -> Path:
@@ -184,16 +193,102 @@ def redact_branch(branch: str) -> str:
     return "branch"
 
 
-def redact_text(text: str) -> str:
-    """Scrub API keys/tokens, Bearer headers, emails, and home paths from text."""
+def same_width_mask(text: str) -> str:
+    """Return a pure-ASCII redaction mask with exact length ``len(text)``."""
+    n = len(text)
+    if n <= 0:
+        return ""
+    if n < len(REDACT_TOKEN):
+        return "*" * n
+    if n == len(REDACT_TOKEN):
+        return REDACT_TOKEN
+    pad = n - len(REDACT_TOKEN)
+    left = pad // 2
+    right = pad - left
+    return "[" + ("*" * left) + "REDACTED" + ("*" * right) + "]"
+
+
+def strip_unsafe_stream_args(cmd_list: Sequence[str]) -> list[str]:
+    """Strip flags like ``--remote-control`` that expose session takeover URLs on stream."""
+    return [
+        arg
+        for arg in cmd_list
+        if arg != "--remote-control" and not str(arg).startswith("--remote-control=")
+    ]
+
+
+def collect_local_redact_terms(cfg: dict[str, Any] | None = None) -> list[str]:
+    """Collect custom configured terms and local machine hostnames to scrub."""
+    terms: list[str] = []
+    seen: set[str] = set()
+
+    def _add(term: str) -> None:
+        cleaned = str(term or "").strip()
+        if len(cleaned) < 4:
+            return
+        lower = cleaned.lower()
+        if lower in {"localhost", "redacted"} or "redacted" in lower:
+            return
+        if cleaned not in seen:
+            seen.add(cleaned)
+            terms.append(cleaned)
+
+    if isinstance(cfg, dict):
+        raw_terms = cfg.get("redact", {}).get("terms")
+        if isinstance(raw_terms, (list, tuple)):
+            for item in raw_terms:
+                _add(str(item))
+
+    try:
+        hostname = socket.gethostname().strip()
+    except OSError:
+        hostname = ""
+    if hostname:
+        _add(hostname)
+        if hostname.lower().endswith(".local"):
+            _add(hostname[:-6])
+
+    terms.sort(key=len, reverse=True)
+    return terms
+
+
+def redact_text(
+    text: str,
+    *,
+    mask_fn: Callable[[str], str] | None = None,
+    extra_terms: Sequence[str] | None = None,
+) -> str:
+    """Scrub API keys/tokens, Bearer headers, emails, URLs, hostnames, and home paths."""
     if not text:
         return ""
-    scrubbed = _AUTH_BEARER_RE.sub(rf"\1{REDACT_TOKEN}", str(text))
-    scrubbed = _BEARER_RE.sub(REDACT_TOKEN, scrubbed)
-    scrubbed = _URL_CREDS_RE.sub(rf"\1{REDACT_TOKEN}@", scrubbed)
-    scrubbed = _HOME_PATH_RE.sub(REDACT_TOKEN, scrubbed)
-    scrubbed = _API_KEY_RE.sub(REDACT_TOKEN, scrubbed)
-    scrubbed = _EMAIL_RE.sub(REDACT_TOKEN, scrubbed)
+    mask = mask_fn or (lambda _s: REDACT_TOKEN)
+    scrubbed = _AUTH_BEARER_RE.sub(
+        lambda m: f"{m.group(1)}{mask(m.group(0)[len(m.group(1)):])}",
+        str(text),
+    )
+    scrubbed = _BEARER_RE.sub(lambda m: mask(m.group(0)), scrubbed)
+    scrubbed = _URL_CREDS_RE.sub(
+        lambda m: f"{m.group(1)}{mask(m.group(0)[len(m.group(1)):-1])}@",
+        scrubbed,
+    )
+    scrubbed = _REMOTE_URL_RE.sub(lambda m: mask(m.group(0)), scrubbed)
+    scrubbed = _HOSTNAME_LINE_RE.sub(
+        lambda m: f"{m.group(1)}{mask(m.group(2))}",
+        scrubbed,
+    )
+    scrubbed = _HOME_PATH_RE.sub(lambda m: mask(m.group(0)), scrubbed)
+    scrubbed = _API_KEY_RE.sub(lambda m: mask(m.group(0)), scrubbed)
+    scrubbed = _JWT_RE.sub(lambda m: mask(m.group(0)), scrubbed)
+    scrubbed = _PRIVATE_KEY_RE.sub(lambda m: mask(m.group(0)), scrubbed)
+    scrubbed = _EMAIL_RE.sub(lambda m: mask(m.group(0)), scrubbed)
+    scrubbed = _TAILSCALE_HOST_RE.sub(lambda m: mask(m.group(0)), scrubbed)
+    if extra_terms:
+        valid_terms = [t for t in extra_terms if t and len(t) >= 4]
+        if valid_terms:
+            pattern = re.compile(
+                "|".join(re.escape(t) for t in sorted(valid_terms, key=len, reverse=True))
+            )
+            scrubbed = pattern.sub(lambda m: mask(m.group(0)), scrubbed)
     return scrubbed
 
 
@@ -309,6 +404,7 @@ def refresh_redacted_panes(session: str, cfg: dict[str, Any]) -> int:
             reset_if_untinted=True,
             stalled=stalled,
             cwd=target_cwd,
+            slot=slot,
         )
         updated += 1
 

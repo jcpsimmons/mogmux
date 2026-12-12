@@ -45,6 +45,13 @@ from panemog.layout import (
 )
 from panemog.mouse_daemon import ensure_mouse_daemon
 from panemog.presets import apply_preset_to_config, validate_preset_name
+from panemog.pty_redact import run_pty_redacted_proxy
+from panemog.redact import (
+    collect_local_redact_terms,
+    is_redacted,
+    set_redacted,
+    strip_unsafe_stream_args,
+)
 from panemog.splash import play_splash, should_play_splash
 from panemog.templates import launch_template
 from panemog.state import (
@@ -374,6 +381,9 @@ def _cmd_balance(args: argparse.Namespace) -> int:
         sys.stdout.write(kdl)
         return 0
 
+    if getattr(args, "stream", False):
+        set_redacted(True, session=session)
+
     if getattr(args, "no_agent_context", False):
         os.environ["PANEMOG_AGENT_CONTEXT"] = "0"
 
@@ -617,6 +627,7 @@ def _cmd_pane(args: argparse.Namespace) -> int:
         pane_state: dict[str, Any] = {
             "pane_id": pane_id,
             "session": session,
+            "slot": args.slot,
             "agent": agent_name,
             "session_id": "",
             "title": initial_title,
@@ -638,17 +649,23 @@ def _cmd_pane(args: argparse.Namespace) -> int:
             initial_title,
             reset_if_untinted=True,
             cwd=cwd,
+            slot=args.slot,
         )
         if agent_name == "agy" or uses_generic_watcher(agent_name, cfg):
             ensure_agy_watcher(_resolve_panemog_bin(), session, config_override=args.config)
 
+    redacted = is_redacted(session)
     cmd_list = list(agent_cfg.get("command") or [agent_name]) + list(
         agent_cfg.get("args") or []
     )
-    exe = shutil.which(cmd_list[0])
+    if redacted:
+        cmd_list = strip_unsafe_stream_args(cmd_list)
+    orig_cmd = cmd_list[0]
+    exe = shutil.which(orig_cmd)
     rc = 0
+    ran_shell_proxy = False
     if not exe:
-        print(f"[panemog] {cmd_list[0]!r} not found on PATH.", file=sys.stderr)
+        print(f"[panemog] {orig_cmd!r} not found on PATH.", file=sys.stderr)
         rc = 127
     else:
         cmd_list[0] = exe
@@ -663,30 +680,56 @@ def _cmd_pane(args: argparse.Namespace) -> int:
         os.chdir(cwd)
         shell_on_exit = bool(cfg.get("grid", {}).get("shell_on_exit", True))
         shell = os.environ.get("SHELL") or "/bin/zsh"
+        extra_terms = collect_local_redact_terms(cfg) if redacted else []
+        use_pty_proxy = redacted and sys.stdin.isatty() and sys.stdout.isatty()
         if (
             shell_on_exit
             and os.path.basename(shell) == "zsh"
             and os.path.isfile(shell)
             and os.access(shell, os.X_OK)
         ):
-            env, _ = _prepare_zsh_autolaunch(cmd_list, _resolve_panemog_bin(), extra_env=ctx_env)
-            os.execvpe(shell, [shell, "-i"], env)
-        prev_env = {k: os.environ.get(k) for k in ctx_env}
-        os.environ.update(ctx_env)
-        try:
-            rc = subprocess.call(cmd_list)
-        except KeyboardInterrupt:
-            rc = 130
-        finally:
-            for k, orig_val in prev_env.items():
-                if orig_val is None:
-                    os.environ.pop(k, None)
+            launch_cmd = list(cmd_list)
+            if redacted and shutil.which(orig_cmd) == exe:
+                launch_cmd[0] = orig_cmd
+            env, _ = _prepare_zsh_autolaunch(launch_cmd, _resolve_panemog_bin(), extra_env=ctx_env)
+            if use_pty_proxy:
+                rc = run_pty_redacted_proxy(
+                    [shell, "-i"],
+                    env=env,
+                    session=session,
+                    extra_terms=extra_terms,
+                )
+                ran_shell_proxy = True
+            else:
+                os.execvpe(shell, [shell, "-i"], env)
+        else:
+            prev_env = {k: os.environ.get(k) for k in ctx_env}
+            os.environ.update(ctx_env)
+            try:
+                if use_pty_proxy:
+                    rc = run_pty_redacted_proxy(
+                        cmd_list,
+                        env=os.environ.copy(),
+                        session=session,
+                        extra_terms=extra_terms,
+                    )
                 else:
-                    os.environ[k] = orig_val
+                    rc = subprocess.call(cmd_list)
+            except KeyboardInterrupt:
+                rc = 130
+            finally:
+                for k, orig_val in prev_env.items():
+                    if orig_val is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = orig_val
 
     if pane_id:
         set_pane_color(session, pane_id, reset=True)
         delete_pane_state(session, pane_id)
+
+    if ran_shell_proxy:
+        return rc
 
     if cfg.get("grid", {}).get("shell_on_exit", True):
         shell = os.environ.get("SHELL") or "/bin/zsh"
@@ -755,6 +798,9 @@ def _cmd_launch(args: argparse.Namespace) -> int:
     if args.dry_run:
         sys.stdout.write(kdl)
         return 0
+
+    if getattr(args, "stream", False):
+        set_redacted(True, session=session)
 
     if getattr(args, "no_agent_context", False):
         os.environ["PANEMOG_AGENT_CONTEXT"] = "0"

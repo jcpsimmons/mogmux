@@ -58,6 +58,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--template", help="Launch a saved multi-repo template blueprint")
     parser.add_argument("--no-splash", action="store_true", help="Skip the fullscreen intro splash")
     parser.add_argument(
+        "--stream",
+        "--redact",
+        dest="stream",
+        action="store_true",
+        help="Launch in livestream privacy mode (redacts pane titles, live terminal PII/secrets, and disables --remote-control)",
+    )
+    parser.add_argument(
         "--no-agent-context",
         action="store_true",
         default=argparse.SUPPRESS,
@@ -81,6 +88,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_launch.add_argument("--preset", default=argparse.SUPPRESS, help="Launch a saved workspace preset by name")
     p_launch.add_argument("--template", default=argparse.SUPPRESS, help="Launch a saved multi-repo template blueprint")
     p_launch.add_argument("--no-splash", action="store_true", default=argparse.SUPPRESS, help="Skip the fullscreen intro splash")
+    p_launch.add_argument(
+        "--stream",
+        "--redact",
+        dest="stream",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Launch in livestream privacy mode (redacts pane titles, live terminal PII/secrets, and disables --remote-control)",
+    )
     p_launch.add_argument("--no-agent-context", action="store_true", default=argparse.SUPPRESS, help="Disable automatic panemog context pointer")
 
     p_init = sub.add_parser("init", help="Write default ~/.config/panemog/config.toml")

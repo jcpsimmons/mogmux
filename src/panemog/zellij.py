@@ -629,6 +629,7 @@ def apply_pane_appearance(
     reset_if_untinted: bool = False,
     stalled: bool = False,
     cwd: str = "",
+    slot: int | str | None = None,
 ) -> None:
     """Update both the Zellij pane title and optional color tint for the given pane."""
     if not pane_id:
@@ -640,6 +641,22 @@ def apply_pane_appearance(
         redacted = is_redacted(session)
     except Exception:
         redacted = False
+    effective_slot: int | str | None = slot
+    if effective_slot is None and redacted and session:
+        try:
+            from panemog.state import load_pane_state, normalize_pane_id
+
+            norm_id = normalize_pane_id(pane_id)
+            st = (
+                load_pane_state(session, pane_id)
+                or (load_pane_state(session, norm_id) if norm_id else {})
+            )
+            if st.get("slot") is not None:
+                effective_slot = st["slot"]
+        except Exception:
+            effective_slot = None
+    if effective_slot is None:
+        effective_slot = pane_id
     effective_title = (
         task_title
         if redacted
@@ -652,7 +669,7 @@ def apply_pane_appearance(
         effective_title,
         stalled=stalled,
         redacted=redacted,
-        slot=pane_id,
+        slot=effective_slot,
     )
     rename_pane(session, pane_id, formatted)
 
