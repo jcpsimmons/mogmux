@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>panemog simulator</title>
-<meta name="description" content="panemog is an open-source CLI that runs Claude Code, Codex and agy side by side in a Zellij grid. Each pane names its own task and lights up when it needs you.">
+<meta name="description" content="panemog runs Claude Code, Codex and agy in a gigachad 3x2 Zellij grid. Every pane names its own task and flashes when it needs you.">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
 <link rel="canonical" href="https://panemog.pdl.wtf/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="panemog">
-<meta property="og:title" content="panemog: run six coding agents in one terminal">
-<meta property="og:description" content="Run Claude Code, Codex and agy side by side in one terminal. Each pane names its own task and lights up when it needs you.">
+<meta property="og:title" content="panemog: stop larping with six unnamed tabs">
+<meta property="og:description" content="Run Claude Code, Codex and agy side by side in one terminal. Hold frame, spot cooked prompts fast, and stop coping in six identical tabs.">
 <meta property="og:url" content="https://panemog.pdl.wtf/">
 <meta property="og:image" content="https://panemog.pdl.wtf/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="panemog wordmark beside a real six-pane grid, one pane lit and waiting for approval">
+<meta property="og:image:alt" content="panemog wordmark beside a six-pane Zellij grid with one pane lit and waiting for approval">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='3' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='12.5' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='22' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='3' y='18' width='7' height='10' fill='%23ffa700'/%3E%3Crect x='12.5' y='18' width='7' height='10' fill='%23ffff00'/%3E%3Crect x='22' y='18' width='7' height='10' fill='%23ffa700'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="site.css">
@@ -37,12 +37,12 @@
 <main id="main">
   <div class="play-intro">
     <h1>Simulator</h1>
-    <p>A fake panemog grid running in your browser. Click a pane to focus it, right-click to clear it, and use the buttons to open the popups the real tool has. Keyboard: <kbd>t</kbd> top, <kbd>i</kbd> inbox, <kbd>f</kbd> focus, <kbd>d</kbd> diverge 3d, <kbd>n</kbd> next, <kbd>s</kbd> splash.</p>
+    <p>A fake panemog grid running in your browser so you can aura-farm before installing. Click a pane to focus it, right-click to /clear it, and hit the popups. Keys: <kbd>t</kbd> top, <kbd>i</kbd> inbox, <kbd>f</kbd> focus, <kbd>d</kbd> diverge 3d, <kbd>n</kbd> next, <kbd>s</kbd> splash.</p>
   </div>
   <section id="demo" aria-label="Interactive simulation of a panemog grid" class="wide">
     <div class="sim" data-mode="free" data-start="free">
       <div class="story" aria-live="polite">
-        <p class="story-text" id="story-text">Six AI coding agents, one terminal window. Each pane is titled with what that agent is doing, written for you.</p>
+        <p class="story-text" id="story-text">Six coding agents, one terminal window. Zero NPC tabs called "claude".</p>
         <div class="story-nav">
           <span class="story-step" id="story-step">1 of 5</span>
           <button type="button" class="story-btn" id="story-prev" aria-label="Previous step">&lsaquo;</button>
@@ -52,7 +52,7 @@
         </div>
       </div>
       <div class="free-bar">
-        <span>Click panes, open popups, change the layout. Nothing here touches your machine.</span>
+        <span>Panemaxx in the browser: click panes, pop floating decks, fix chopped layouts. Nothing touches your machine.</span>
         <a class="story-btn" href="/">back to the overview</a>
       </div>
       <div class="sim-controls">
@@ -89,7 +89,7 @@
 
       <div class="sim-cmd">
         <span id="sim-cli-cmd">$ mog</span>
-        <span class="hint" id="sim-hint">click a pane to focus it, right-click to /clear</span>
+        <span class="hint" id="sim-hint">click a pane to hold frame, right-click to /clear</span>
       </div>
 
       <div class="zstage">

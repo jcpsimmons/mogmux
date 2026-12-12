@@ -760,14 +760,14 @@ def _rank_for_score(score: int) -> str:
     if score >= 50_000:
         return "OVERLORD"
     if score >= 25_000:
-        return "WARLORD"
+        return "SIGMA"
     if score >= 10_000:
-        return "ACE PILOT"
+        return "CHAD"
     if score >= 2_500:
-        return "OPERATOR"
+        return "MID"
     if score >= 1:
-        return "ROOKIE"
-    return "CADET"
+        return "NORMIE"
+    return "COOKED"
 
 
 def _read_scores_json(session: str) -> tuple[str | None, int | None, str | None]:
@@ -1692,7 +1692,7 @@ def _draw_telemetry_plate(buf: bytearray, w: int, h: int, stats: dict[str, Any])
 
     sess = str(stats.get("session") or "panemog")
     initials = str(stats.get("initials") or "MOG")
-    rank = str(stats.get("rank") or "CADET")
+    rank = str(stats.get("rank") or "COOKED")
     high_score = max(0, int(stats.get("high_score") or 0))
     redacted = bool(stats.get("redacted", False))
 
@@ -2144,7 +2144,7 @@ def render_cartridge_ansi(
 
     sess = _clean_display_title(str(stats.get("session") or "panemog"))
     initials = str(stats.get("initials") or "MOG")
-    rank = str(stats.get("rank") or "CADET")
+    rank = str(stats.get("rank") or "COOKED")
     high_score = max(0, int(stats.get("high_score") or 0))
     counts = stats.get("counts") or {}
     wrk = int(counts.get("working") or 0)

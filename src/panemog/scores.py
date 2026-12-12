@@ -62,11 +62,11 @@ SCORE_EVENTS: dict[str, int] = {
 }
 
 RANK_THRESHOLDS: tuple[tuple[int, str], ...] = (
-    (0, "SYNTH NOVICE"),
-    (1_000_000, "NEON OPERATIVE"),
-    (10_000_000, "CYBER ACE"),
-    (100_000_000, "GRID WARLORD"),
-    (500_000_000, "ATARI GRANDMASTER"),
+    (0, "COOKED NORMIE"),
+    (1_000_000, "MID OPERATOR"),
+    (10_000_000, "REDPILLED CODER"),
+    (100_000_000, "PANEMAXXED CHAD"),
+    (500_000_000, "SIGMA WARLORD"),
     (1_000_000_000, "GIGACHAD OVERLORD"),
 )
 

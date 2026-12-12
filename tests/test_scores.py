@@ -62,17 +62,17 @@ class ScoreConstantsAndRanksTests(unittest.TestCase):
         self.assertEqual(
             RANK_TITLES,
             (
-                "SYNTH NOVICE",
-                "NEON OPERATIVE",
-                "CYBER ACE",
-                "GRID WARLORD",
-                "ATARI GRANDMASTER",
+                "COOKED NORMIE",
+                "MID OPERATOR",
+                "REDPILLED CODER",
+                "PANEMAXXED CHAD",
+                "SIGMA WARLORD",
                 "GIGACHAD OVERLORD",
             ),
         )
-        self.assertEqual(rank_for_points(-50), "SYNTH NOVICE")
-        self.assertEqual(rank_for_points(0), "SYNTH NOVICE")
-        self.assertEqual(rank_for_points(RANK_THRESHOLDS[1][0] - 1), "SYNTH NOVICE")
+        self.assertEqual(rank_for_points(-50), "COOKED NORMIE")
+        self.assertEqual(rank_for_points(0), "COOKED NORMIE")
+        self.assertEqual(rank_for_points(RANK_THRESHOLDS[1][0] - 1), "COOKED NORMIE")
         for threshold, expected in RANK_THRESHOLDS:
             self.assertEqual(rank_for_points(threshold), expected)
         self.assertEqual(rank_for_points(2_500_000_000), "GIGACHAD OVERLORD")
@@ -235,7 +235,7 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
                 self.assertEqual(r1["delta"], 100)
                 self.assertEqual(r1["total_points"], 100)
                 self.assertEqual(r1["daily_points"], 100)
-                self.assertEqual(r1["rank"], "SYNTH NOVICE")
+                self.assertEqual(r1["rank"], "COOKED NORMIE")
                 self.assertEqual(r1["initials"], "JCS")
 
                 r2 = record_score_event("turn_done", cfg=cfg, now=day_ts + 5)
@@ -252,7 +252,7 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
 
                 r6 = record_score_event("overdrive_6up", cfg=cfg, now=day_ts + 25)
                 self.assertEqual(r6["delta"], 1500)
-                self.assertEqual(r6["rank"], "SYNTH NOVICE")
+                self.assertEqual(r6["rank"], "COOKED NORMIE")
 
                 r7 = record_score_event("race_win", cfg=cfg, now=day_ts + 30)
                 self.assertEqual(r7["delta"], 2500)
@@ -272,7 +272,7 @@ class ScorePersistenceAndEventsTests(unittest.TestCase):
                 r10 = record_score_event("prompt_sent", cfg=cfg, points=1_000_000, now=day_ts + 45)
                 self.assertEqual(r10["delta"], 1_000_000)
                 self.assertEqual(r10["total_points"], expected_total + 1_000_000)
-                self.assertEqual(r10["rank"], "NEON OPERATIVE")
+                self.assertEqual(r10["rank"], "MID OPERATOR")
 
                 loaded = load_scores(cfg=cfg)
                 self.assertEqual(loaded["profile"]["best_streak"], 4)
@@ -373,7 +373,7 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                     empty, today="2026-12-09", include_cpu_rivals=False
                 )
                 self.assertIn("PANEMOG ARCADE // HIGH SCORES", plain_no_rivals)
-                self.assertIn("SYNTH NOVICE", plain_no_rivals)
+                self.assertIn("COOKED NORMIE", plain_no_rivals)
                 self.assertIn("NO RUNS RECORDED YET", plain_no_rivals)
                 self.assertNotIn("ATR", plain_no_rivals)
                 self.assertNotIn("\x1b[", plain_no_rivals)
@@ -397,7 +397,7 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                     populated, today="2026-12-09", include_cpu_rivals=True
                 )
                 self.assertIn("JCS     12,345,678", rendered)
-                self.assertIn("CYBER ACE", rendered)
+                self.assertIn("REDPILLED CODER", rendered)
                 self.assertIn("MAX STREAK: 5x", rendered)
                 # CPU rivals still shown when < 3 real days exist
                 self.assertIn("ATR     50,000,000", rendered)
@@ -487,7 +487,7 @@ class CabinetRenderAndCliTests(unittest.TestCase):
                 self.assertEqual(payload["initials"], "NEO")
                 self.assertEqual(payload["total_points"], 1750)
                 self.assertEqual(payload["today_points"], 1750)
-                self.assertEqual(payload["rank"], "SYNTH NOVICE")
+                self.assertEqual(payload["rank"], "COOKED NORMIE")
                 self.assertEqual(len(payload["leaderboard"]), 1)
 
                 out_today_json = io.StringIO()
@@ -740,7 +740,7 @@ class TokenScoringSyncTests(unittest.TestCase):
                 self.assertEqual(first["profile"]["total_points"], 888_724_288)
                 self.assertEqual(first["profile"]["total_tokens"], 888_724_288)
                 self.assertEqual(second["profile"]["total_points"], 888_724_288)
-                self.assertEqual(rank_for_points(first["profile"]["total_points"]), "ATARI GRANDMASTER")
+                self.assertEqual(rank_for_points(first["profile"]["total_points"]), "SIGMA WARLORD")
                 self.assertEqual(first["profile"]["counters"]["prompts"], 1)
                 self.assertEqual(first["profile"]["counters"]["done"], 1)
                 self.assertEqual(first["profile"]["best_streak"], 4)
@@ -796,7 +796,7 @@ class TokenScoringSyncTests(unittest.TestCase):
                 self.assertEqual(payload["total_points"], 12_500_000)
                 self.assertEqual(payload["total_tokens"], 12_500_000)
                 self.assertEqual(payload["today_tokens"], 12_500_000)
-                self.assertEqual(payload["rank"], "CYBER ACE")
+                self.assertEqual(payload["rank"], "REDPILLED CODER")
 
     def test_scan_local_token_usage_uses_mtime_size_cache_and_invalidates_on_edit(self) -> None:
         now_ts = _ts(2026, 12, 9, 20, 0)

@@ -1,8 +1,8 @@
 # panemog
 
-Docs and live preview: [panemog.pdl.wtf](https://panemog.pdl.wtf)
+Live site and browser simulator: [panemog.pdl.wtf](https://panemog.pdl.wtf)
 
-A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `codex`, or custom CLIs) with clean header color-coding, live 1-3 word task titles, flashing pane headers when an agent is waiting on you, and one-command grid balancing.
+A configurable 6-up Zellij grid for running Claude Code, Codex, `agy`, or custom CLIs at the same time. Stop larping as a 10x multi-agent operator while five unnamed "claude" tabs sit cooked on a `y/n` prompt. Panemog names every pane after its real task, flashes the exact agent that needs you, and snaps chopped grids back into clean geometry with one command.
 
 ```text
 +-----------------------+-----------------------+-----------------------+
@@ -12,31 +12,37 @@ A configurable 6-up Zellij workspace for AI coding agents (`agy`, `claude`, `cod
 +-----------------------+-----------------------+-----------------------+
 ```
 
-## First 5 Minutes
+## First 5 minutes
 
 ```sh
 ./install.sh            # or: brew install jcpsimmons/tap/panemog && mog init && mog install
-mog                     # 3x2 grid of agents (attach again any time with `mog`)
-mog next                # jump to whichever pane is waiting on you
-mog balance             # re-tile after opening or closing panes
-mog doctor --fix        # if anything looks off
+mog                     # gigachad 3x2 grid of agents (re-attach any time with `mog`)
+mog next                # jump straight to whichever pane is holding up the show
+mog balance             # fix chopped pane geometry after opening or closing panes
+mog doctor --fix        # heal hooks, config, or stale state when something looks cooked
 ```
 
-That's the core loop. Everything below is optional. The toys live under `mog fun`.
+That is the high IQ loop. Everything below is optional panemaxxing. The aura-farming extras live under `mog fun`.
+
+## Why your current setup is mid
+
+Running one agent per window and Alt-Tabbing between six tabs titled "claude" is unc behavior. You lose frame the second two agents finish at once, you get blackpilled hunting for the one stuck on a permission prompt, and moving into some cringe Electron wrapper just to see your panes means waiting a week every time Claude Code or Codex ships a feature.
+
+Panemog keeps you on the stock CLIs you already run, arranges them into a real 6-up Zellij grid, and lets your terminal hold frame while six agents ship in parallel. Zero cloud accounts, zero glowie telemetry, zero third-party Python dependencies.
 
 ## Features
 
-- **Instant 3×2 grid + `mog balance`:** launch 3 `agy` panes on top and 3 `claude` panes on bottom (or any N×M layout), and run `mog balance` anytime to snap any number of open panes into balanced rows (4→2+2, 5→2+3, 6→3+3) without killing running agents.
-- **Native terminal color scheme by default:** keeps your regular terminal theme untouched for chat readability (`pane_tint = false`), using clean header badges (`🔵` AGY, `🟠` Claude, `🟢` Codex, or ASCII `[AGY]`/`[CC]`/`[CDX]`). Subtle opt-in background tints are still available via `pane_tint = true` or `mog --tint`.
-- **Flashing + light-mode attention cues:** unfocused `waiting` panes snap to crisp warm light mode (`#F5F1E6` / `#16181D`) and flash `🔴 WAIT !` (and unfocused `done` panes snap to cool light mode `#EBF2F7` + flash `🟡 READY ·`), then snap straight back to dark/native colors the instant you focus or respond.
-- **In-agent floating mission control:** `Alt+Shift` Zellij shortcuts launch floating popups straight over running agents without leaving your TUI — `mog focus` / `mog zoom` (fuzzy jump + fullscreen toggle), `mog inbox` (attention queue with `[y]`/`[n]`/`[c]` quick replies), `mog top` (single-key command deck: `z` zoom, `p` peek, `c` clear, `x` close, `i` inbox, `b` balance), `mog peek` / `mog digest` (clean scrollback tail), and `mog close` (safe cleanup + auto-balance).
-- **Per-pane Git worktree flow & hot-swap:** automatic `[branch*]` title badges for worktree panes (`show_git_branch = "worktree"`), one-command isolated Git worktrees (`mog wt <branch>` / `mog add -w <branch>` + `mog wt clean`), `mog clone` / `mog swap` (hot-swap agent in-place keeping cwd), and `mog history` activity sprint replay.
-- **Focus-aware sound/TTS alerts, hover-focus, Wispr Flow auto-Enter & right-click `/clear`:** optional cooldown-gated macOS sound/spoken alerts (`[alerts]`, DND-aware via `mog alert`), hover-to-focus + Wispr Flow dictation auto-Enter (`mog mouse`, `[mouse]`), and WezTerm right-click `/clear` (`mog setup-wezterm` maps right-clicking any agent pane directly to `/clear` + Enter via `mog clear-at`).
-- **Full `agy` / `claude` / `codex` parity + `Ctrl+Z` job control:** lifecycle hooks for all three CLIs, interactive `zsh` job control (`Ctrl+Z`, `jobs`, `fg`), workspace presets (`mog preset`), `mog setup-zellij`, and `mog doctor --fix`.
-- **Clean `/clear` reset:** running `/clear` (or `/new` in `agy`/`codex`) resets the pane title to `○ new session` with a hollow circle instead of the colored agent dot, ready for the next task.
-- **Live 1-3 word pane titles:** summarized in the background without adding turn latency.
-- **Zero third-party Python dependencies:** Python 3.11+ stdlib only.
-- **Flexible summarizer fallback chain:** OpenRouter, Vercel AI Gateway, OpenAI, Anthropic, `claude -p --model haiku`, custom OpenAI-compatible local/hosted endpoints, or an offline keyword heuristic.
+- **Gigachad 3x2 grid and `mog balance`.** Launch 3 `agy` panes on top and 3 `claude` panes on bottom, or any NxM layout you want. Run `mog balance` any time to fix chopped layouts and snap open panes into clean rows (`4 -> 2+2`, `5 -> 2+3`, `6 -> 3+3`) without killing running agents.
+- **Terminal looksmaxxing with native colors.** Keeps your regular terminal color scheme untouched by default (`pane_tint = false`) so your chat stays readable, using clean header badges (`🔵` AGY, `🟠` Claude, `🟢` Codex, or ASCII `[AGY]`/`[CC]`/`[CDX]`). Subtle opt-in background tinting is still there via `pane_tint = true` or `mog --tint`.
+- **Light-mode attention flashes so nothing goes cooked.** Unfocused `waiting` panes flip to warm light mode (`#F5F1E6` / `#16181D`) and flash `🔴 WAIT !`. Unfocused `done` panes flip to cool light mode (`#EBF2F7`) and flash `🟡 READY ·`. The instant you focus or reply, the pane snaps straight back to dark mode. No more realizing an agent sat blocked for ten minutes while you were coping in another tab.
+- **Floating mission control without losing frame.** `Alt+Shift` Zellij shortcuts launch floating popups straight over running agents: `mog focus` / `mog zoom` (fuzzy jump plus fullscreen toggle), `mog inbox` (attention queue with `[y]`/`[n]`/`[c]` quick replies), `mog top` (single-key command deck: `z` zoom, `p` peek, `c` clear, `x` close, `i` inbox, `b` balance), `mog peek` / `mog digest` (clean scrollback tail), and `mog close` (safe cleanup plus auto-balance).
+- **Per-pane Git worktrees and hot-swaps.** Automatic `[branch*]` title badges for worktree panes (`show_git_branch = "worktree"`), one-command isolated Git worktrees (`mog wt <branch>` / `mog add -w <branch>` and `mog wt clean`), `mog clone` / `mog swap` (swap a mid agent out in-place while keeping `cwd`), and `mog history` activity sprint replay.
+- **Focus-aware audio alerts, hover-focus, Wispr Flow auto-Enter, and right-click `/clear`.** Cooldown-gated macOS sound and spoken alerts (`[alerts]`, DND-aware via `mog alert`), hover-to-focus plus Wispr Flow dictation auto-Enter (`mog mouse`, `[mouse]`), and WezTerm right-click `/clear` (`mog setup-wezterm` maps right-clicking any agent pane straight to `/clear` + Enter via `mog clear-at`).
+- **Full `agy` / `claude` / `codex` parity plus `Ctrl+Z` job control.** Lifecycle hooks for all three CLIs, interactive `zsh` job control (`Ctrl+Z`, `jobs`, `fg`), workspace presets (`mog preset`), `mog setup-zellij`, and `mog doctor --fix`.
+- **Clean `/clear` resets.** Running `/clear` (or `/new` in `agy`/`codex`) resets the pane title to `○ new session` with a hollow circle instead of the colored agent dot, so you know immediately which slots are free.
+- **Live 1-3 word pane titles.** Summarized in a detached background worker without adding turn latency. Every pane tells you what it is working on instead of six NPC tabs all named "claude".
+- **Zero glowie deps.** Pure Python 3.11+ standard library only. Nothing phones home.
+- **Flexible summarizer fallback chain.** OpenRouter, Vercel AI Gateway, OpenAI, Anthropic, `claude -p --model haiku`, custom OpenAI-compatible local or hosted endpoints, or an offline keyword heuristic if you want full sigma air-gapped mode.
 
 ## Requirements
 
@@ -52,9 +58,9 @@ cd ~/github/panemog
 ./install.sh
 ```
 
-`install.sh` installs `~/.local/bin/mog` (plus a `panemog` alias) linked directly to your clone (so `git pull` updates it in place), writes `~/.config/panemog/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`) and Claude Code (`~/.claude/settings.json`, preserving all existing hooks).
+`install.sh` installs `~/.local/bin/mog` (plus a `panemog` alias) linked straight to your clone so `git pull` updates it in place, writes `~/.config/panemog/config.toml` if missing, and installs global hooks for Antigravity CLI (`~/.gemini/config/hooks.json`), Claude Code (`~/.claude/settings.json`), and Codex CLI (`~/.codex/hooks.json`) while preserving all existing hooks.
 
-Alternatively, install via **Homebrew**, **Nix**, or `uv`:
+Or install through **Homebrew**, **Nix**, or `uv`:
 
 ```sh
 # Homebrew (macOS / Linux)
@@ -79,36 +85,36 @@ mog
 mog --new                # launch an independent session (panemog-2, panemog-3, ...) alongside the current one
 mog -s work --agents claude:4
 
-# Custom grid composition & columns
+# Custom grid composition and columns (agentmaxxing)
 mog --agents agy:2,claude:2 --cols 2
 mog --agents claude:4,codex:2 --cols 3
 
-# Launch in a specific directory, or replace an existing session
+# Launch in a specific directory, or nuke and rebuild an existing session
 mog -C ~/code/my-app --fresh
 
-# Inspect live pane titles, states, and elapsed age (or launch live TUI dashboard)
+# Inspect live pane titles, states, and elapsed age (or open the live TUI command deck)
 mog status
 mog top                  # or: mog status -w
 
-# Jump directly to the next pane waiting/ready for you, or open floating popups
+# Jump straight to the next pane waiting/ready for you, or open floating mission control
 mog next
 mog focus                # interactive fuzzy pane jump (--zoom / mog zoom for fullscreen)
 mog inbox                # waiting/ready triage queue with [y]/[n]/[c] quick replies
-mog peek 3 -n 20         # inspect last 20 clean lines without switching focus
+mog peek 3 -n 20         # inspect last 20 clean lines without losing focus
 mog digest               # compact tail summary across waiting/ready/idle panes
 
 # Spawn panes, isolated Git worktrees, clone, hot-swap, and clean close
 mog add claude -C ~/code/my-app
 mog wt feat-auth agy     # create/reuse Git worktree + spawn locked pane (mog wt clean removes idle ones)
 mog clone                # duplicate focused pane cwd into a new pane
-mog swap codex           # hot-swap focused pane in-place while keeping cwd
+mog swap codex           # swap out a mid agent in-place while keeping cwd
 mog close --fresh        # close all fresh (○ new session) panes and rebalance the grid
 
-# Lock a manual pane title (prevent auto-retitle) or unlock it
+# Pin a manual pane title (prevent auto-retitle) or unpin it
 mog rename "auth refactor"
 mog unpin
 
-# Batch-send commands, fan-out prompts, relay context, queue follow-ups, & sprint history
+# Batch commands, fan-out prompts, relay context, queue follow-ups, and sprint history
 mog blast -p "/compact" --idle        # broadcast to all idle panes with 100ms stagger
 mog relay 1 4 --diff                  # send pane 1 scrollback + git diff to pane 4 for review
 mog queue add 2 "run pytest and push" # auto-dispatch next prompt once pane 2 finishes
@@ -123,7 +129,7 @@ mog sound on                          # flip on all Atari cues (hover pentatonic
 mog sound off                         # mute all Atari cues
 mog sound test overdrive_6up          # preview any cue
 
-# Livestream privacy mode, templates, & crash recovery checkpoints
+# Livestream privacy mode, templates, and crash recovery checkpoints
 mog redact on                         # mask sensitive repo/branch/secrets across headers, peek, & TTS
 mog template save dev                 # snapshot multi-repo grid blueprint (launch via `mog --template dev`)
 mog save                              # save rolling session checkpoint
@@ -134,24 +140,24 @@ mog preset save work
 mog --preset work
 
 # Universal harness matrix (agy, claude, codex, opencode, cursor, grok + custom),
-# parallel race arena, interactive onboard, terminal parity, context injection & web cockpit
+# parallel race arena, interactive onboard, terminal parity, context injection, and web cockpit
 mog harnesses                           # list detected CLIs + hook vs screen-diff mode
 mog race "fix flaky auth" --agents claude,codex --test "pytest -q"
-mog race judge && mog race pick 1       # benchmark contestants & merge winner
+mog race judge && mog race pick 1       # pit models head-to-head and merge whichever one ratios the other
 mog serve --tailscale                   # localhost / Tailscale token-authed companion web UI
 mog onboard --heal                      # 30s guided setup + self-heal via preferred agent
 mog setup-terminal                      # auto-configure WezTerm, Ghostty, Kitty, or iTerm2
 mog context-inject status|on|off        # zero-bloat (~55 tok) `mog help --agent` pointer
 mog help --agent                        # token-efficient subcommand cheat sheet for LLMs
 
-# Retro-whimsical extras (Synthworld edition): `mog fun` lists them; each also works as `mog <toy>`
-mog fun pet on                          # click-through pixel mascot dashing to attention panes
-mog fun vibe on                         # ambient Synthworld hum (swells at 4+ busy panes)
+# Aura-farming extras (Synthworld edition): `mog fun` lists them; each also works as `mog <toy>`
+mog fun pet on                          # click-through pixel mascot dashing to cooked panes (plus eye-gaze focus)
+mog fun vibe on                         # ambient Synthworld hum (swells when 4+ panes are locked in)
 mog fun scores                          # retro 3-initial arcade high-score cabinet
-mog fun cart                            # export shareable Atari cartridge PNG / ANSI flex card
+mog fun cart                            # export shareable Atari cartridge PNG / ANSI flex card for max terminal SMV
 mog fun konami                          # Synthworld neon wireframe tunnel (or ↑↑↓↓←→←→BA in mog top)
 
-# Snap open tiled panes in the active tab into balanced equal rows (e.g. 5 -> 2 + 3)
+# Fix chopped grids in the active tab (e.g. 5 -> 2 + 3)
 mog balance
 mog balance --rows 1   # equal-width columns
 mog balance --cols 1   # equal-height rows
@@ -159,11 +165,11 @@ mog balance --cols 1   # equal-height rows
 # Re-apply titles and color settings to all open panes (resets tint when pane_tint = false)
 mog refresh
 
-# Diagnostics, automatic stale-pane GC, Zellij Alt+Shift shortcuts, & mouse automation
+# Diagnostics, stale-pane GC, Zellij Alt+Shift shortcuts, and mouse automation
 mog doctor --fix
 mog setup-zellij       # sets mouse_hover_effects false + Alt+Shift (n/f/i/t/b/a/x/m/d/r/s) shortcuts
 mog setup-wezterm      # right-click /clear, middle-click zoom, Shift+right-click clone inside Zellij panes
-mog mouse status       # inspect/toggle hover-to-focus and Wispr Flow dictation auto-Enter (hover-on/off, wispr-on/off, on/off)
+mog mouse status       # inspect/toggle hover-to-focus and Wispr Flow dictation auto-Enter
 
 # Preview the fullscreen animated PANEMOG intro splash (plays on new sessions by default)
 mog splash
@@ -176,9 +182,9 @@ mog completion zsh
 mog --dry-run
 ```
 
-### Divergence (3D Branch Explorer)
+### Divergence (3D branch explorer)
 
-Experimental A/B branching explorer for testing parallel agent ideas or git-worktree code paths in one Teletext BBS 3D cockpit:
+Experimental A/B branching cockpit for testing parallel agent ideas or git-worktree code paths inside a Teletext BBS 3D tree. Let two approaches race until one mogs the other, prune dead ends, or merge the winning lines:
 
 ```bash
 mog diverge agy "Compare SQLite vs DuckDB"   # gated by default (--auto opt-in, depth=3, max-live=6)
@@ -195,13 +201,13 @@ In the 3D view: drag to orbit, scroll to zoom, MMB/Shift+drag to pan, click any 
 
 ## Credits
 
-The startup splash bundles a pure-Python port of [ponysay](https://github.com/jcpsimmons/ponysay-rust) with its pony art. The art and balloons are GPL-3.0-or-later and ship in `src/panemog/ponysay/assets/` with their own `COPYING`, `LICENSE` and `CREDITS`. The rest of panemog is MIT.
+The startup splash bundles a pure-Python port of [ponysay](https://github.com/jcpsimmons/ponysay-rust) with its pony art. The art and balloons are GPL-3.0-or-later and ship in `src/panemog/ponysay/assets/` with their own `COPYING`, `LICENSE`, and `CREDITS`. The rest of panemog is MIT.
 
 ## Configuration (`~/.config/panemog/config.toml`)
 
 Run `mog init` to generate `~/.config/panemog/config.toml`. Highlights:
 
-- **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `show_git_branch` (`"worktree"`, `"always"`, `"off"`), `pane_tint` (`false` by default to preserve your terminal theme), `splash` (`"new_session"`, `"first_run"`, `"always"`, or `"off"`), `splash_duration`, and `shell_on_exit`.
+- **`[grid]`**: customize `session`, `rows` (any 2D array of agent names), `frame_style` (`"full"`, `"titles"`, `"none"`), `badge_style` (`"emoji"`, `"ascii"`, `"none"`), `show_git_branch` (`"worktree"`, `"always"`, `"off"`), `pane_tint` (`false` by default to keep your terminal theme), `splash` (`"new_session"`, `"first_run"`, `"always"`, or `"off"`), `splash_duration`, and `shell_on_exit`.
 - **`[status]`**: configure `working_glyph`, `idle_glyph`, `waiting_glyph`, `fresh_glyph` (`○`), `fresh_title` (`new session`), `stall_seconds` (`300`), `stall_glyph` (`⏳`), `notify_on_waiting_seconds`, `attention_style` (`"light"`, `"pulse"`, `"amber"`, or `"none"`), `attention_bg` / `attention_fg`, `ready_bg` / `ready_fg`, `flash_on_waiting`, `flash_on_done`, `flash_interval`, and `flash_max_seconds`.
 - **`[alerts]`**: configure `sound_enabled`, `waiting_sound` (`"Glass"`), `done_sound` (`"Pop"`), `speak_enabled`, `speak_voice`, `speak_rate`, `cooldown_seconds` (`15`), `only_when_unfocused`, and `respect_dnd`.
 - **`[sound]`**: maximalist Atari 2600 SFX bank (`enabled = false`, `volume = 0.65`, `respect_dnd = true`; toggle cleanly with `mog sound on|off` or `Alt+Shift+s`).
@@ -209,13 +215,13 @@ Run `mog init` to generate `~/.config/panemog/config.toml`. Highlights:
 - **`[snapshots]`**: `auto_interval_seconds` (`60`) periodic checkpoint interval for `mog restore`.
 - **`[mouse]`**: configure `hover_focus` (`true`), `hover_dwell_ms` (`120`), `wispr_auto_enter` (`true`), `wispr_enter_delay_ms` (`200`), `middle_click_zoom` (`true`), `shift_right_click_clone` (`true`), `wispr_app_bundle`, and `wispr_db_path`.
 - **`[presets.<name>]`**: saved via `mog preset save <name>` (`session`, `rows`, `slot_cwds`) and launched via `mog --preset <name>`.
-- **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM / Ollama / LM Studio server.
+- **`[summarizer]`**: reorder `providers` (`openrouter`, `ai_gateway`, `openai`, `anthropic`, `claude_cli`, `custom`, `heuristic`), tune `max_words` / `max_chars`, or point `custom_base_url` + `custom_model` at a local vLLM, Ollama, or LM Studio server.
 - **`[agents.<name>]`**: override `command`, `args` (for example `args = ["--dangerously-skip-permissions"]`), `emoji`, `ascii_badge`, `idle_bg`, `working_bg`, and `fg`, or add your own custom agent sections.
 
-## How It Works
+## How it works
 
 1. `mog` generates a Zellij KDL layout and starts a named session where each pane runs `mog _pane`.
-2. `_pane` sets the initial title + tint, launches your agent CLI as a real foreground `zsh` job (supporting `Ctrl+Z`, `jobs`, `fg`), and resets pane color/title when the agent exits.
+2. `_pane` sets the initial title and tint, launches your agent CLI as a real foreground `zsh` job (supporting `Ctrl+Z`, `jobs`, `fg`), and resets pane color and title when the agent exits.
 3. Lifecycle hooks (`SessionStart`, `PreInvocation`/`UserPromptSubmit`, `PermissionRequest`, `Notification`, `PostToolUse`, `Stop`, `SessionEnd`) for `agy`, `claude`, and `codex` only activate when `ZELLIJ_PANE_ID` is present, leaving normal non-Zellij terminals untouched.
 4. On new or shifted prompts, the hook spawns a detached `mog _worker` that picks a 1-3 word lowercase task label and updates the pane title and color via `zellij action`.
 

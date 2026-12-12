@@ -676,4 +676,10 @@ def cmd_doctor(args: argparse.Namespace, *, panemog_bin: str = "mog") -> int:
     warn_n = sum(1 for c in checks if c.get("status") == "warn")
     fail_n = sum(1 for c in checks if c.get("status") == "fail")
     print(f"Summary: {ok_n} ok, {warn_n} warn, {fail_n} fail")
+    if fail_n > 0:
+        print("Verdict: cooked (run `mog doctor --fix` to hold frame)")
+    elif warn_n > 0:
+        print("Verdict: slightly chopped (run `mog doctor --fix`)")
+    else:
+        print("Verdict: gigachad (holding frame)")
     return 0 if fail_n == 0 else 1

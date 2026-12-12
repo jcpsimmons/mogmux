@@ -1506,7 +1506,11 @@ def _print_judge_human(result: dict[str, Any]) -> None:
         )
     rec = result.get("recommended_winner")
     if rec:
-        print(f"Recommended winner: [{rec['index']}] {rec['agent']} ({rec['branch']})")
+        others_failed = any(
+            not r["ok"] for r in result["ranked"] if r["index"] != rec["index"]
+        )
+        verdict_note = "(mogged the field)" if others_failed else "(clean frame)"
+        print(f"Recommended winner: [{rec['index']}] {rec['agent']} ({rec['branch']}) {verdict_note}")
 
 
 def _print_pick_human(result: dict[str, Any]) -> None:

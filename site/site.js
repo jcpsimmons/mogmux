@@ -862,7 +862,7 @@
       overlayEl.innerHTML =
         '<div class="zsplash" id="zsplash-box" title="Click or press Esc to skip">' +
           '<pre class="zpony" id="zsplash-pre" aria-label="A pony says: welcome to panemog. i love you."></pre>' +
-          '<div class="zpony-hint">click or press Esc to enter the grid</div>' +
+          '<div class="zpony-hint">click or press Esc to start panemaxxing</div>' +
         '</div>';
       overlayEl.hidden = false;
       d.getElementById('zsplash-box').addEventListener('click', function () { closePopup(); renderGrid(); });
@@ -1129,15 +1129,15 @@
     ];
     function setPane(i, fields) { panesState[i] = Object.assign({}, panesState[i], fields); }
     var STORY = [
-      { text: 'Six AI coding agents, one terminal window. Each pane is titled with what that agent is doing, written for you.', cmd: 'mog',
+      { text: 'Six coding agents, one terminal window. Zero NPC tabs called "claude".', cmd: 'mog',
         apply: function () { panesState = STORY_PANES.map(function (p) { return Object.assign({}, p); }); focusedIdx = 3; } },
-      { text: 'An agent finishes. Its pane turns light, so you notice even while you work somewhere else.', cmd: 'mog',
+      { text: 'An agent finishes and flashes whitepilled READY mode so you catch it instantly.', cmd: 'mog',
         apply: function () { setPane(1, { status: 'done', prompt: '> all 14 tests passed', detail: 'finished in 3m' }); } },
-      { text: 'Another agent wants your OK before it runs a command. Its pane flashes until you answer.', cmd: 'mog',
+      { text: 'Another pane is cooked on a y/n prompt. It flashes WAIT until you answer.', cmd: 'mog',
         apply: function () { setPane(4, { status: 'waiting', prompt: '? run pytest -q  [y/n]', detail: 'waiting for you' }); } },
-      { text: 'Type mog next and you land on the agent that is waiting. No hunting through tabs.', cmd: 'mog next',
+      { text: 'Type mog next to snap straight to the waiting pane. High IQ routing, zero tab-hunting.', cmd: 'mog next',
         apply: function () { focusedIdx = 4; } },
-      { text: 'Answer it and it goes back to work. The finished pane stays light until you click it.', cmd: 'y',
+      { text: 'Approve it and it gets back to shipping while you hold frame on the whole grid.', cmd: 'y',
         apply: function () { setPane(4, { status: 'working', prompt: '> running pytest -q', detail: 'fix confirmed, 31 passed' }); } }
     ];
     var storyIdx = 0;

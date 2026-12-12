@@ -11,11 +11,11 @@ import argparse
 from panemog import __version__
 
 FUN_COMMANDS: dict[str, str] = {
-    "pet": "Toggle click-through Synthworld pixel mascot running across your panes",
-    "vibe": "Ambient Synthworld modular synth loop daemon (swells on 4+ busy panes)",
-    "scores": "Retro arcade high-score cabinet and leaderboard",
-    "konami": "Trigger the Synthworld neon wireframe tunnel Easter egg",
-    "cart": "Generate a shareable Atari Cartridge PNG / ANSI flex card",
+    "pet": "Aura-farming pixel mascot dashing to cooked panes (plus eye-gaze focus)",
+    "vibe": "Ambient Synthworld synth loop daemon (swells when 4+ panes are locked in)",
+    "scores": "Arcade high-score cabinet and terminal SMV leaderboard",
+    "konami": "Neon wireframe tunnel Easter egg for maximum terminal aura",
+    "cart": "Export a shareable Atari cartridge PNG / ANSI flex card for your terminal SMV",
 }
 
 
@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="mog",
-        description="Configurable 6-up Zellij grid for AI coding agents with live color-coding and 1-3 word task titles.",
+        description="Gigachad 6-up Zellij grid for AI coding agents. Live task titles, flashing attention cues, zero glowie bloat.",
     )
     parser.add_argument("-V", "--version", action="version", version=f"panemog {__version__}")
 
@@ -112,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_top = sub.add_parser(
         "top",
-        help="Live interactive TUI dashboard for all panes in the session",
+        help="Live interactive TUI command deck so you keep frame across all panes",
     )
     p_top.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
     p_top.add_argument(
@@ -128,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_inbox = sub.add_parser(
         "inbox",
-        help="Floating interactive attention inbox for waiting, ready, and idle panes",
+        help="Floating triage inbox for cooked, waiting, and ready panes",
     )
     p_inbox.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
     p_inbox.add_argument(
@@ -156,7 +156,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_balance = sub.add_parser(
         "balance",
-        help="Snap tiled panes in the active tab into balanced equal-size rows",
+        help="Fix chopped pane geometry and snap open panes into clean rows",
     )
     p_balance.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
     p_balance.add_argument("--rows", type=int, help="Force number of balanced rows")
@@ -298,7 +298,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_swap = sub.add_parser(
         "swap",
-        help="Hot-swap a pane's running agent in place while keeping its cwd",
+        help="Hot-swap a mid agent in place while keeping its cwd",
     )
     p_swap.add_argument(
         "agent",
@@ -394,7 +394,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_next = sub.add_parser(
         "next",
-        help="Jump to the next tracked agent pane needing attention",
+        help="Snap straight to the next pane holding up the show",
     )
     p_next.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
     p_next.add_argument(
@@ -500,7 +500,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_doctor = sub.add_parser(
         "doctor",
-        help="Check Zellij, config, hooks, summarizer, watcher, and stale state",
+        help="Check whether Zellij, hooks, watcher, and config are holding frame or cooked",
     )
     p_doctor.add_argument("-s", "--session", default=argparse.SUPPRESS, help="Zellij session name")
     p_doctor.add_argument(
@@ -723,7 +723,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_splash = sub.add_parser(
         "splash",
-        help="Preview the fullscreen animated ponysay intro splash (bundled)",
+        help="Preview the fullscreen animated ponysay intro splash for max aura",
     )
     p_splash.add_argument("--duration", type=float, help="Animation duration in seconds")
     p_splash.add_argument("--static", action="store_true", help="Print final frame once and exit")
@@ -959,7 +959,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_blast = sub.add_parser(
         "blast",
-        help="Broadcast one prompt simultaneously to filtered or selected panes",
+        help="Broadcast one prompt across panes instead of babysitting tabs",
     )
     p_blast.add_argument("-p", "--prompt", help="Prompt text to broadcast")
     p_blast.add_argument("--all", action="store_true", help="Target all open agent panes")
@@ -1087,7 +1087,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_redact = sub.add_parser(
         "redact",
-        help="Toggle livestream privacy mode (masks repo/branch/tokens/secrets)",
+        help="Toggle livestream privacy mode (masks repo/branch/tokens/secrets against glowies)",
     )
     p_redact.add_argument(
         "action",
@@ -1134,13 +1134,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_race = sub.add_parser(
         "race",
-        help="Parallel multi-agent worktree race, judge benchmarks, and winner merge",
+        help="Pit agents in parallel worktrees, judge who ratioed who, and merge the winner",
     )
     configure_race_parser(p_race)
 
     p_diverge = sub.add_parser(
         "diverge",
-        help="Experimental 128-branch A/B agent tree mode with semantic zoom & traversal graph",
+        help="Experimental 128-branch A/B Teletext 3D tree where paths fight until one mogs",
     )
     configure_diverge_parser(p_diverge)
 
@@ -1161,7 +1161,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_onboard = sub.add_parser(
         "onboard",
-        help="Interactive setup wizard and agent-assisted self-healing check",
+        help="Guided redpill setup wizard and agent-assisted self-healing",
     )
     configure_onboard_parser(p_onboard)
 
@@ -1200,25 +1200,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_scores = sub.add_parser(
         "scores",
-        help=argparse.SUPPRESS, description="Retro arcade high-score cabinet and leaderboard",
+        help=argparse.SUPPRESS, description="Arcade high-score cabinet and terminal SMV leaderboard",
     )
     configure_scores_parser(p_scores)
 
     p_pet = sub.add_parser(
         "pet",
-        help=argparse.SUPPRESS, description="Toggle click-through Synthworld pixel mascot running across your panes",
+        help=argparse.SUPPRESS, description="Aura-farming pixel mascot dashing to cooked panes (plus eye-gaze focus)",
     )
     configure_pet_parser(p_pet)
 
     p_vibe = sub.add_parser(
         "vibe",
-        help=argparse.SUPPRESS, description="Ambient Synthworld modular synth loop daemon (swells on 4+ busy panes)",
+        help=argparse.SUPPRESS, description="Ambient Synthworld synth loop daemon (swells when 4+ panes are locked in)",
     )
     configure_vibe_parser(p_vibe)
 
     p_konami = sub.add_parser(
         "konami",
-        help=argparse.SUPPRESS, description="Trigger the Synthworld neon wireframe tunnel Easter egg",
+        help=argparse.SUPPRESS, description="Neon wireframe tunnel Easter egg for maximum terminal aura",
     )
     p_konami.add_argument("--duration", type=float, default=None, help="Tunnel duration in seconds")
     p_konami.add_argument("--static", action="store_true", help="Print single frame and exit")
@@ -1227,13 +1227,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_cart = sub.add_parser(
         "cart",
-        help=argparse.SUPPRESS, description="Generate a shareable Atari Cartridge PNG / ANSI flex card",
+        help=argparse.SUPPRESS, description="Export a shareable Atari cartridge PNG / ANSI flex card for your terminal SMV",
     )
     configure_cart_parser(p_cart)
 
     sub.add_parser(
         "fun",
-        help="Toys and easter eggs: pet, vibe, scores, konami, cart (run `mog fun` to list)",
+        help="Aura-farming extras: pet, vibe, scores, konami, cart (run `mog fun` to list)",
         add_help=False,
     )
 

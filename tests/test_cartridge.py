@@ -410,7 +410,7 @@ class CartridgeFontAndStatsTests(unittest.TestCase):
             self.assertEqual(stats["session"], "offline-sess")
             self.assertEqual(stats["initials"], "AB9")
             self.assertEqual(stats["high_score"], 0)
-            self.assertEqual(stats["rank"], "CADET")
+            self.assertEqual(stats["rank"], "COOKED")
             self.assertEqual(stats["counts"]["total"], 0)
             self.assertEqual(stats["roster_text"], "STANDBY")
 

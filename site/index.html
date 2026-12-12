@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>panemog: run six coding agents in one terminal</title>
-<meta name="description" content="panemog is an open-source CLI that runs Claude Code, Codex and agy side by side in a Zellij grid. Each pane names its own task and lights up when it needs you.">
+<title>panemog: stop larping with six unnamed tabs</title>
+<meta name="description" content="panemog runs Claude Code, Codex and agy in a gigachad 3x2 Zellij grid. Every pane names its own task and flashes the exact agent that needs you.">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
 <link rel="canonical" href="https://panemog.pdl.wtf/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="panemog">
-<meta property="og:title" content="panemog: run six coding agents in one terminal">
-<meta property="og:description" content="Run Claude Code, Codex and agy side by side in one terminal. Each pane names its own task and lights up when it needs you.">
+<meta property="og:title" content="panemog: stop larping with six unnamed tabs">
+<meta property="og:description" content="Run Claude Code, Codex and agy side by side in one terminal. Hold frame, spot cooked prompts fast, and stop coping in six identical tabs.">
 <meta property="og:url" content="https://panemog.pdl.wtf/">
 <meta property="og:image" content="https://panemog.pdl.wtf/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="panemog wordmark beside a real six-pane grid, one pane lit and waiting for approval">
+<meta property="og:image:alt" content="panemog wordmark beside a six-pane Zellij grid with one pane lit and waiting for approval">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='3' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='12.5' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='22' y='4' width='7' height='10' fill='%2300ffff'/%3E%3Crect x='3' y='18' width='7' height='10' fill='%23ffa700'/%3E%3Crect x='12.5' y='18' width='7' height='10' fill='%23ffff00'/%3E%3Crect x='22' y='18' width='7' height='10' fill='%23ffa700'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="home.css">
@@ -34,7 +34,7 @@
   <div class="mast-l micro">
     <a class="brand" href="/">panemog</a><br>
     <span class="dim">Plausible Deniability Labs</span><br>
-    <span class="dim">Department of too many agents</span>
+    <span class="dim">Department of terminal panemaxxing</span>
   </div>
   <nav class="mast-c micro" aria-label="Main">
     <a href="#install">install</a>
@@ -54,9 +54,9 @@
   <h1 class="display" data-text="panemog">panemog</h1>
 
   <div class="lede">
-    <p class="hook">One of your agents has been waiting on you for ten minutes.</p>
-    <p class="pitch">panemog runs every coding agent you've got in one terminal and lights up the one that needs you.</p>
-    <p class="sub">It finished, or it's stuck on a y/n prompt, in a tab called "claude" next to five other tabs called "claude". panemog puts Claude Code, Codex and agy in one Zellij grid, names every pane after its task, and flashes the one that needs you. <code>mog next</code> takes you straight there. There's no new app to move into. It's the CLIs you already run, arranged so you can actually run six at once.</p>
+    <p class="hook">Your agents are cooked in six tabs called "claude".</p>
+    <p class="pitch">Stop larping as a 10x operator in a mid setup. Panemog runs every CLI you have in one terminal and flashes the one holding up the show.</p>
+    <p class="sub">An agent finished, or sat stuck on a y/n prompt for ten minutes while you were coping in another window. Panemog puts Claude Code, Codex and agy in a gigachad 3x2 Zellij grid, names every pane after its task, and lights up whichever one needs you. <code>mog next</code> snaps straight there. No cringe Electron wrapper, no glowie telemetry, just your stock CLIs arranged so you actually hold frame.</p>
     <div class="oneliner">
       <code id="oneliner-cmd"><span class="dim">$</span> brew install jcpsimmons/tap/panemog</code>
       <button type="button" class="copybtn" data-copy="oneliner-cmd">copy</button>
@@ -81,9 +81,9 @@
         <path d="M15 82 H25 L40.8 86"/>
       </svg>
       <ol class="notes micro">
-        <li class="n1"><span class="fig-no">fig. 1</span> <strong>Every pane says what it's on.</strong> panemog writes the title from the agent's task, so you never squint at six tabs called "claude".</li>
-        <li class="n2"><span class="fig-no">fig. 2</span> <strong>Finished.</strong> The pane goes light and its title flashes <code>READY</code> until you look at it.</li>
-        <li class="n3"><span class="fig-no">fig. 3</span> <strong>Waiting on you.</strong> It wants permission to run a command and flashes <code>WAIT</code> until you answer. <code>mog next</code> jumps straight there.</li>
+        <li class="n1"><span class="fig-no">fig. 1</span> <strong>No NPC tab titles.</strong> Panemog writes the title from the agent's task, so you never squint at six tabs called "claude".</li>
+        <li class="n2"><span class="fig-no">fig. 2</span> <strong>Whitepilled finish.</strong> The pane flips light and flashes <code>READY</code> until you acknowledge it.</li>
+        <li class="n3"><span class="fig-no">fig. 3</span> <strong>Cooked on y/n.</strong> It wants permission and flashes <code>WAIT</code> until you answer. <code>mog next</code> snaps straight there.</li>
       </ol>
     </div>
     <figcaption id="fig-cap" class="micro dim">Specimen. panemog 0.7 in Zellij, captured live, agent output staged. Want to poke at it? <a href="/play">Open the simulator</a>.</figcaption>
@@ -93,7 +93,7 @@
     <div class="diverge-text">
       <p class="micro dim">experimental</p>
       <h2 id="div-h">Divergence</h2>
-      <p>When an agent finishes a turn, panemog proposes an A branch and a B branch (gated by default, or opt into capped <code>--auto</code>) so you can steer prompts, fork up to 128 branches across topic-clustered main vs. tangent lanes, merge winners, or stop everything cleanly with one key. Fly the whole Teletext BBS 3D tree without leaving your terminal.</p>
+      <p>When an agent finishes a turn, panemog proposes an A branch and a B branch (gated by default, or opt into capped <code>--auto</code>) so two ideas can fight until one mogs the other. Steer prompts inline, fork up to 128 branches across topic-clustered main vs. tangent lanes, merge winners, or nuke the whole tree with one key. Pure Teletext BBS 3D aura without leaving your terminal.</p>
       <div class="oneliner"><code><span class="dim">$</span> mog diverge 3d --demo</code></div>
     </div>
     <figure class="diverge-fig">
@@ -107,40 +107,40 @@
   </section>
 
   <section class="sheet" id="why" aria-labelledby="why-h">
-    <h2 id="why-h">Small on purpose</h2>
+    <h2 id="why-h">Hold frame on stock CLIs</h2>
     <dl class="spec">
-      <div class="row"><dt>Your agents stay stock.</dt><dd>These are the real Claude Code, Codex and agy CLIs with their own flags, logins and updates. When they ship a feature, you have it that day.</dd></div>
-      <div class="row"><dt>Any grid you want.</dt><dd><code>mog --agents claude:4,codex:2</code> gives you four Claudes and two Codexes. Put the rows in your config and that's your default. How you prompt, branch and review is your business.</dd></div>
-      <div class="row"><dt>Everything is a command.</dt><dd><code>mog next</code>, <code>mog balance</code>, <code>mog top</code>. Bind them to keys, call them from scripts, add <code>--json</code> and pipe them somewhere.</dd></div>
-      <div class="row"><dt>Fork it.</dt><dd>MIT licensed, standard-library Python, no account. If you hate a choice I made, change it.</dd></div>
+      <div class="row"><dt>No cringe wrappers.</dt><dd>Keep the real Claude Code, Codex and agy CLIs with their own flags, logins and updates. Normie Electron shells fall behind on day one.</dd></div>
+      <div class="row"><dt>Panemaxx any grid.</dt><dd><code>mog --agents claude:4,codex:2</code> gives you four Claudes and two Codexes. Save your rows in config and swap out mid contestants on the fly.</dd></div>
+      <div class="row"><dt>High IQ shortcuts.</dt><dd><code>mog next</code>, <code>mog balance</code>, <code>mog top</code>. Bind them to keys, call them from scripts, add <code>--json</code> and pipe them somewhere.</dd></div>
+      <div class="row"><dt>Zero glowie bloat.</dt><dd>MIT licensed, standard-library Python, no account, no telemetry. Fork it if you hate a choice I made.</dd></div>
     </dl>
   </section>
 
   <section class="sheet" id="install" aria-labelledby="start-h">
-    <h2 id="start-h">Get started</h2>
+    <h2 id="start-h">Get redpilled</h2>
     <ol class="steps">
       <li>
         <h3>Install it</h3>
-        <p>You need macOS or Linux, Python 3.11 or newer, and <a href="https://zellij.dev" rel="noopener">Zellij</a> (a terminal tool that splits one window into panes). Homebrew installs Zellij for you.</p>
+        <p>You need macOS or Linux, Python 3.11 or newer, and <a href="https://zellij.dev" rel="noopener">Zellij</a>. Homebrew installs Zellij for you without the unc setup ritual.</p>
         <figure class="code"><div class="code-bar"><span>Terminal</span></div><pre tabindex="0"><code>brew install jcpsimmons/tap/panemog
 mog init &amp;&amp; mog install</code></pre></figure>
       </li>
       <li>
-        <h3>Start the grid</h3>
-        <p>Type <code>mog</code>. You get six agents in a 3&times;2 grid. Give each one a task the way you already do.</p>
+        <h3>Launch the 6-up</h3>
+        <p>Type <code>mog</code>. Six agents boot into a clean 3&times;2 grid. Hand out tasks instead of babysitting tabs.</p>
       </li>
       <li>
-        <h3>Jump to whoever needs you</h3>
-        <p>When a pane lights up, type <code>mog next</code> to go straight to it. <code>mog balance</code> tidies the grid after you open or close panes.</p>
+        <h3>Never miss a prompt</h3>
+        <p>When a pane flashes, hit <code>mog next</code> to snap straight to it. Run <code>mog balance</code> whenever your layout gets chopped.</p>
       </li>
     </ol>
-    <p class="more-link">Every command, the config file and other ways to install are in the <a href="https://github.com/jcpsimmons/panemog#readme" rel="noopener">README on GitHub</a>.</p>
+    <p class="more-link">Every command, the config file and other ways to install live in the <a href="https://github.com/jcpsimmons/panemog#readme" rel="noopener">README on GitHub</a>.</p>
   </section>
 </main>
 
 <footer class="foot micro">
   <span>Made by <a href="https://drjoshcsimmons.com" rel="noopener">Josh Simmons</a> at <a href="https://pdl.wtf" rel="noopener">Plausible Deniability Labs</a>. MIT licensed. Splash ponies from ponysay (GPL-3.0).</span>
-  <span class="signal">panemog 0.7.0 now in circulation</span>
+  <span class="signal">panemog 0.7.0 now mogging your terminal</span>
 </footer>
 <span class="reg bl" aria-hidden="true"></span><span class="reg br" aria-hidden="true"></span>
 </div>
